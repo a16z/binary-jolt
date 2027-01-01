@@ -10,7 +10,8 @@ use super::{
     CompactBankLayout, CompactColDesc, CompactEndpointField, CompactFactorClass,
     CompactFamilyRoundArgs, CompactMaterializeFold2Args, CompactMemberProg, CompactOp,
     CompactOpcode, CompactSenderEndpointArgs, PortHeaderKind, PortSourceDesc, RoundGroup,
-    COMPACT_NONE, COMPACT_PORT_STRIDE, COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET,
+    COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_RECORD_BITS, COMPACT_NONE,
+    COMPACT_PORT_STRIDE, COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET,
     COMPACT_STATE_TILE_B_OFFSET, COMPACT_STATE_TILE_META_OFFSET, PLAN_FIELDS,
 };
 use crate::device::{Device, DeviceTable, GpuError, Shape};
@@ -270,14 +271,17 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     meta.extend_from_within(op3 as usize..);
     let members_at = meta.len();
     let mut shape = Shape::new(16, 1, Vec::new());
-    let md = shape.table(members_at + 5 * 4, 0..=0).expect("programs");
+    const GROUPS: usize = 3 * (COMPACT_MAX_LANE_BITS + COMPACT_MAX_RECORD_BITS);
+    let md = shape
+        .table(members_at + (6 + COMPACT_MAX_FUSED_MEMBERS) * 4, 0..=0)
+        .expect("programs");
     let hd = shape.table(ROWS * 4, 0..=0).expect("headers");
     let sd = shape
         .table(BANK_START + 48 + 24, 0..=0)
         .expect("state and banks");
     let capacity = compact_partials_fields(5, 3);
     let pd = shape.table(capacity, 0..=0).expect("rows");
-    let plan = shape.table(PLAN_FIELDS, 0..=0).expect("plan");
+    let plan = shape.table(GROUPS * PLAN_FIELDS, 0..=0).expect("plan");
     let fd = shape.table(1, 0..=0).expect("fault");
     let ctx = Device::new(0, &shape)?.begin()?;
     let bank_a = CompactBankLayout::bank_a(M, ROWS, COLS, 0).expect("A");
@@ -286,7 +290,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     state[0] = f(71);
     let bank_start = BANK_START + bank_a.fields;
     state.extend((BANK_START..bank_start + bank_b.fields).map(|i| f(i as u64)));
-    let plan = ctx.reserve::<F128>(plan, PLAN_FIELDS)?;
+    let plan = ctx.reserve::<F128>(plan, GROUPS * PLAN_FIELDS)?;
     let data = DeviceTable::from_host(&ctx, sd, &state)?;
     for widths in [
         &[2][..],
@@ -354,6 +358,17 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
 
                 program[op3 as usize] |= 0x14 << 24;
                 program[op3 as usize + 6] = CompactOp::encode(op, 8, 8, 0, first).to_words()[0];
+            }
+            let extra_at = program.len() as u32;
+            if banked {
+                let one = CompactMemberProg {
+                    ops_at: op0,
+                    num_ops: 1,
+                    result_slot: 8,
+                    width: 1,
+                };
+                program.extend(one.to_words().repeat(COMPACT_MAX_FUSED_MEMBERS));
+                program.extend(CompactMemberProg { width: 0, ..one }.to_words());
             }
             let metadata = DeviceTable::from_host(&ctx, md, &program)?;
             let mut headers = vec![0u32; 4 * ROWS];
@@ -445,6 +460,32 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                         .sum::<F128>()
                 };
                 assert_eq!(sum, expected, "first {first}, widths {widths:?}");
+            }
+            // keep: (e) a malformed final member must poison even the first split round.
+            if banked && !reject {
+                let mut groups = [RoundGroup {
+                    round: M as u32,
+                    members_at: extra_at,
+                    count: COMPACT_MAX_FUSED_MEMBERS as u32,
+                    width: 1,
+                    ..group
+                }; GROUPS];
+                groups[0] = group;
+                for corrupt in [false, true] {
+                    groups[GROUPS - 1].members_at = extra_at + 4 * u32::from(corrupt);
+                    ctx.launch_leases("late group", leases.into_iter(), |stream| {
+                        // SAFETY: plan covers every group and both member ranges are in metadata.
+                        unsafe {
+                            let status = prepare_groups(&args, &groups, stream);
+                            if status != 0 {
+                                return status;
+                            }
+                            launch_compact_port_family_round(&args, stream)
+                        }
+                    })?;
+                    assert_eq!(latch.to_host()?, [u32::from(corrupt)]);
+                }
+                assert!(out.to_host()?.iter().all(Zero::is_zero));
             }
             if let Some((row, block, ..)) = fault {
                 let gpu = out.to_host()?;

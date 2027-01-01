@@ -14,7 +14,7 @@ pub(crate) use shards::{prove_link_shards_with, CpuClaim, CpuShards, DeviceShard
 
 use crate::error::BinaryJoltProverError;
 use crate::family::KeccakRows;
-use crate::stages::hosted::device::ResidentKeccakInputs;
+use crate::stages::hosted::device::KeccakLinkSpec;
 use crate::stages::hosted::{HostedOutcome, HostedProver};
 use binary_jolt_arith::{BitLinearMap, WORD_BYTES};
 use binary_jolt_transcript::event::Sends;
@@ -32,7 +32,7 @@ use binary_jolt_verifier::stages::reduce::ports::{LinkSelector, PortFamily, Port
 use jolt_field::{Accumulator, F128Accumulator, Zero, F128};
 use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 use jolt_verifier::VerifierError;
-use kernel::{CompiledOutput, LinkTables, ResidentLink};
+use kernel::{LinkTables, ResidentLink};
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -167,7 +167,7 @@ pub(super) fn drawn_provers(
         .link_members(draw, link.draw, link.r_3)
         .map_err(verifier)?;
     let reads = shape.link_reads(draw, link.r_3).map_err(verifier)?;
-    let tables = LinkTables::new(shape, records, reads, &link.draw.r_link)?;
+    let tables = LinkTables::new(shape, records, &reads, &link.draw.r_link)?;
     let provers = members
         .iter()
         .map(|member| Ok(Box::new(tables.prover(member)?) as Box<dyn HostedProver>))
@@ -191,27 +191,8 @@ pub(super) fn resident_link_provers(
     let members = shape
         .link_members(draw, link.draw, link.r_3)
         .map_err(verifier)?;
-    let wire = shape.link_outputs();
     let reads = shape.link_reads(draw, link.r_3).map_err(verifier)?;
-    let layout = shape.cycle_layout();
-    let reads = wire
-        .iter()
-        .zip(&reads)
-        .map(|(&output, read)| {
-            Ok(match CompiledOutput::new(output, read.as_ref(), layout)? {
-                CompiledOutput::Flag(_) => None,
-                CompiledOutput::Cycle(read) => Some(read),
-            })
-        })
-        .collect::<Result<_, BinaryJoltProverError>>()?;
-    let inputs = Arc::new(ResidentKeccakInputs {
-        partition: shape.partition(),
-        live,
-        cycle_bits: layout.bits(),
-        dead_cycle: shape.dead().cycle,
-        wire,
-        reads,
-    });
+    let inputs = KeccakLinkSpec::compile(shape, live, &reads)?;
     let provers = members
         .into_iter()
         .zip(terms)

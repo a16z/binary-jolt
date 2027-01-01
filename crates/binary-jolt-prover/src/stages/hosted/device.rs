@@ -18,7 +18,7 @@ pub use crate::stages::router::cycles::links::{
 use binary_jolt_arith::{
     family::segments::Rect, keccak::KeccakPartition, straddle::Family, BitsRow,
 };
-use binary_jolt_kernels::link::{FamilyKernel, FusedRecordKernel, RecordKernel, RecordProductNode};
+use binary_jolt_kernels::link::{FamilyKernel, FusedRecordKernel, RecordProductNode};
 use binary_jolt_kernels::round::{DenseProducts, ProductNodeView};
 use binary_jolt_kernels::router::cycle::{CycleSupport, SparseCycleColumn};
 #[cfg(not(target_os = "zkvm"))]
@@ -53,8 +53,7 @@ pub enum HostedDeviceSpec<'a> {
     BridgeGather(BridgeGatherSpec<'a>),
     BridgeCertificate(BridgeCertificateSpec<'a>),
     RecordCheck(RecordCheckSpec<'a>),
-    KeccakLink(KeccakLinkSpec<'a>),
-    ResidentKeccakLink(&'a LinkMember, &'a ResidentKeccakInputs),
+    KeccakLink(&'a LinkMember, &'a KeccakLinkSpec),
     BigintRecord(BigintRecordSpec<'a>),
     BinaryRecord(BinaryRecordSpec<'a>),
     Port(PortSpec<'a>),
@@ -176,23 +175,18 @@ pub struct CertificateFactor {
 }
 
 /// One partition's verifier reads shared by all its early device members.
-pub struct ResidentKeccakInputs {
+pub struct KeccakLinkSpec {
     pub partition: KeccakPartition,
     pub live: usize,
     pub cycle_bits: usize,
     pub dead_cycle: usize,
     pub wire: Vec<KeccakLinkOutput>,
-    pub reads: Vec<Option<DigitRead>>,
+    pub reads: Vec<KeccakLinkRead>,
 }
 
-pub struct KeccakLinkSpec<'a> {
-    /// The owning proof partition. Standalone record-kernel fixtures have none.
-    pub partition: Option<KeccakPartition>,
-    pub kernel: &'a RecordKernel,
-    /// The glue's columns in wire order. Other members send no outputs.
-    pub outputs: &'a [usize],
-    /// Verifier-owned check and wire order for hosted Bytecode verification.
-    pub check: Option<(&'a LinkMember, &'a [KeccakLinkOutput])>,
+pub enum KeccakLinkRead {
+    Flag(usize),
+    Cycle(DigitRead),
 }
 
 /// The legacy lowering reads a packed bank. A folded member instead borrows

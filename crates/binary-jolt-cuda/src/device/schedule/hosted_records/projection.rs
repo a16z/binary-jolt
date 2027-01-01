@@ -7,7 +7,9 @@ use std::ffi::c_void;
 use std::ptr;
 
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::stages::hosted::device::{HostedDeviceSpec, ResidentKeccakInputs};
+use binary_jolt_prover::stages::hosted::device::{
+    HostedDeviceSpec, KeccakLinkRead, KeccakLinkSpec,
+};
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::link::keccak::port_link::link_member_columns;
 use binary_jolt_transcript::schedule::Failure;
@@ -249,10 +251,7 @@ super::launchers! {
 
 // Each output descriptor holds a flag selector or a constant followed by
 // (shift, mask, digit table) chunks. The first round reuses this scratch.
-fn link_packet(
-    link: &ResidentKeccakInputs,
-    point: &[F128],
-) -> Result<Vec<F128>, BinaryJoltProverError> {
+fn link_packet(link: &KeccakLinkSpec, point: &[F128]) -> Result<Vec<F128>, BinaryJoltProverError> {
     let bad = || device_err("invalid Keccak link read");
     if link.reads.len() != link.wire.len()
         || link.wire.is_empty()
@@ -264,8 +263,13 @@ fn link_packet(
     packet.resize(point.len() + link.wire.len(), ZERO);
     for (i, (output, read)) in link.wire.iter().zip(&link.reads).enumerate() {
         let desc = match (output, read) {
-            (LinkOutput::Flag(flag), None) if *flag < 2 => (*flag + 1) as u128,
-            (LinkOutput::Cycle(_) | LinkOutput::Mirror(_) | LinkOutput::Padding(_), Some(read)) => {
+            (LinkOutput::Flag(flag), KeccakLinkRead::Flag(index)) if index == flag && *flag < 2 => {
+                (*flag + 1) as u128
+            }
+            (
+                LinkOutput::Cycle(_) | LinkOutput::Mirror(_) | LinkOutput::Padding(_),
+                KeccakLinkRead::Cycle(read),
+            ) => {
                 let start = packet.len();
                 packet.push(read.constant());
                 for (shift, mask, digits) in read.chunks() {
@@ -286,7 +290,7 @@ fn link_packet(
 
 fn generate_link(
     sources: Sources<'_>,
-    link: &ResidentKeccakInputs,
+    link: &KeccakLinkSpec,
     point: &[F128],
     inputs: &DeviceTable<F128>,
     scratch: &DeviceTable<F128>,
@@ -367,7 +371,7 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
         let upload = |image: RecordImage,
                       input_slices: &InputSlices<'_>,
                       check: Piece<'a>,
-                      link: Option<(&ResidentKeccakInputs, &[F128])>|
+                      link: Option<(&KeccakLinkSpec, &[F128])>|
          -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
             let actual = image.caps();
             if !self.caps.fits(actual) {
@@ -426,8 +430,7 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
                 let mut early = Vec::with_capacity(members.len());
                 let mut shared = None;
                 for (member, degrees) in members.iter().zip(&self.group.degrees) {
-                    let Some(HostedDeviceSpec::ResidentKeccakLink(check, link)) =
-                        member.device_spec()
+                    let Some(HostedDeviceSpec::KeccakLink(check, link)) = member.device_spec()
                     else {
                         return Err(device_err("missing resident Keccak link"));
                     };

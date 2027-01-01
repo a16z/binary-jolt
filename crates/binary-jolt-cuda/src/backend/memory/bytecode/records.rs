@@ -201,10 +201,9 @@ impl RecordBytecodeLayout {
                     (Family::IntegerM, Some(HostedDeviceSpec::ResidentRecordCheck(spec))) => {
                         member.input_claim() == spec.reduction.input_claim()
                     }
-                    (
-                        Family::Keccak(partition),
-                        Some(HostedDeviceSpec::ResidentKeccakLink(_, spec)),
-                    ) => spec.partition == partition && spec.wire.len() == group.fields,
+                    (Family::Keccak(partition), Some(HostedDeviceSpec::KeccakLink(_, spec))) => {
+                        spec.partition == partition && spec.wire.len() == group.fields
+                    }
                     (Family::Binary { .. }, Some(HostedDeviceSpec::BinaryRecord(spec))) => spec
                         .kernel
                         .inspect_device(|k| {

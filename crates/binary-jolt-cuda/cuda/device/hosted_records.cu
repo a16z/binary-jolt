@@ -3,9 +3,8 @@
 // `meta` is the lowered image's `u32` metadata (`hosted_records/lower.rs`): leaf
 // levels (`HostedLevel`), each round's column views (`HostedView`), the product
 // terms with their factor lists, each round's fold jobs (`HostedJob`), the
-// endpoint columns or the indicator bank, and the indexed levels' bytes. A level
-// is a prefix followed by a power-of-two period indexed by the absolute row; an
-// indexed prefix reads its lookup through a byte per row.
+// endpoint columns or the indicator bank. All levels of a leaf use the same
+// constant tail from the input table.
 //
 // Every challenge is a device read of the schedule's draw, so a round never
 // waits on the host. A round message is `[c0, c2, ..., cd, c1]` of the batching
@@ -27,12 +26,12 @@ constexpr unsigned kMaxFactors = 4;
 constexpr unsigned kMaxWidth = 16;
 constexpr unsigned kMaxRounds = 32;
 constexpr unsigned kGroup = 8;
-constexpr unsigned kLevelWords = 8;
+constexpr unsigned kLevelWords = 4;
 constexpr unsigned kViewWords = 4 + 2 * kMaxFactors;
 constexpr unsigned kCachedCols = 4;
 constexpr unsigned kBatchMaxJobs = 64;
 static_assert(kMaxRounds == 32 && kMaxFactors == 4 && kViewWords == 12);
-static_assert(kMaxWidth == 16 && kLevelWords == 8 && kGroup == 8);
+static_assert(kMaxWidth == 16 && kLevelWords == 4 && kGroup == 8);
 // CUDA's `gridDim.y` limit. The fold and indicator kernels stride their grid
 // rows over the jobs or groups, so a launch caps its rows here.
 constexpr uint32_t kMaxGridRows = 65535;
@@ -185,19 +184,11 @@ struct Image {
   uint32_t level_at;
 };
 
-// Row `row` of level `level`: `[store, prefix, len, period, period_mask,
-// lookup, indices, 0]`, where store 0 is the inputs and 1 the folded levels.
+// Each level holds the store, prefix offset, prefix length and input tail offset.
 __device__ __forceinline__ F128 level_at(const Image& image, uint32_t level, uint64_t row) {
   const uint32_t* w = image.meta + image.level_at + kLevelWords * level;
   const F128* base = w[0] == 0 ? image.inputs : image.levels;
-  if (row < w[2]) {
-    if (w[5] != kNone) {
-      const uint8_t index = reinterpret_cast<const uint8_t*>(image.meta)[w[6] + row];
-      return image.inputs[w[5] + index];
-    }
-    return base[w[1] + row];
-  }
-  return base[w[3] + (row & w[4])];
+  return row < w[2] ? base[w[1] + row] : image.inputs[w[3]];
 }
 
 // The column-local index of pair coordinate `x`: the bits at the view's
@@ -231,29 +222,20 @@ __device__ __forceinline__ F128 fold_pair(F128 low, F128 high, F128 r, F128Mul m
   return f128_add(low, mul(r, f128_add(low, high)));
 }
 
-// Each job `[src, dst, prefix, period]` of the range writes level `dst`: its
-// prefix folds rows of `src` pairwise, reading `src`'s period past its prefix,
-// and its period is `src`'s when that has one field and folds it otherwise.
-// Grid rows stride over the jobs.
+__device__ __forceinline__ void fold_job(const Image& image, F128* levels, const uint32_t* job,
+                                         uint64_t start, uint64_t stride, F128 r, F128Mul mul) {
+  const uint32_t* dst = image.meta + image.level_at + kLevelWords * job[1];
+  for (uint64_t i = start; i < dst[2]; i += stride) {
+    levels[dst[1] + i] =
+        fold_pair(level_at(image, job[0], 2 * i), level_at(image, job[0], 2 * i + 1), r, mul);
+  }
+}
+
 __global__ void fold_kernel(HostedFoldArgs a, F128Mul mul) {
   const Image image{a.inputs, a.meta, a.levels, a.level_at};
-  const F128 r = *a.challenge;
   for (uint32_t j = blockIdx.y; j < a.jobs; j += gridDim.y) {
-    const uint32_t* job = a.meta + a.jobs_at + uint64_t(4) * j;
-    const uint32_t* src = a.meta + a.level_at + uint64_t(kLevelWords) * job[0];
-    const uint32_t* dst = a.meta + a.level_at + uint64_t(kLevelWords) * job[1];
-    const uint64_t prefix = job[2], period = job[3];
-    for (uint64_t i = global_thread(); i < prefix + period; i += grid_stride()) {
-      if (i < prefix) {
-        a.levels[dst[1] + i] =
-            fold_pair(level_at(image, job[0], 2 * i), level_at(image, job[0], 2 * i + 1), r, mul);
-      } else {
-        const uint64_t p = i - prefix;
-        const F128* base = src[0] == 0 ? a.inputs : a.levels;
-        const F128* from = base + src[3];
-        a.levels[dst[3] + p] = src[4] == 0 ? from[0] : fold_pair(from[2 * p], from[2 * p + 1], r, mul);
-      }
-    }
+    fold_job(image, a.levels, a.meta + a.jobs_at + 2ull * j, global_thread(), grid_stride(),
+             *a.challenge, mul);
   }
 }
 
@@ -262,24 +244,8 @@ __device__ __forceinline__ void run_fold_jobs_block(const F128* inputs, const ui
                                                     uint32_t level_offset, uint32_t jobs_at,
                                                     uint32_t jobs, F128Mul mul) {
   const Image image{inputs, meta, levels, level_offset};
-  const F128 r = *challenge;
   for (uint32_t j = 0u; j < jobs; ++j) {
-    const uint32_t* job = meta + jobs_at + uint64_t(4) * j;
-    const uint32_t* src = meta + level_offset + uint64_t(kLevelWords) * job[0];
-    const uint32_t* dst = meta + level_offset + uint64_t(kLevelWords) * job[1];
-    const uint64_t prefix = job[2], period = job[3];
-    for (uint64_t i = threadIdx.x; i < prefix + period; i += blockDim.x) {
-      if (i < prefix) {
-        levels[dst[1] + i] =
-            fold_pair(level_at(image, job[0], 2 * i), level_at(image, job[0], 2 * i + 1), r, mul);
-      } else {
-        const uint64_t p = i - prefix;
-        const F128* base = src[0] == 0 ? inputs : levels;
-        const F128* from = base + src[3];
-        levels[dst[3] + p] =
-            src[4] == 0 ? from[0] : fold_pair(from[2 * p], from[2 * p + 1], r, mul);
-      }
-    }
+    fold_job(image, levels, meta + jobs_at + 2ull * j, threadIdx.x, blockDim.x, *challenge, mul);
   }
 }
 
