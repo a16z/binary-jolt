@@ -21,11 +21,13 @@ if [[ ! -f "$rust_source" ]]; then
   exit 1
 fi
 args=(--locked --manifest-path "$guest_dir/Cargo.toml" --target "$guest_dir/rv64im-census.json")
+# Cargo takes the subcommand's -Z flags in place of any before the subcommand.
+unstable=(-Zjson-target-spec)
 # The node builder and the standalone corpus both select this binary.
 for arg in "$@"; do
   if [[ "$arg" == node-rv-verifier-guest || "$arg" == --bin=node-rv-verifier-guest ]]; then
     export CARGO_PROFILE_RELEASE_TRIM_PATHS=all
-    args+=(-Ztrim-paths)
+    unstable+=(-Ztrim-paths)
     break
   fi
 done
@@ -33,16 +35,16 @@ done
 case "${1:-}" in
   --tree)
     shift
-    exec cargo -Zjson-target-spec tree "${args[@]}" --color=never --edges normal --prefix none \
+    exec cargo "${unstable[@]}" tree "${args[@]}" --color=never --edges normal --prefix none \
       --format '{p}|{f}' "$@"
     ;;
   --clippy)
     shift
-    exec cargo clippy -Zjson-target-spec -Zbuild-std=std,panic_abort --release "${args[@]}" "$@" -- -D warnings
+    exec cargo clippy "${unstable[@]}" -Zbuild-std=std,panic_abort --release "${args[@]}" "$@" -- -D warnings
     ;;
   *)
     python3 -B "$guest_dir/../record-build.py" --check -- "$@"
-    build=(cargo -Zjson-target-spec -Zbuild-std=std,panic_abort build --release "${args[@]}" "$@")
+    build=(cargo "${unstable[@]}" -Zbuild-std=std,panic_abort build --release "${args[@]}" "$@")
     messages=$(mktemp)
     trap 'rm -f -- "$messages"' EXIT
     "${build[@]}" --message-format=json-render-diagnostics > "$messages"
