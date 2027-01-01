@@ -33,7 +33,7 @@ use crate::stages::{
         verify::Reduced,
     },
 };
-use crate::statement::CheckedInputs;
+use crate::statement::{CheckedInputs, HidingMode};
 use crate::transcript::SessionTranscript;
 use crate::whir::{error::WhirError, merkle::MerkleScratch, verify::WhirVerifierState, WhirBits};
 use binary_jolt_arith::{LOG_SHEET_COLUMNS, SHEET_COLUMNS};
@@ -158,7 +158,7 @@ pub(super) fn finish_stages<
             columns: claim.columns,
         }
     } else {
-        if checked.is_zero_knowledge() {
+        if checked.shape().policy.hiding == HidingMode::Hiding {
             let loss = private_column_loss(checked.layout().log_sheets());
             memory_prefix::grind_group(&mut channel, ("open", loss))?;
         }

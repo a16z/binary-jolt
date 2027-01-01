@@ -256,7 +256,7 @@ mod tests {
             }
             let mut sent = member.output_claims().unwrap();
             let activity = active.then(|| sent.pop().unwrap());
-            let mut outputs = certificate
+            let outputs = certificate
                 .bigint_outputs(&point, &member.rounds.read_values())
                 .unwrap();
             assert_eq!(
@@ -264,23 +264,13 @@ mod tests {
                 if active {
                     member.rounds.read_values()
                 } else {
-                    outputs.clone()
+                    outputs
                 }
             );
-            outputs.extend(activity);
-            assert_eq!(
-                claim,
-                certificate
-                    .bigint_terminal(
-                        &point,
-                        &outputs,
-                        (&membership, &bits, coverage),
-                        &mut ClearDomain
-                    )
-                    .unwrap()
-                    .affine
-            );
             sent.extend(activity);
+            let weight = (&membership, bits.as_slice(), coverage);
+            let sum = certificate.bigint_terminal(&point, &sent, weight, &mut ClearDomain);
+            assert_eq!(claim, sum.unwrap().affine);
             for claim in certificate.bigint_claims(&point, &sent).unwrap() {
                 assert_eq!(
                     claim.value,

@@ -22,7 +22,6 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::ClearDomain;
 
 use super::view::ResidentBigintPortView;
 use super::{
@@ -342,7 +341,7 @@ impl BigintRecordProjectionPlan {
         let invalid = || ScheduleError::at(0, Failure::TableShape);
         if reduction.pointer() != &self.pointer
             || reduction.degrees() != self.degrees.as_slice()
-            || reduction.read_count::<ClearDomain>() != self.fields
+            || reduction.read_count() != self.fields
             || reduction.shape().log_records() != self.log_records
             || reduction.shape().live() != self.live
             || reduction.tau().len() != self.log_records

@@ -15,7 +15,7 @@ use binary_jolt_verifier::hosting::Hosting;
 use binary_jolt_verifier::stages::link::binary::gf::RecordReduction as ProductReduction;
 use binary_jolt_verifier::stages::memory::bytecode::verify::Partition;
 use binary_jolt_verifier::stages::reduce::ports::PortFamilies;
-use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
+use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor, Visibility};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
 
@@ -39,7 +39,7 @@ pub fn hosted_groups_for(
     hosting: &Hosting,
     ports: &PortFamilies,
 ) -> Result<Vec<Group>, ScheduleError> {
-    Group::for_descriptor(descriptor, hosting, ports).map_err(|_| malformed())
+    Group::for_descriptor(descriptor, hosting, ports, Visibility::Public).map_err(|_| malformed())
 }
 
 fn malformed() -> ScheduleError {

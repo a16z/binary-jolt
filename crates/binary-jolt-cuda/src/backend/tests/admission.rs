@@ -1,5 +1,7 @@
-use super::{admit, fits, GpuError, OpError, Shape};
+use super::{admit, device_halt, fits, GpuError, OpError, Shape};
 use crate::device::PlanError;
+use crate::CudaError;
+use binary_jolt_verifier::statement::Halt;
 use std::error::Error;
 
 // keep: (a) a session admits only the allocated shape, unchanged
@@ -30,4 +32,11 @@ fn session_admits_only_the_allocated_plan() -> Result<(), Box<dyn Error>> {
     assert!(super::bitz::check_placement(true, true, false).is_err());
     assert!(super::bitz::check_placement(true, false, true).is_err());
     Ok(())
+}
+
+// keep: (a) the device prover refuses a hidden halt, whose stall term its tables omit
+#[test]
+fn hidden_halt_is_refused() {
+    assert_eq!(device_halt(Halt::Padded { final_pc: 4 }), Ok(()));
+    assert_eq!(device_halt(Halt::Hidden), Err(CudaError::ZeroKnowledge));
 }

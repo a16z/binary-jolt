@@ -6,6 +6,7 @@ mod owned;
 use super::{
     advice::{AdviceReplay, HiddenAdvice},
     bigint::RecordInput,
+    entry::device_witness_mode,
     ProverPreprocessing,
 };
 use crate::bitz::front::shape;
@@ -46,7 +47,7 @@ use binary_jolt_verifier::{
     hosting::Hosting,
     proof::check_frontend,
     snapshot::SnapshotIdentity,
-    statement::{CheckedInputs, FamilyDescriptor, Statement},
+    statement::{CheckedInputs, FamilyDescriptor, Statement, Visibility},
 };
 use rayon::{
     prelude::{IndexedParallelIterator, ParallelIterator, ParallelSlice},
@@ -283,7 +284,8 @@ impl WitnessAdmission {
         advice: HiddenAdvice,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
         let row = preprocessing.verifier().admission().selected_row();
-        let advised = row.is_zero_knowledge() && row.route() == Some(Route::SingleAdvice);
+        let hidden = row.policy().advice == Visibility::Hidden;
+        let advised = hidden && row.route() == Some(Route::SingleAdvice);
         if !advised || !advice.fits(&statement.device.memory_layout) {
             let scope = DomainError::Context("hidden advice");
             return Err(BinaryJoltVerifierError::Descriptor(scope).into());
@@ -758,12 +760,7 @@ impl WitnessAdmission {
             witness.final_pc,
             purpose.advised(),
         )?;
-        if checked.is_zero_knowledge() {
-            return Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
-                "device-only witness does not support zero knowledge",
-            ))
-            .into());
-        }
+        device_witness_mode(checked.shape().policy.hiding)?;
         let trace_layout = if witness.is_wide {
             validate_trace_width::<u128>(checked.layout())?
         } else {

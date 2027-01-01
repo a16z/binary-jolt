@@ -9,7 +9,7 @@ use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::GrindBits;
 use crate::points::{eq, eq_index};
 use crate::proof::stream::{Channel, Source};
-use crate::statement::CheckedInputs;
+use crate::statement::{Advice, CheckedInputs};
 use crate::transcript::absorb_send;
 use binary_jolt_arith::SHEET_COLUMNS;
 use binary_jolt_transcript::event::{Encoding, Message, Numbered};
@@ -31,7 +31,7 @@ pub fn host<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     advice: Option<AdviceRegion>,
 ) -> Option<AdviceRegion> {
-    advice.filter(|_| checked.is_zero_knowledge())
+    advice.filter(|&region| checked.shape().advice(region) == Advice::Hidden)
 }
 
 /// The most bytes that the host on `region` and its advice reduction send: the host's

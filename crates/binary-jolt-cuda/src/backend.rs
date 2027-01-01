@@ -49,7 +49,7 @@ use binary_jolt_transcript::schedule::{Failure, Output as WireOutput};
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, StaticWire};
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::stages::spartan::lane::Output;
-use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
+use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor, Halt};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_program::preprocess::PublicIoMemory;
@@ -944,6 +944,14 @@ pub struct CudaResidentRows {
 
 fn device(error: impl StdError + Send + Sync + 'static) -> BinaryJoltProverError {
     BinaryJoltProverError::Device(Box::new(error))
+}
+
+/// The device bytecode tables omit the stall term that a hidden halt needs.
+fn device_halt(halt: Halt) -> Result<(), CudaError> {
+    match halt {
+        Halt::Padded { .. } => Ok(()),
+        Halt::Hidden => Err(CudaError::ZeroKnowledge),
+    }
 }
 
 /// The bodies of the [`ProvingBackend`] overrides, which wrap each in a

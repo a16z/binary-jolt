@@ -7,6 +7,7 @@ use crate::admission::descriptor::{
 use crate::commitment::BitsCommitmentScheme;
 use crate::format::{FormatError, KeyKind};
 use crate::program::ProgramMode;
+use crate::statement::HidingMode;
 use crate::transcript::{static_descriptor_session, Session, SessionTranscript};
 
 /// The guest advice convention `c` of a ZK key on `row` (`specs/zk-formats.md`, S7): 1,
@@ -124,8 +125,7 @@ pub(super) fn static_session(
         descriptor.digest(),
         descriptor.hash_suite(),
         metadata.profile.configuration(),
-        descriptor
-            .is_zero_knowledge()
+        matches!(descriptor.policy().hiding, HidingMode::Hiding)
             .then(|| u8::try_from(descriptor.fields().parameter_set))
             .transpose()
             .map_err(|_| DomainError::Context("static transcript"))?

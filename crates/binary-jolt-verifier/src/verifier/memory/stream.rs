@@ -13,7 +13,7 @@ use crate::{
     stages::memory::bytecode::verify::{AddressInputs, Sender, Shape},
     stages::memory::value::verify::SnapshotEvaluations,
     stages::reduce::ports::prepare_ports_stream,
-    statement::{records::Entries, CheckedInputs},
+    statement::{records::Entries, CheckedInputs, HidingMode},
     transcript::SessionTranscript,
     verifier::{reduce::in_batch, CycleSession, RouterSession},
 };
@@ -62,7 +62,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     record!(read_points(&read, address));
     let advice_eval = match &region {
         Some(region) => Some(advice::reduction::verify_stream(
-            (region, checked.is_zero_knowledge()),
+            (region, checked.shape().policy.hiding == HidingMode::Hiding),
             address,
             r_bit,
             channel,

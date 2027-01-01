@@ -1,5 +1,5 @@
-//! One opening per direct digit and one for the combined mirror and padding read, or one per
-//! direct, mirrored and padding read under a domain without public digits.
+//! One opening per direct digit and one for the combined mirror and padding read, or, once the
+//! class is activated, one per direct, mirrored and padding read.
 
 use super::super::bigint_record::BigintRecordReduction;
 use super::super::weights::{weighted_prefix_mass, Omega};
@@ -107,11 +107,11 @@ impl PointerCertificate {
         domain: &mut D,
     ) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
         let (values, activity) = self.active(values)?;
-        let (digits, combined) = match D::PUBLIC_DIGIT {
-            Some(_) => self
+        let (digits, combined) = match activity {
+            None => self
                 .split_bigint(point, values)
                 .map(|(d, j)| (d, Some(j)))?,
-            None => (values.get(..self.relation.factor.reads().len()))
+            Some(_) => (values.get(..self.relation.factor.reads().len()))
                 .filter(|_| point.len() == self.tau.len() && values.len() == self.read_count())
                 .map(|digits| (digits, None))
                 .ok_or_else(|| failure("bigint terminal dimensions"))?,
@@ -170,22 +170,18 @@ impl PointerCertificate {
         Ok(values)
     }
 
-    /// Keep all declared spans even if a digit or the padding multiplier vanishes. An
-    /// activated class sends its split reads, as a zero-knowledge verifier reads them.
+    /// Keep all declared spans even if a digit or the padding multiplier vanishes.
     pub fn bigint_claims(
         &self,
         point: &[F128],
         values: &[F128],
     ) -> Result<Vec<TensorClaim>, VerifierError> {
-        if self.activity.is_some() {
-            let (reads, _) = self.active(values)?;
-            return self.claims_with(&ClearDomain, point, reads, false);
-        }
         self.bigint_claims_with(&ClearDomain, point, values, false)
     }
 
-    /// The combined read weights each mirror by its public digit. A domain without
-    /// [`StageDomain::PUBLIC_DIGIT`] opens the split reads, each with its own stored weights.
+    /// An activated class opens its split reads, each with its own stored weights. Otherwise
+    /// the combined read weights each mirror by its public digit, which only a domain with
+    /// [`StageDomain::PUBLIC_DIGIT`] reads.
     pub(in crate::bitz::bridge) fn bigint_claims_with<D: StageDomain>(
         &self,
         domain: &D,
@@ -193,9 +189,15 @@ impl PointerCertificate {
         values: &[D::Value],
         fused: bool,
     ) -> Result<Vec<TensorClaim<D::Value>>, VerifierError> {
-        let (values, _) = self.active(values)?;
-        let Some(public) = D::PUBLIC_DIGIT else {
+        let (values, activity) = self.active(values)?;
+        if activity.is_some() {
             return self.claims_with(domain, point, values, fused);
+        }
+        let Some(public) = D::PUBLIC_DIGIT else {
+            return Err(VerifierError::ProtocolAxisUnimplemented {
+                axis: "combined bigint read",
+                pending: "a replay domain without public digits",
+            });
         };
         let (digits, combined) = self.split_bigint(point, values)?;
         let relation = &self.relation;
@@ -397,7 +399,7 @@ mod tests {
             assert_eq!(terminal(&rho, &values), expected);
             // S4: under `β_j D_j` and the dead mass, split reads sum to the combined read per cell.
             let split =
-                (certificate.bigint_claims_with(&Counted::default(), &rho, &reads, false)).unwrap();
+                (certificate.claims_with(&Counted::default(), &rho, &reads, false)).unwrap();
             assert_eq!(split.len(), 17);
             assert_eq!(BigintRecordReduction::claim_count_for(&pointer, true), 17);
             let dead = F128::one() + prefix_mass(&rho, live as usize).unwrap();
@@ -422,13 +424,15 @@ mod tests {
             for claim in &split {
                 assert_eq!(opened(claim), claim.value);
             }
-            let mut counted = Counted::default();
-            let sum = (certificate.bigint_terminal(&rho, &reads, weight, &mut counted)).unwrap();
-            assert_eq!((counted.0, sum.pairs.len()), (6, 9));
-            assert_eq!(
-                sum.close(&mut ClearDomain, &F128::zero()).unwrap(),
-                expected
-            );
+            // An unactivated class reads the combined layout in every domain, and only a domain
+            // with public digits opens it.
+            let sum = certificate.bigint_terminal(&rho, &values, weight, &mut Counted::default());
+            let sum = sum.unwrap().close(&mut ClearDomain, &F128::zero());
+            assert_eq!(sum.unwrap(), expected);
+            assert!(matches!(
+                certificate.bigint_claims_with(&Counted::default(), &rho, &values, false),
+                Err(VerifierError::ProtocolAxisUnimplemented { .. })
+            ));
             // Activated at host offset 1 after one active rank, the class opens `a(u)` from its
             // own host ranks, sends the 17 split reads and then `a(u)`, and weights every live
             // count by the capacity.
@@ -459,6 +463,7 @@ mod tests {
             sent.push(a);
             let sum = active.bigint_terminal(&rho, &sent, weight, &mut Counted::default());
             let sum = sum.unwrap();
+            assert_eq!(sum.pairs.len(), 9);
             assert_eq!(sum.pairs[0].1, capacity_weight * reads[7]);
             let sum = sum.close(&mut ClearDomain, &F128::zero());
             assert_eq!((sent.len(), sum.unwrap()), (18, activated));
@@ -503,8 +508,7 @@ mod tests {
                                 F128::from_raw(u128::from(bit));
                         }
                         let reads = certificate.relation.reads().map(|r| r.evaluate(&folded));
-                        let reads = reads.collect::<Result<Vec<_>, _>>().unwrap();
-                        let mut values = active.bigint_outputs(&vertex, &reads).unwrap();
+                        let mut values = reads.collect::<Result<Vec<_>, _>>().unwrap();
                         let dead = rank == live as usize && dead_active;
                         values.push(F128::from_raw(u128::from(rank < live as usize || dead)));
                         active

@@ -45,7 +45,7 @@ use binary_jolt_verifier::stages::memory::read::Output as MemoryReadBatchOutput;
 use binary_jolt_verifier::stages::memory::value::Output as MemoryValueBatchOutput;
 use binary_jolt_verifier::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use binary_jolt_verifier::stages::router::slots::Output as RouterSlotsBatchOutput;
-use binary_jolt_verifier::statement::CheckedInputs;
+use binary_jolt_verifier::statement::{CheckedInputs, HidingMode};
 use binary_jolt_verifier::transcript::static_columns;
 use jolt_prover::ProverError;
 use super::column_nonces;
@@ -335,8 +335,8 @@ where
         transcript,
         self_checks,
     )?;
-    let nonces = column_nonces(committed && checked.is_zero_knowledge(), transcript)
-        .map_err(ProverError::from)?;
+    let hiding = checked.shape().policy.hiding == HidingMode::Hiding;
+    let nonces = column_nonces(committed && hiding, transcript).map_err(ProverError::from)?;
     let column_point = committed
         .then(|| static_columns(transcript, Face::Bytecode))
         .transpose()

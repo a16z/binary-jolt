@@ -1,5 +1,5 @@
 //! The Bigint call pointer opens its direct digits and a combined certificate read, or S4's
-//! split reads under a domain without public digits.
+//! split reads once the records host activates its class.
 
 use super::certificate::PointerCertificate;
 use super::failure;
@@ -231,12 +231,11 @@ impl<V: Clone> BigintRecordReduction<V> {
         self.class
     }
 
-    /// The fields a domain `D` sends: split unless `D` has public digits, then `a(u)` under
-    /// activity.
-    pub fn read_count<D: StageDomain<Value = V>>(&self) -> usize {
-        let split = D::PUBLIC_DIGIT.is_none();
-        let activity = usize::from(self.certificate.origin().is_some());
-        BigintRecordReduction::claim_count_for(self.pointer.pointer(), split) + activity
+    /// The fields the class sends: the direct digits and the combined read, or once
+    /// [`activate`](Self::activate)d, the split reads and then `a(u)`.
+    pub fn read_count(&self) -> usize {
+        let split = self.certificate.origin().is_some();
+        BigintRecordReduction::claim_count_for(self.pointer.pointer(), split) + usize::from(split)
     }
 
     /// Weights the class by its capacity and reads the records host's activity from `host`.
@@ -307,7 +306,7 @@ impl<V: Clone> BigintRecordReduction<V> {
         domain: &mut D,
         point: &[F128],
     ) -> Result<Sum<V>, BinaryJoltVerifierError> {
-        if values.len() != self.read_count::<D>() {
+        if values.len() != self.read_count() {
             return Err(failure("bigint record output count").into());
         }
         let weight = (&self.membership, self.r_bit.as_slice(), self.beta_coverage);

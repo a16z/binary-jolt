@@ -68,7 +68,7 @@ use crate::{
     family::{DeviceSidecars, ResidentBigintSource},
     key::StaticBytecode,
     plane::{BinaryJoltWitness, DeviceChunkInputs, DeviceChunkWitness, DeviceExecId, SharedWords},
-    prover::{advice::AdviceReplay, ProverPreprocessing, WitnessAdmission},
+    prover::{advice::AdviceReplay, device_witness_mode, ProverPreprocessing, WitnessAdmission},
 };
 use expand::{ExpandTableCache, Expansion, SEGMENTS_PER_TASK};
 
@@ -3210,14 +3210,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         let program_digest = *self.preprocessing.program().binding_digest();
         let _span = info_span!("continuation.chunk.device", chunk = index).entered();
         let (checked, families) = self.preflight_plan(&plan)?;
-        if checked.is_zero_knowledge() {
-            return Err(
-                BinaryJoltProverError::from(BinaryJoltVerifierError::Descriptor(
-                    DomainError::Context("device-only witness does not support zero knowledge"),
-                ))
-                .into(),
-            );
-        }
+        device_witness_mode(checked.shape().policy.hiding).map_err(BinaryJoltProverError::from)?;
         let layout = families.layout().clone();
         let committed_rows = 1_usize
             .checked_shl(

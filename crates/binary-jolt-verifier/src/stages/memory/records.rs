@@ -19,7 +19,7 @@ use crate::points;
 use crate::proof::stream::{Channel, Source};
 use crate::stages::memory::bytecode::stall::{exit, failure};
 use crate::stages::memory::prefix::grind_group;
-use crate::statement::{CheckedInputs, PointerCells};
+use crate::statement::{CheckedInputs, PointerCells, Visibility};
 use crate::transcript::absorb_send;
 use crate::whir::lanes::classes_allowance;
 use binary_jolt_arith::family::capacity::{RecordType, Reservation};
@@ -80,7 +80,7 @@ pub const fn loss(variables: usize) -> usize {
 /// The reserved Keccak, crossing and Xbigint classes of `checked`'s zero-knowledge row
 /// in increasing ID order; a clear row has none.
 pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Vec<Reservation>> {
-    if !checked.is_zero_knowledge() {
+    if checked.shape().policy.activity == Visibility::Public {
         return Ok(Vec::new());
     }
     let capacities = checked.declared_capacities()?;
@@ -126,7 +126,7 @@ pub fn activate_bigint<V: Clone>(
 /// The bytes that a zero-knowledge row's Bigint classes send above their clear outputs: each
 /// sends its split reads and `a(u)` in place of the digits and the combined read.
 pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<usize> {
-    if !checked.is_zero_knowledge() {
+    if checked.shape().policy.activity == Visibility::Public {
         return Some(0);
     }
     let classes = checked.families().bigint_placement().map_or(&[][..], |p| p.classes());

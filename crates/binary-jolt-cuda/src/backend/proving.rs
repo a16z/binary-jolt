@@ -588,9 +588,7 @@ impl ProvingBackend for CudaSession<'_> {
                 host,
                 sends,
             } => {
-                if checked.is_zero_knowledge() {
-                    return Err(device(CudaError::ZeroKnowledge));
-                }
+                device_halt(checked.shape().halt).map_err(device)?;
                 let output = self.for_proof(checked)?.prove_memory_bytecode(
                     checked,
                     kernels,

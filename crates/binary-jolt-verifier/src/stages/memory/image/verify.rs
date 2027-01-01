@@ -21,7 +21,7 @@ use crate::ids::{OpeningId, PolynomialId, RelationId, StaticPolynomial};
 use crate::stages::engine::Decoded;
 use crate::stages::engine::{self, Batch, Checked, Evidence, Instance, Wire};
 use crate::stages::wire::Part;
-use crate::statement::CheckedInputs;
+use crate::statement::{CheckedInputs, HidingMode};
 use binary_jolt_arith::{LOG_ROW_WORDS, SHEET_COLUMNS};
 use binary_jolt_transcript::event::Action;
 use jolt_field::F128;
@@ -209,7 +209,7 @@ pub fn verify_stream<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: Stage
         points,
         ..
     } = engine::verify(Instance::new(&inputs)?, channel, domain)?;
-    if checked.is_zero_knowledge() {
+    if checked.shape().policy.hiding == HidingMode::Hiding {
         grind_group(channel, ("memory.image", private_column_loss(0)))?;
     }
     finish(&mut channel.transcript, image, inputs.points, columns, points)

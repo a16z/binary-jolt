@@ -87,7 +87,7 @@ fn reject_host_change(port: bool) {
     let ((prepared, proof), items) = wire::capture(bigint_gate_fixture);
     let cycle = cycles(&prepared, &proof);
     assert_eq!(cycle.bigint.len(), 1);
-    let width = cycle.bigint[0].read_count::<ClearDomain>();
+    let width = cycle.bigint[0].read_count();
     let round = wire::ranges(&items, "memory.bytecode", "fields")
         .last()
         .unwrap()

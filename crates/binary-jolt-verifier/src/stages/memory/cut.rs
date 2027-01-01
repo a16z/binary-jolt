@@ -10,7 +10,7 @@ use crate::error::BinaryJoltVerifierError;
 use crate::points::eq_index;
 use crate::proof::stream::{Channel, Source};
 use crate::stages::memory::bytecode::stall::{exit, failure, reduce, wire_bytes};
-use crate::statement::CheckedInputs;
+use crate::statement::{CheckedInputs, Cut};
 use binary_jolt_arith::TraceExponent;
 use binary_jolt_transcript::event::EventId;
 use jolt_field::F128;
@@ -24,7 +24,7 @@ const LANES: usize = 4;
 
 /// The trace exponent of `checked`'s row if it runs the host.
 pub fn host<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<TraceExponent> {
-    (checked.is_zero_knowledge() && checked.role().has_output()).then(|| checked.trace_exponent())
+    matches!(checked.shape().cut, Some(Cut::Hidden)).then(|| checked.trace_exponent())
 }
 
 /// The host's exit event, with its private width.

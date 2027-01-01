@@ -6,6 +6,7 @@ use super::{
 use crate::bitz::piop::IntegerMask;
 use crate::plane::DeviceChunkWitness;
 use binary_jolt_verifier::advice::{AdviceError, CheckedAdvisedExecution};
+use binary_jolt_verifier::statement::{HidingMode, Visibility};
 
 /// Prove a standalone execution with a kind-5 header. The verifier must
 /// supply the integer declarations separately through `VerifyRequest::staged`.
@@ -79,7 +80,8 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
         Some(mask) => checked.with_arithmetic(mask.arithmetic().clone())?,
         None => checked,
     };
-    if checked.layout().configuration().xbigint() && !checked.is_zero_knowledge() {
+    let activity = checked.shape().policy.activity;
+    if checked.layout().configuration().xbigint() && activity == Visibility::Public {
         let unsupported = DomainError::Context("configuration");
         return Err(BinaryJoltVerifierError::Descriptor(unsupported).into());
     }
@@ -371,6 +373,16 @@ fn prove_device_advised_in<S: BitsCommitmentProver>(
     )
 }
 
+/// The device-only witness proves clear rows only.
+pub(crate) fn device_witness_mode(hiding: HidingMode) -> Result<(), BinaryJoltVerifierError> {
+    match hiding {
+        HidingMode::Clear => Ok(()),
+        HidingMode::Hiding => Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+            "device-only witness does not support zero knowledge",
+        ))),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "checked device proof inputs and the proving backend"
@@ -386,12 +398,7 @@ fn prove_device_checked<S: BitsCommitmentProver>(
     advice: impl ProverAdvice,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    if checked.is_zero_knowledge() {
-        return Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
-            "device-only witness does not support zero knowledge",
-        ))
-        .into());
-    }
+    device_witness_mode(checked.shape().policy.hiding)?;
     let configuration = checked.layout().configuration();
     if witness.is_wide {
         let trace = WitnessAdmission::device_trace::<u128>(witness);

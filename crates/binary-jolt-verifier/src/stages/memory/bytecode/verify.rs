@@ -13,7 +13,6 @@ use crate::bitz::bridge::coverage::RecordReduction as IntegerReduction;
 use crate::bitz::bridge::records::RecordRelation;
 use crate::claims::bytecode_read::FamilyOccupancy;
 use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
-use crate::continuation::Continuation;
 use crate::domain::{clear_ref, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{private_column_loss, RoundBatch};
@@ -37,7 +36,9 @@ use crate::stages::reduce::ports::PortFamilies;
 use crate::stages::router::cycles::Output as RouterCyclesBatchOutput;
 use crate::stages::router::slots::Output as RouterSlotsBatchOutput;
 use crate::stages::wire::Part;
-use crate::statement::{check_final_pc, CheckedInputs, FamilyDescriptor};
+use crate::statement::{
+    check_final_pc, CheckedInputs, Cut, FamilyDescriptor, Halt, HidingMode, Visibility,
+};
 use crate::transcript::{absorb_send, absorb_tag, static_columns};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
@@ -145,7 +146,7 @@ pub fn from_upstream<S: BitsCommitmentScheme>(
     if let Some(&kind) = straddle {
         batch.bytecode_read_address = batch.bytecode_read_address.with_straddle(kind);
     }
-    if checked.is_zero_knowledge() {
+    if let Halt::Hidden = checked.shape().halt {
         let address = batch.bytecode_read_address;
         batch.bytecode_read_address = address.with_endpoint(checked.final_pc());
     }
@@ -290,26 +291,26 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
         .into());
     }
     let view = checked.bytecode_view()?;
-    let zero_knowledge = checked.is_zero_knowledge();
+    let shape = checked.shape();
+    let successor = match shape.halt {
+        Halt::Padded { final_pc } => Some(checked.statement().successor(final_pc)),
+        Halt::Hidden => None,
+    };
     let mut batch = MemoryBytecodeBatchSumchecks {
         bytecode_read_address: BytecodeReadAddress::new(
             view.pc_base(),
             view.log_K(),
             points,
             checked.entry_pc(),
-            (!zero_knowledge).then(|| {
-                (checked.continuation())
-                    .and_then(Continuation::pc_out)
-                    .unwrap_or(checked.final_pc())
-            }),
+            successor,
             view.configuration(),
             view.extent(),
         )?
         .with_occupancy(occupancy),
     };
-    if zero_knowledge {
+    let Halt::Padded { final_pc } = shape.halt else {
         return Ok(batch);
-    }
+    };
     if !checked.role().has_output()
         && matches!(checked.preprocessing().program(), Program::Committed(_))
     {
@@ -317,15 +318,9 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
             .bytecode_read_address
             .with_halt_check(checked.statement().device.panic);
     }
-    if let Some(block) = checked.continuation() {
-        if let (Some(t_c), Some(pc_out)) = (block.t_c(), block.pc_out()) {
-            if t_c < (1_u64 << checked.log_T()) {
-                batch.bytecode_read_address =
-                    batch
-                        .bytecode_read_address
-                        .with_cut(checked.final_pc(), t_c, pc_out)?;
-            }
-        }
+    if let Some(Cut::Public { t_c, pc_out }) = shape.cut {
+        batch.bytecode_read_address =
+            batch.bytecode_read_address.with_cut(final_pc, t_c, pc_out)?;
     }
     Ok(batch)
 }
@@ -366,7 +361,7 @@ pub fn draw_host_challenges<S: BitsCommitmentScheme>(
     batch: &MemoryBytecodeBatchSumchecks<F128>,
     transcript: &mut impl FieldTranscript<F128>,
 ) -> Result<MemoryBytecodeBatchChallenges<F128>, BinaryJoltVerifierError> {
-    if !checked.is_zero_knowledge() {
+    if let Halt::Padded { .. } = checked.shape().halt {
         check_public_halt(checked, batch)?;
     }
     Ok(batch.draw_challenges(transcript)?)
@@ -386,7 +381,7 @@ pub struct HaltEndpoint<V> {
 fn endpoint_event<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
 ) -> Result<Option<EventId<'static>>, BinaryJoltVerifierError> {
-    if !checked.is_zero_knowledge() {
+    if let Halt::Padded { .. } = checked.shape().halt {
         return Ok(None);
     }
     Ok(Some(EventId {
@@ -632,11 +627,11 @@ impl Group {
         Ok(groups)
     }
 
-    /// A bigint record class's group; on a zero-knowledge row it sends its split reads and
+    /// A bigint record class's group; with hidden activity it sends its split reads and
     /// activity.
     pub(crate) fn bigint(
         class: &BigintClassPlacement,
-        hidden: bool,
+        activity: Visibility,
     ) -> Result<Self, ProofDecodeError> {
         let height = 1u64
             .checked_shl(bigint_record_bits(class)?)
@@ -650,10 +645,9 @@ impl Group {
                 class: class.ordinal(),
             },
             vec![degrees],
-            if hidden {
-                BigintRecordReduction::hidden_claim_count(class)
-            } else {
-                BigintRecordReduction::planned_claim_count(class)
+            match activity {
+                Visibility::Public => BigintRecordReduction::planned_claim_count(class),
+                Visibility::Hidden => BigintRecordReduction::hidden_claim_count(class),
             },
         ))
     }
@@ -663,33 +657,26 @@ impl Group {
         checked: &CheckedInputs<'_, S>,
     ) -> Result<Vec<Self>, ProofDecodeError> {
         let (hosting, ports) = (checked.hosting()?, checked.port_families());
-        Self::for_row(checked.families(), &hosting, ports, checked.is_zero_knowledge())
+        let activity = checked.shape().policy.activity;
+        Self::for_descriptor(checked.families(), &hosting, ports, activity)
     }
 
     /// Every hosted group of a statement's batch `memory.bytecode` in member
     /// order, with each member's degrees taken from `hosting`: the
-    /// [`records`](Self::records), each bigint record class, then each port
-    /// family with the relations of its admitted plan.
+    /// [`records`](Self::records), each bigint record class at its `activity`'s
+    /// width, then each port family with the relations of its admitted plan.
     pub fn for_descriptor(
         descriptor: &FamilyDescriptor,
         hosting: &Hosting,
         ports: &PortFamilies,
-    ) -> Result<Vec<Self>, ProofDecodeError> {
-        Self::for_row(descriptor, hosting, ports, false)
-    }
-
-    fn for_row(
-        descriptor: &FamilyDescriptor,
-        hosting: &Hosting,
-        ports: &PortFamilies,
-        hidden: bool,
+        activity: Visibility,
     ) -> Result<Vec<Self>, ProofDecodeError> {
         let shape = |_| ProofDecodeError::ProofShape;
         let keccak = descriptor.keccak_ports().iter().map(|table| &table.shape);
         let binary = binary::shapes(descriptor).map_err(shape)?;
         let mut groups = Self::records(keccak, descriptor.integer_placement(), &binary)?;
         for class in descriptor.bigint_placement().map_or(&[][..], |p| p.classes()) {
-            groups.push(Self::bigint(class, hidden)?);
+            groups.push(Self::bigint(class, activity)?);
         }
         let families = ports.families().iter().zip(ports.relations());
         for ((geometry, relations), &fields) in families.zip(&ports.schedule().fields) {
@@ -800,7 +787,7 @@ impl<D: StageDomain> Sender<D> for IntegerReduction<D::Value> {
 
 impl<D: StageDomain> Sender<D> for BigintRecordReduction<D::Value> {
     fn width(&self) -> usize {
-        self.read_count::<D>()
+        self.read_count()
     }
     fn degrees(&self) -> Vec<&[usize]> {
         vec![BigintRecordReduction::degrees(self)]
@@ -1183,7 +1170,7 @@ pub fn verify<'h, S: BitsCommitmentScheme, D: StageDomain, E: Evidence<D> + Face
     let (claims, points, spans, endpoints) =
         verify_batch(checked, inputs, challenges, shape, (&mut *evidence, &mut *domain))?;
     let committed = checked.preprocessing().program().key().is_some();
-    if committed && checked.is_zero_knowledge() {
+    if committed && checked.shape().policy.hiding == HidingMode::Hiding {
         evidence.grind_face("memory.bytecode")?;
     }
     let column_point = committed
