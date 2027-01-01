@@ -55,7 +55,7 @@ pub fn read_scout_key(
     let mut bytes = Vec::new();
     {
         let _read = tracing::info_span!("continuation.block.pre.key_read").entered();
-        File::open(&file)
+        let _ = File::open(&file)
             .map_err(|error| format!("{}: {error}", file.display()))?
             .take(4097)
             .read_to_end(&mut bytes)?;
@@ -63,7 +63,9 @@ pub fn read_scout_key(
     let (expected, payload) = bytes
         .split_first_chunk::<32>()
         .ok_or("truncated scout key")?;
-    if bytes.len() > 4096 || expected != &checksum(source, payload) {
+    let actual = tracing::info_span!("continuation.block.pre.key_checksum")
+        .in_scope(|| checksum(source, payload));
+    if bytes.len() > 4096 || expected != &actual {
         return Err("scout key checksum disagrees with ELF or key".into());
     }
     if supplied.is_some_and(|key| key != payload) {

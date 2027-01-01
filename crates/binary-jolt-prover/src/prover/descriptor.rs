@@ -69,49 +69,49 @@ impl PendingAdviceCommit {
             statics,
         })
     }
+
     /// Use a key from the trusted preprocessing kit or derive one on the
     /// device for an unpackaged program. The opening must check the root.
     pub fn finish_device<E>(
         self,
         admission: &Admission,
-        cached: Option<ProgramKey<WhirBits>>,
+        load: impl FnOnce() -> Result<Option<ProgramKey<WhirBits>>, E>,
         commit: impl FnOnce(StaticGeometry, HashSuite, &[BitsRow]) -> Result<[u8; 32], E>,
     ) -> Result<ProverPreprocessing<WhirBits>, E>
     where
         E: From<ProgramKeyError<WhirError>>,
     {
-        if self.digest != admission.selected_row().digest()
-            || cached.as_ref().is_some_and(|key| {
-                key.descriptor_digest() != self.digest || key.metadata() != &self.metadata
-            })
-        {
+        if self.digest != admission.selected_row().digest() {
             return Err(ProgramKeyError::CachedMetadata.into());
         }
+        // Encoding overlaps the scout's ELF hash, which the key loader needs.
         let rows = encode_program_rows(&self.bytecode, &self.image, &self.metadata)?;
         let geometry = self.metadata.geometry;
         let suite = admission.selected_row().hash_suite();
-        let key = match cached {
-            Some(key) => key,
-            None => {
-                let description = tracing::info_span!("continuation.block.pre.describe")
-                    .in_scope(|| describe(&self.bytecode, &self.image, self.metadata.entry_pc))
-                    .map_err(ProgramKeyError::Program)?;
-                let root = commit(geometry, suite, &rows)?;
-                let commitment = WhirCommitment {
-                    parameters: ParameterSet::default(),
-                    root,
-                    samples: Vec::new(),
-                };
-                ProgramKey::<WhirBits>::new_descriptor(
-                    &(),
-                    self.digest,
-                    description.program_digest,
-                    self.metadata,
-                    commitment,
-                    admission,
-                )
-                .map_err(ProgramKeyError::Key)?
+        let key = if let Some(key) = load()? {
+            if key.descriptor_digest() != self.digest || key.metadata() != &self.metadata {
+                return Err(ProgramKeyError::CachedMetadata.into());
             }
+            key
+        } else {
+            let description = tracing::info_span!("continuation.block.pre.describe")
+                .in_scope(|| describe(&self.bytecode, &self.image, self.metadata.entry_pc))
+                .map_err(ProgramKeyError::Program)?;
+            let root = commit(geometry, suite, &rows)?;
+            let commitment = WhirCommitment {
+                parameters: ParameterSet::default(),
+                root,
+                samples: Vec::new(),
+            };
+            ProgramKey::<WhirBits>::new_descriptor(
+                &(),
+                self.digest,
+                description.program_digest,
+                self.metadata,
+                commitment,
+                admission,
+            )
+            .map_err(ProgramKeyError::Key)?
         };
         let state = StaticProverState::for_device(
             geometry,
@@ -257,7 +257,8 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
         self.image_words().collect()
     }
 
-    pub(crate) fn image_slice(&self) -> &[(u64, u64)] {
+    /// Borrow the canonical nonzero words without copying the program image.
+    pub fn image_slice(&self) -> &[(u64, u64)] {
         &self.statics.image
     }
 

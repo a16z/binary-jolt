@@ -582,7 +582,8 @@ fn fill_static_rows<E>(
     let count = 1usize << geometry.table().log_rows;
     let mut rows = bytemuck::allocation::try_zeroed_vec::<BitsRow>(count)
         .map_err(|()| ProgramKeyError::Allocation)?;
-    encode(&mut rows)?;
+    tracing::info_span!("continuation.block.pre.encode_bytecode").in_scope(|| encode(&mut rows))?;
+    let _image = tracing::info_span!("continuation.block.pre.encode_image").entered();
     const CHUNK_ROWS: usize = 8192;
     let offset = geometry.face_offset(Face::Image);
     // Each worker owns complete destination rows, including at sparse image gaps.

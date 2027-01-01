@@ -174,10 +174,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let key = preprocessing.key().ok_or("missing committed scout key")?;
     if options.key_only {
         let bytes = write_scout_key(&options.out, &source, key)?;
-        println!(
+        writeln!(
+            stdout().lock(),
             "{}",
             json!({"key_bytes": bytes, "key_digest": hex::encode(key.digest())})
-        );
+        )?;
         return Ok(());
     }
     let domains = RecordBudget::scout_domains_for(&preprocessing, options.log_t)?;

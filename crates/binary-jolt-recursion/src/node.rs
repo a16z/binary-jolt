@@ -106,7 +106,6 @@ pub struct HostNode {
     kind: NodeKind,
     #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     native: Arc<OnceLock<NativeProgram>>,
-    image: Vec<(u64, u64)>,
     bytecode_bits: u8,
     entry_pc: u64,
     #[cfg(feature = "cuda")]
@@ -439,7 +438,6 @@ impl HostNode {
         let prepared = Self {
             key: key.clone(),
             source,
-            image: preprocessing.image(),
             preprocessing,
             row,
             kind,
@@ -484,7 +482,7 @@ impl HostNode {
                 .segment
                 .as_ref()
                 .ok_or("node scout was not loaded")?;
-            Ok(program.start_with_ram(inputs, Some(&self.image))?)
+            Ok(program.start_with_ram(inputs, Some(self.preprocessing.image_slice()))?)
         }
         #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
         {
@@ -937,7 +935,7 @@ impl HostNode {
         let adapt = tracing::info_span!("recursion.node.adapt").entered();
         let mut execution = adapt_with_keccak_records(
             self.preprocessing.bytecode(),
-            &self.image,
+            self.preprocessing.image_slice(),
             &self.source.layout,
             self.entry_pc,
             trace,
@@ -1011,8 +1009,9 @@ impl HostNode {
         let region = AdviceRegion::new(&self.source.layout, advice.len() as u64)?;
         // Prover admission expects nonzero advice words, public inputs, then the image.
         let inputs = checked.input_words();
-        let mut initial_ram =
-            Vec::with_capacity(advice.len().div_ceil(8) + inputs.len() + self.image.len());
+        let mut initial_ram = Vec::with_capacity(
+            advice.len().div_ceil(8) + inputs.len() + self.preprocessing.image_slice().len(),
+        );
         let start_word = region.start_word();
         let (chunks, remainder) = advice.as_chunks::<8>();
         let mut tail = [0; 8];
@@ -1027,7 +1026,7 @@ impl HostNode {
             }
         }
         initial_ram.extend_from_slice(inputs);
-        initial_ram.extend_from_slice(&self.image);
+        initial_ram.extend_from_slice(self.preprocessing.image_slice());
         Ok(initial_ram)
     }
 

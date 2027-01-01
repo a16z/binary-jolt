@@ -1038,10 +1038,13 @@ fn scout_keys_match_cpu() -> PipelineResult<()> {
             request.configuration,
             &admission,
         )?;
-        let device =
-            pending.finish_device(&admission, Some(load()?), |_, _, _| -> PipelineResult<_> {
+        let device = pending.finish_device(
+            &admission,
+            || load().map(Some),
+            |_, _, _| -> PipelineResult<_> {
                 panic!("a packaged key cannot require a second commitment")
-            })?;
+            },
+        )?;
         assert_eq!(device.key().unwrap().to_bytes(), key.to_bytes());
         assert_eq!(device.statics().rows, cpu.preprocessing.statics().rows);
         let other = BinaryJoltProgram::from_elf_bytes_with_profile(

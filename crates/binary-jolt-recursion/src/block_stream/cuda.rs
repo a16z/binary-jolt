@@ -814,20 +814,22 @@ pub(crate) fn device_key(
     supplied: Option<&[u8]>,
 ) -> PipelineResult<ProverPreprocessing<WhirBits>> {
     let _span = tracing::info_span!("continuation.block.pre.preprocessing").entered();
-    let cached = directory
-        .map(|dir| {
-            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-            {
-                crate::guest::read_scout_key(dir, source, admission, supplied)
-            }
-            #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
-            {
-                let _ = (dir, source, supplied);
-                Err::<_, Box<dyn Error>>("unsupported native scout platform".into())
-            }
-        })
-        .transpose()?;
-    pending.finish_device(admission, cached, |geometry, suite, rows| {
+    let load = || {
+        directory
+            .map(|dir| {
+                #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+                {
+                    crate::guest::read_scout_key(dir, source, admission, supplied)
+                }
+                #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+                {
+                    let _ = (dir, source, supplied);
+                    Err::<_, Box<dyn Error>>("unsupported native scout platform".into())
+                }
+            })
+            .transpose()
+    };
+    pending.finish_device(admission, load, |geometry, suite, rows| {
         Ok(binary_jolt_cuda::device::static_program_root(
             0, geometry, suite, rows,
         )?)
