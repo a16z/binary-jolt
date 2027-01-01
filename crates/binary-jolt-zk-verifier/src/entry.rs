@@ -41,8 +41,7 @@ use binary_jolt_verifier::{
         Header as ClearHeader,
     },
     stages::memory::{bytecode::lookup::wire_allowance, prefix, records::hosted},
-    statement::CheckedInputs,
-    statement::Statement,
+    statement::{CheckedInputs, Shape, Statement},
     transcript::{
         BinaryJoltVerifierTranscript, Identity, ProgramMode, Session, SessionTranscript,
         ShapeReplayTranscript,
@@ -622,6 +621,11 @@ impl<'s> Front<'s> {
     /// The integer pads of the prime sends, on a schedule with M.
     pub fn integer_pads(&self) -> Option<&IntegerPads> {
         self.checked.integer_pads()
+    }
+
+    /// The shape of the admitted row and the checked header.
+    pub fn shape(&self) -> Shape {
+        self.checked.shape()
     }
 
     /// The BitZ schedule of the integer records.

@@ -3,7 +3,7 @@
 
 use crate::advice::AdviceRegion;
 use crate::continuation::{Continuation, Role};
-use binary_jolt_arith::family::capacity::RecordEntry;
+use binary_jolt_arith::family::capacity::Declared;
 use binary_jolt_arith::TraceExponent;
 
 /// The mode of the trace commitment and its openings. A hiding opening grinds before
@@ -74,7 +74,7 @@ pub enum Activity {
     Counted(u32),
     /// A clear Keccak class, whose committed operation bits carry its activity.
     Committed,
-    /// The records host proves it.
+    /// The records host proves it for a hosted class, and BitZ for MUL.
     Hidden,
 }
 
@@ -118,12 +118,14 @@ impl Shape {
         Self { policy, halt, cut }
     }
 
-    /// The activity of the checked declaration `entry`.
-    pub fn activity(&self, entry: &RecordEntry) -> Activity {
-        match (self.policy.activity, entry.count()) {
-            (Visibility::Hidden, _) => Activity::Hidden,
-            (Visibility::Public, Some(live)) => Activity::Counted(live),
-            (Visibility::Public, None) => Activity::Committed,
+    /// The activity of a checked declaration: a clear entry or a kind-8 reservation. `None`
+    /// for a clear class that needs a live count and comes without one.
+    pub fn activity(&self, declared: impl Declared) -> Option<Activity> {
+        let counted = declared.reservation().ty().has_count();
+        match (self.policy.activity, declared.live_count()) {
+            (Visibility::Hidden, _) => Some(Activity::Hidden),
+            (Visibility::Public, Some(live)) => Some(Activity::Counted(live)),
+            (Visibility::Public, None) => (!counted).then_some(Activity::Committed),
         }
     }
 
@@ -140,7 +142,7 @@ impl Shape {
 #[expect(clippy::unwrap_used, reason = "fixed declarations and layout")]
 mod tests {
     use super::*;
-    use binary_jolt_arith::family::capacity::RecordType;
+    use binary_jolt_arith::family::capacity::{RecordEntry, RecordType, Reservation};
     use binary_jolt_arith::keccak::KeccakPartition;
     use common::jolt_device::{MemoryConfig, MemoryLayout};
 
@@ -155,10 +157,13 @@ mod tests {
         let (clear, hidden) = (shape(Policy::CLEAR), shape(Policy::HIDDEN));
         let counted = RecordEntry::new(RecordType::GfMultiply(0), 4, Some(3)).unwrap();
         let keccak = RecordEntry::new(RecordType::Keccak(KeccakPartition::Sponge), 4, None);
-        let keccak = keccak.unwrap();
-        let activities = [&counted, &keccak].map(|entry| clear.activity(entry));
-        assert_eq!(activities, [Activity::Counted(3), Activity::Committed]);
-        assert_eq!(hidden.activity(&counted), Activity::Hidden);
+        let activities = [counted, keccak.unwrap()].map(|entry| clear.activity(entry));
+        assert_eq!(
+            activities,
+            [Some(Activity::Counted(3)), Some(Activity::Committed)]
+        );
+        let uncounted = Reservation::new(RecordType::GfMultiply(0), 4).unwrap();
+        assert_eq!(clear.activity(uncounted), None);
         let layout = MemoryLayout::try_new(&MemoryConfig {
             max_input_size: 8,
             max_output_size: 8,

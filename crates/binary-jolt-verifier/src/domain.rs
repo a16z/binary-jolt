@@ -109,8 +109,10 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// The values are the wire's field elements, with reads and arithmetic unchanged.
     const WIRE_VALUES: bool = false;
 
-    /// Reads a public value as its field element. Only a domain with it opens the combined
-    /// Bigint read, which weights each mirror by its digit. Any other opens S4's split reads.
+    /// Reads a public value as its field element. The row's activity, not this constant, picks
+    /// the Bigint layout: an activated class sends S4's split reads, and any other the combined
+    /// read, which weights each mirror by its digit. A combined read in a domain without it is
+    /// [`ProtocolAxisUnimplemented`](BinaryJoltVerifierError::ProtocolAxisUnimplemented).
     const PUBLIC_DIGIT: Option<fn(&Self::Value) -> F128> = None;
 
     fn private(&mut self, wire: F128) -> Read<Self::Value>;

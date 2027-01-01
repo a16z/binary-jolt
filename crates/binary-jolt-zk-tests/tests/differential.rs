@@ -55,7 +55,7 @@ use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::stages::memory::records;
-use binary_jolt_verifier::statement::Statement;
+use binary_jolt_verifier::statement::{Activity, Statement};
 use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript,
     SessionTranscript,
@@ -972,6 +972,11 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
+        let mut activity = header
+            .reservations
+            .iter()
+            .map(|&r| front.shape().activity(r));
+        assert!(activity.all(|activity| activity == Some(Activity::Hidden)));
         let plan = front.plan().unwrap();
         assert_eq!(plan.obligations().len(), 72);
         verify(&proof, &context, verifier).unwrap();

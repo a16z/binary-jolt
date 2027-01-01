@@ -215,6 +215,7 @@ pub struct CheckedInputs<'a, S: BitsCommitmentScheme> {
     families: FamilyDescriptor,
     structural_hosting: OnceLock<Result<Hosting, ProofDecodeError>>,
     admitted_registration: Option<RegistrationDescriptor>,
+    shape: Shape,
     integer: Option<Box<PreparedInteger>>,
     ports: Arc<RamPortPlan>,
     /// The geometry of each occupied port family; admitted keys leave it empty.
@@ -273,7 +274,7 @@ impl<'a, S: BitsCommitmentScheme> UnportedInputs<'a, S> {
     }
 
     fn set_admitted_registration(&mut self, row: Option<RegistrationDescriptor>) {
-        self.0.admitted_registration = row;
+        self.0.admit_row(row);
     }
 }
 
@@ -804,6 +805,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             } else {
                 None
             };
+        let shape = (statement.role(), statement.continuation.as_ref());
+        let shape = Shape::new(Policy::CLEAR, shape, final_pc, families.log_T);
         Ok(Self {
             preprocessing,
             statement,
@@ -814,6 +817,7 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             families,
             structural_hosting: OnceLock::new(),
             admitted_registration: None,
+            shape,
             integer: None,
             ports: Arc::new(RamPortPlan::default()),
             port_families: PortFamilies::default(),
@@ -928,19 +932,22 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
 
     pub(crate) fn set_admitted_registration(&mut self, row: Option<RegistrationDescriptor>) {
         let _ = self.records.take();
+        self.admit_row(row);
+    }
+
+    /// Admits `row` and fixes the shape from its policy; an absent row is clear.
+    fn admit_row(&mut self, row: Option<RegistrationDescriptor>) {
+        let policy = row
+            .as_ref()
+            .map_or(Policy::CLEAR, RegistrationDescriptor::policy);
+        let shape = (self.role(), self.continuation());
+        self.shape = Shape::new(policy, shape, self.final_pc, self.families.log_T);
         self.admitted_registration = row;
     }
 
     /// The row policy of the admitted row and the checked values that it names.
     pub fn shape(&self) -> Shape {
-        let row = self.admitted_registration.as_ref();
-        let policy = row.map_or(Policy::CLEAR, RegistrationDescriptor::policy);
-        Shape::new(
-            policy,
-            (self.role(), self.continuation()),
-            self.final_pc,
-            self.families.log_T,
-        )
+        self.shape
     }
 
     /// The validated bit-column and RAM geometry shared by the family relations.

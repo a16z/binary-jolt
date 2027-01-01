@@ -53,11 +53,17 @@ impl BigintRecordReduction {
             .map_or(0, |placed| Self::claim_count_for(placed.pointer(), false))
     }
 
-    /// The fields a zero-knowledge row's activated class sends: every certificate read, then `a(u)`.
+    /// The fields a zero-knowledge row's activated class sends.
     pub fn hidden_claim_count(placement: &BigintClassPlacement) -> usize {
-        placement.pointer().map_or(0, |placed| {
-            Self::claim_count_for(placed.pointer(), true) + 1
-        })
+        placement
+            .pointer()
+            .map_or(0, |placed| Self::wire_width(placed.pointer(), true))
+    }
+
+    /// The fields a class sends: the direct digits and the combined read, or once activated,
+    /// every certificate read and then `a(u)`.
+    fn wire_width(pointer: &Pointer, activated: bool) -> usize {
+        Self::claim_count_for(pointer, activated) + usize::from(activated)
     }
 
     /// The direct digits and the combined read, or with `split` every certificate read.
@@ -231,11 +237,10 @@ impl<V: Clone> BigintRecordReduction<V> {
         self.class
     }
 
-    /// The fields the class sends: the direct digits and the combined read, or once
-    /// [`activate`](Self::activate)d, the split reads and then `a(u)`.
+    /// The fields the class sends, with the split layout once [`activate`](Self::activate)d.
     pub fn read_count(&self) -> usize {
-        let split = self.certificate.origin().is_some();
-        BigintRecordReduction::claim_count_for(self.pointer.pointer(), split) + usize::from(split)
+        let activated = self.certificate.origin().is_some();
+        BigintRecordReduction::wire_width(self.pointer.pointer(), activated)
     }
 
     /// Weights the class by its capacity and reads the records host's activity from `host`.

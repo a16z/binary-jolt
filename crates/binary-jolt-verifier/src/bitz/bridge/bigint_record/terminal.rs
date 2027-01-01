@@ -461,9 +461,9 @@ mod tests {
                 + origin * capacity_weight * (F128::one() + a);
             let mut sent = reads.clone();
             sent.push(a);
-            let sum = active.bigint_terminal(&rho, &sent, weight, &mut Counted::default());
-            let sum = sum.unwrap();
-            assert_eq!(sum.pairs.len(), 9);
+            let mut counted = Counted::default();
+            let sum = (active.bigint_terminal(&rho, &sent, weight, &mut counted)).unwrap();
+            assert_eq!((counted.0, sum.pairs.len()), (6, 9));
             assert_eq!(sum.pairs[0].1, capacity_weight * reads[7]);
             let sum = sum.close(&mut ClearDomain, &F128::zero());
             assert_eq!((sent.len(), sum.unwrap()), (18, activated));
