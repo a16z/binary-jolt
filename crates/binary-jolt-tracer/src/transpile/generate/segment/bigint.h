@@ -312,8 +312,8 @@ static __attribute__((noinline)) int64_t segment_divsteps_62_var(int64_t eta, ui
     };
     uint64_t u = 1, v = 0, q = 0, r = 1;
     uint64_t f = f0, g = g0;
-    uint64_t finv = inv64[(f >> 1) & 31];
     int i = 62;
+    #pragma clang loop unroll_count(2)
     for (;;) {
         const int zeros = g ? __builtin_ctzll(g) : 64;
         if (zeros >= i) {
@@ -327,20 +327,21 @@ static __attribute__((noinline)) int64_t segment_divsteps_62_var(int64_t eta, ui
         v <<= zeros;
         eta -= zeros;
         i -= zeros;
-        if (eta < 0) {
-            uint64_t tmp;
-            eta = -eta;
-            tmp = f; f = g; g = -tmp;
-            tmp = u; u = q; q = -tmp;
-            tmp = v; v = r; r = -tmp;
-            finv = inv64[(f >> 1) & 31];
-        }
+        const int swap = eta < 0;
+        eta = swap ? -eta : eta;
+        const uint64_t old_f = f, old_u = u, old_v = v;
+        f = swap ? g : f;
+        g = swap ? -old_f : g;
+        u = swap ? q : u;
+        q = swap ? -old_u : q;
+        v = swap ? r : v;
+        r = swap ? -old_v : r;
         int limit = (int)eta + 1;
         if (limit < 2) limit = 2;
         if (limit > 6) limit = 6;
         if (limit > i) limit = i;
         const unsigned shift = 64 - (unsigned)limit;
-        const uint64_t w = (uint64_t)((int64_t)((g * finv) << shift) >> shift);
+        const uint64_t w = (uint64_t)((int64_t)((g * inv64[(f >> 1) & 31]) << shift) >> shift);
         g += w * f;
         q += w * u;
         r += w * v;
