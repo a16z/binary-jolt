@@ -155,7 +155,7 @@ def imageRowPoint {k : ℕ} (u : Fin (2 + k) → F128) : Fin k → F128 :=
   fun i => u (Fin.natAdd 2 i)
 
 /-- **Lane `64 w + i`** of an image row: bit `i` of its word `w`.
-`crates/binary-jolt-arith/src/codec.rs:288` -/
+`crates/binary-jolt-arith/src/codec.rs::Codec::write` -/
 def imageLane (w : Fin (2 ^ 2)) (i : Fin (2 ^ 6)) : Fin 256 :=
   ⟨64 * w.val + i.val, by
     have hw : w.val < 4 := w.isLt
