@@ -2024,10 +2024,9 @@ fn emit_ld_run(
     let selector = class(run[0].1);
     if allow_misaligned && run.iter().all(|&(_, inst)| class(inst) == selector) {
         emit_ea(cold, rs1, min_imm, 0);
-        let last_byte = span_words * 8 + 7;
         writeln!(
             cold,
-            "mov edx,{last_byte}\ncall jolt_x86_ld_window\njc .L_rld_scalar_{first_id}\n\
+            "mov edx,{span_words}\ncall jolt_x86_ld_window\njc .L_rld_scalar_{first_id}\n\
              test ecx,ecx\njz .L_rld_body_{first_id}"
         )
         .unwrap();
@@ -3013,27 +3012,31 @@ fn emit_dispatch_asm(
          movdqa xmm0,xmm2\nret\n",
     );
 
-    // rax is the lowest guest address, rdx the offset of the last byte.
-    // Return the first backing word and lane, or carry before any update.
-    writeln!(
-        s,
-        ".globl jolt_x86_ld_window\n.hidden jolt_x86_ld_window\njolt_x86_ld_window:\n\
-         mov ecx,eax\nand ecx,7\nsub rax,{0}\njb .L_ld_window_io\n\
-         add rdx,rax\njc .L_ld_window_miss\nshr rdx,3\n\
-         cmp rdx,{1}\njae .L_ld_window_miss\ncmp rdx,r15\ncmovg r15,rdx\n\
-         and rax,-8\nadd rax,r14\nclc\nret\n\
-         .L_ld_window_io:\nadd rax,{0}\nsub rax,{2}\njb .L_ld_window_miss\n\
-         add rdx,rax\njc .L_ld_window_miss\n\
-         cmp rdx,{3}\njae .L_ld_window_miss\ntest r15,r15\njs .L_ld_window_miss\n\
-         and rax,-8\nadd rax,{4}\nclc\nret\n.L_ld_window_miss:\nstc\nret",
-        mem64(OFF_LOAD_LO),
-        mem64(OFF_LOAD_WORDS),
-        mem64(OFF_IO0_LO),
-        mem64(OFF_IO0_SPAN),
-        mem64(OFF_IO0_PTR),
-    )
-    .unwrap();
+    if allow_misaligned {
+        // rax is the lowest guest address and rdx the span in words. Return
+        // the first complete word and byte offset, or carry before any update.
+        writeln!(
+            s,
+            ".globl jolt_x86_ld_window\n.hidden jolt_x86_ld_window\njolt_x86_ld_window:\n\
+             mov ecx,eax\nand ecx,7\nsub rax,{0}\njb .L_ld_window_io\n\
+             test ecx,ecx\njz .L_ld_window_miss\nshr rax,3\nlea rdx,[rax+rdx+1]\n\
+             cmp rdx,{1}\njae .L_ld_window_miss\ncmp rdx,r15\ncmovg r15,rdx\n\
+             lea rax,[r14+rax*8]\nclc\nret\n\
+             .L_ld_window_io:\nadd rax,{0}\nsub rax,{2}\njb .L_ld_window_miss\n\
+             lea rdx,[rdx*8+7]\nadd rdx,rax\njc .L_ld_window_miss\n\
+             cmp rdx,{3}\njae .L_ld_window_miss\ncmp r15,0\njl .L_ld_window_miss\n\
+             and rax,-8\nadd rax,{4}\nclc\nret\n.L_ld_window_miss:\nstc\nret",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_LOAD_WORDS),
+            mem64(OFF_IO0_LO),
+            mem64(OFF_IO0_SPAN),
+            mem64(OFF_IO0_PTR),
+        )
+        .unwrap();
+    }
 
+    // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
+    // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
     s.push_str(".L_cl_fb_saved:\n");
     writeln!(
         s,
@@ -3057,24 +3060,30 @@ fn emit_dispatch_asm(
              mov {},rax\n\
              mov {},rcx\n\
              movsxd rdx,dword ptr [rcx+24]\n\
-             add rax,rdx",
+             add rdx,rax",
             mem64(OFF_COLD_A),
             mem64(OFF_COLD_DESC),
         )
         .unwrap();
-        if !allow_misaligned {
-            writeln!(s, "test eax,{}\njnz .L_cl_fb_saved", w - 1).unwrap();
-        }
-        writeln!(
-            s,
-            "mov edx,{}\ncall jolt_x86_ld_window\njc .L_cl_fb_saved",
-            w - 1
-        )
-        .unwrap();
         if allow_misaligned {
+            // Both words must be readable before the unaligned value and its tape
+            // pair can share a base. Partial advice words need the zero-padding path.
             writeln!(
                 s,
-                "cmp ecx,{}\njbe 3f\n\
+                "mov rax,rdx\n\
+                 sub rax,{}\n\
+                 jb .L_cl_io_{name}\n\
+                 mov ecx,eax\n\
+                 and ecx,7\n\
+                 cmp ecx,{}\n\
+                 jbe .L_cl_fb_saved\n\
+                 shr rax,3\n\
+                 lea rdx,[rax+1]\n\
+                 cmp rdx,{}\n\
+                 jae .L_cl_fb_saved\n\
+                 cmp rdx,r15\ncmovg r15,rdx\n\
+                 lea rax,[r14+rax*8]\n\
+                 .L_cl_pair_{name}:\n\
                  movdqu xmm0,[rax]\n\
                  movq xmm1,[rax+rcx]\n\
                  movdqu [r13],xmm0\n\
@@ -3093,15 +3102,57 @@ fn emit_dispatch_asm(
                  inc qword ptr [rax+rdx*8]\n\
                  2:\n\
                  movq rdx,xmm1\n\
-                 {ext}ret\n3:",
+                 {ext}ret",
+                mem64(OFF_LOAD_LO),
                 8 - w,
+                mem64(OFF_LOAD_WORDS),
                 mem64(OFF_SEG),
                 mem64(OFF_COLD_DESC),
                 mem64(OFF_COUNTS),
             )
             .unwrap();
         }
-        s.push_str("mov rdx,[rax]\nmov [r13],rdx\nadd r13,8\n");
+        writeln!(
+            s,
+            ".L_cl_io_{name}:\n\
+             mov ecx,edx\n\
+             and ecx,7\n\
+             sub rdx,{}\n\
+             cmp rdx,{}\n\
+             jae .L_cl_fb_saved\n\
+             cmp r15,0\n\
+             jl .L_cl_fb_saved\n\
+             and rdx,-8",
+            mem64(OFF_IO0_LO),
+            mem64(OFF_IO0_SPAN),
+        )
+        .unwrap();
+        if allow_misaligned {
+            writeln!(
+                s,
+                "cmp ecx,{}\n\
+                 jbe 3f\n\
+                 lea rax,[rdx+8]\n\
+                 cmp rax,{}\n\
+                 jae .L_cl_fb_saved\n\
+                 mov rax,rdx\n\
+                 add rax,{}\n\
+                 jmp .L_cl_pair_{name}\n\
+                 3:",
+                8 - w,
+                mem64(OFF_IO0_SPAN),
+                mem64(OFF_IO0_PTR),
+            )
+            .unwrap();
+        } else {
+            writeln!(s, "test ecx,{}\njnz .L_cl_fb_saved", w - 1).unwrap();
+        }
+        writeln!(
+            s,
+            "add rdx,{}\nmov rdx,[rdx]\nmov [r13],rdx\nadd r13,8",
+            mem64(OFF_IO0_PTR),
+        )
+        .unwrap();
         if w < 8 {
             writeln!(s, "shl ecx,3\nshrx rdx,rdx,rcx\n{ext}ret").unwrap();
         } else {
