@@ -18,7 +18,7 @@ use binary_jolt_prover::{
     error::BinaryJoltProverError,
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
-use binary_jolt_tracer::{BinaryJoltProgram, WorkerPanicContext};
+use binary_jolt_tracer::{segment::SegmentData, BinaryJoltProgram, WorkerPanicContext};
 use binary_jolt_verifier::{
     admission::{Admission, AdmissionError, ContinuationPolicy, DescriptorPolicy},
     advice::{check_context, AdviceRegion},
@@ -141,6 +141,17 @@ struct BoundPrograms {
 }
 
 impl ExecProgramCache {
+    pub(crate) fn take_scout_slab(&self) -> Option<SegmentData> {
+        // A sibling may still be binding its program. Never stall the scout for a spare.
+        self.0
+            .try_lock()
+            .ok()?
+            .programs
+            .iter()
+            .rev()
+            .find_map(|(_, _, program)| program.take_scout_slab())
+    }
+
     pub(crate) fn get(
         &self,
         preprocessing: &ProverPreprocessing<WhirBits>,

@@ -261,15 +261,23 @@ impl NodeProver for GpuNodeProver {
         let _ = AdviceRegion::new(&node.source.layout, advice.len() as u64)?;
         let pre = &node.preprocessing;
         let bytecode = pre.bytecode();
-        let scouting =
-            tracing::info_span!("recursion.node.scout", batches = Empty, segments = Empty)
-                .entered();
+        let scouting = tracing::info_span!(
+            "recursion.node.scout",
+            batches = Empty,
+            segments = Empty,
+            recycled_words = Empty
+        )
+        .entered();
         let mut scout = node.start_segment(TraceInputs::new(
             public.clone(),
             advice.to_vec(),
             Vec::new(),
             node.source.memory,
         ))?;
+        if let Some(slab) = node.exec_programs.take_scout_slab() {
+            let _ = scouting.record("recycled_words", slab.tape.capacity());
+            scout.install_recycled_slab(slab);
+        }
         let domain_count = node.source.scout_domains.0.count();
         let domain_types = &node.source.scout_domains.1;
         let mut counts = [0_u64; RecordType::COUNT];
