@@ -74,7 +74,6 @@ static inline void segment_mul_4x4(uint64_t out[8], const uint64_t a[4], const u
         "mulxq 0(%[b]), %[lo], %[hi]\n\t"
         "adcxq %[lo], %[r3]\n\t"
         "adoxq %[hi], %[r4]\n\t"
-        "movq %[r3], 24(%[out])\n\t"
         "mulxq 8(%[b]), %[lo], %[hi]\n\t"
         "adcxq %[lo], %[r4]\n\t"
         "adoxq %[hi], %[r0]\n\t"
@@ -86,15 +85,17 @@ static inline void segment_mul_4x4(uint64_t out[8], const uint64_t a[4], const u
         "adoxq %[hi], %[r2]\n\t"
         "movl $0, %k[lo]\n\t"
         "adcxq %[lo], %[r2]\n\t"
-        "movq %[r4], 32(%[out])\n\t"
-        "movq %[r0], 40(%[out])\n\t"
-        "movq %[r1], 48(%[out])\n\t"
-        "movq %[r2], 56(%[out])\n\t"
         : [r0] "=&r" (r0), [r1] "=&r" (r1), [r2] "=&r" (r2),
           [r3] "=&r" (r3), [r4] "=&r" (r4), [lo] "=&r" (lo), [hi] "=&r" (hi)
         : [out] "r" (out), [a] "r" (a), [b] "r" (b)
         : "rdx", "cc", "memory"
     );
+    // Reduction reads the high limbs immediately, including limb 3 for a shifted modulus.
+    out[3] = r3;
+    out[4] = r4;
+    out[5] = r0;
+    out[6] = r1;
+    out[7] = r2;
 }
 
 static inline void segment_mul_4x4_lo5(uint64_t out[5], const uint64_t a[4], const uint64_t b[4]) {
