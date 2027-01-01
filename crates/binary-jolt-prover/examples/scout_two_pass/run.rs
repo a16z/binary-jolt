@@ -349,7 +349,7 @@ impl Block<'_> {
         if overlap {
             begin.send(start)?;
         }
-        cutter.count_aligned(
+        let native = cutter.count_aligned(
             &mut scout,
             PIECES,
             |live, _, _| {
@@ -413,7 +413,7 @@ impl Block<'_> {
                 "block":block, "round":round,"threads":threads, "overlap":overlap,
                 "rows":rows,"cuts":cuts.iter().map(|c| (c.0.end,c.0.log_K_ram)).collect::<Vec<_>>(),
                 "p1_ms":ms(pass1), "mips":rows as f64/ms(pass1)/1000., "snapshot_ms":ms(copy),
-                "pages":pages, "cut0_ms":ms(cuts[0].2), "record_ms":ms(output.wall),
+                "native_ms":ms(native), "pages":pages, "cut0_ms":ms(cuts[0].2), "record_ms":ms(output.wall),
                 "join_ms":ms(output.join), "record0_ms":ms(output.first), "ready0_ms":ms(first),
                 "wall_ms":ms(wall), "rss_kib":high, "sha256":hash.finish(),
             })
@@ -425,13 +425,8 @@ impl Block<'_> {
 pub fn measure() -> Checked<()> {
     let mut args = env::args_os().skip(1);
     let elf = fs::read(args.next().ok_or("missing ELF")?)?;
-    let blocks = PathBuf::from(args.next().ok_or("missing block directory")?);
-    let repeats: usize = args
-        .next()
-        .ok_or("missing repetition count")?
-        .to_string_lossy()
-        .parse()?;
-    let smoke = args.next().is_some_and(|s| s == "--smoke");
+    let kit = PathBuf::from(args.next().ok_or("missing prebuilt directory")?);
+    let action = args.next().ok_or("missing --build or block directory")?;
     let config = Configuration::from_mask(63).ok_or("mask")?;
     let row = rows::scoped_eth_block_for(config, HashSuite::Sha3_256)?;
     let admission = Admission::admit(DescriptorPolicy::release(), &row.encode())?;
@@ -454,7 +449,38 @@ pub fn measure() -> Checked<()> {
         DecodeMode::DataHoles,
     );
     let domains = RecordBudget::scout_domains_for(&prep, 26)?;
-    let recorder = Arc::new(NativeSegmentProgram::compile(
+    let record_dir = kit.join("record");
+    let count_dir = kit.join("count");
+    if action == "--build" {
+        let _ = NativeSegmentProgram::build_prebuilt_dir(
+            &record_dir,
+            &source,
+            DecodeMode::DataHoles,
+            prep.bytecode(),
+            Some(protected.clone()),
+            &domains,
+            NativeSegmentOptions::default(),
+        )?;
+        let _ = NativeSegmentProgram::build_counter(
+            &count_dir,
+            &source,
+            prep.bytecode(),
+            protected,
+            &domains,
+        )?;
+        return Ok(());
+    }
+    let blocks = PathBuf::from(action);
+    let repeats: usize = args
+        .next()
+        .ok_or("missing repetition count")?
+        .to_string_lossy()
+        .parse()?;
+    if repeats == 0 || args.next().is_some() {
+        return Err("expected a positive repetition count as the last argument".into());
+    }
+    let recorder = Arc::new(NativeSegmentProgram::load_prebuilt_dir(
+        &record_dir,
         &source,
         DecodeMode::DataHoles,
         prep.bytecode(),
@@ -462,8 +488,13 @@ pub fn measure() -> Checked<()> {
         &domains,
         NativeSegmentOptions::default(),
     )?);
-    let counter =
-        NativeSegmentProgram::compile_counter(&source, prep.bytecode(), protected, &domains)?;
+    let counter = NativeSegmentProgram::load_counter(
+        &count_dir,
+        &source,
+        prep.bytecode(),
+        protected,
+        &domains,
+    )?;
     let program = Program {
         parameters: prep.registered_parameters()?,
         prep,
@@ -505,7 +536,7 @@ pub fn measure() -> Checked<()> {
                 })
             )?;
             drop(serial);
-            let mut counts = if smoke { vec![4] } else { vec![1, 2, 4, 8, 16] };
+            let mut counts = [1, 2, 4, 8, 16];
             if round % 2 == 1 {
                 counts.reverse();
             }

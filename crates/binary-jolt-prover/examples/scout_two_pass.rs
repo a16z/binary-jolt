@@ -1,6 +1,6 @@
 //! Linux x86-64 screen for a counting scout and parallel native recording.
-//! Run with the ELF, blocks directory and repetition count. Reject the entire
-//! measurement if even one cut needs an unsupported interior split.
+//! Build both objects with `ELF KIT_DIR --build`, then run with
+//! `ELF KIT_DIR BLOCKS_DIR REPEATS`. An interior split invalidates the run.
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
 fn main() -> Result<(), &'static str> {
     Err("requires Linux x86-64")

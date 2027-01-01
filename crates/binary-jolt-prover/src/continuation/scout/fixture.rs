@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use super::{PlannedChunk, SEGMENTS_PER_TASK};
 
 impl PlannedChunk {
@@ -60,7 +62,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         pieces: usize,
         mut checkpoint: impl FnMut(&Scout, usize, usize),
         mut publish: impl FnMut(PlannedCut, CutChunk),
-    ) -> Result<(), ChunkingError> {
+    ) -> Result<Duration, ChunkingError> {
+        let mut native = Duration::ZERO;
         let width = self.record_domains()?.count();
         if !self.cutter.can_defer_joint_checks() || pieces == 0 {
             return Err(ChunkingError::Dimension);
@@ -89,7 +92,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 let cap = ((stride - row % stride) / SEGMENT_ROWS).min(SCOUT_BATCH_SIZE);
                 scout.clear_data();
+                let before = Instant::now();
                 let (produced, _) = scout.next_segments_into(&mut batch[..cap])?;
+                native += before.elapsed();
                 if scout.pending_refusal().is_some()
                     || !scout.data().ports.is_empty()
                     || !scout.data().post_words.is_empty()
@@ -172,7 +177,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 cut,
             );
             if terminal {
-                return pool.shutdown();
+                pool.shutdown()?;
+                return Ok(native);
             }
         }
     }

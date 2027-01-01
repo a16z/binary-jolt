@@ -191,6 +191,17 @@ pub(crate) fn segment_key(
 }
 
 impl SegmentKey {
+    pub(super) fn for_capture(mut self, count_only: bool) -> Self {
+        if count_only {
+            let mut hasher = Hasher::new();
+            let _ = hasher
+                .update(b"count-only-v1")
+                .update(self.capture.as_bytes());
+            self.capture = hasher.finalize();
+        }
+        self
+    }
+
     pub(super) const fn with_object_sha256(mut self, digest: [u8; 32]) -> Self {
         self.object_sha256 = Some(digest);
         self
