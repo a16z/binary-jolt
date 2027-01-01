@@ -245,6 +245,10 @@ impl KeccakGkrBackend {
     fn opening(&mut self, width: usize) -> Result<Vec<F128>, KeccakGkrError> {
         let active = LANES * self.geometry.segments() * width;
         let lanes = self.download_field(self.buffers.opening, active)?;
+        Ok(self.pad_lanes(&lanes, width))
+    }
+
+    fn pad_lanes(&self, lanes: &[F128], width: usize) -> Vec<F128> {
         let mut values = vec![F128::default(); width << self.geometry.shape.slot_log()];
         for (dst, src) in values
             .chunks_exact_mut(32 * width)
@@ -252,7 +256,45 @@ impl KeccakGkrBackend {
         {
             dst[..src.len()].copy_from_slice(src);
         }
-        Ok(values)
+        values
+    }
+
+    /// Reuse the input-fold scratch to return all split openings with one fence.
+    pub(crate) fn weighted_words(
+        &mut self,
+        queries: &[(&[F128], &[F128; 64])],
+    ) -> Result<Vec<Vec<F128>>, KeccakGkrError> {
+        let n_log = self.geometry.shape.n_log();
+        let active = LANES * self.geometry.segments();
+        if !(1..=4).contains(&queries.len()) {
+            return Err(KeccakGkrError::Partitions);
+        }
+        let (point, eq, out) = (
+            self.buffers.opening_point,
+            self.buffers.opening_eq,
+            self.buffers.opening,
+        );
+        self.walk(0)?;
+        self.driver
+            .zero(out, active * queries.len() * FIELD_BYTES)?;
+        for (index, &(instance, bits)) in queries.iter().enumerate() {
+            check_length("instance point", n_log, instance.len())?;
+            self.upload_field(point, instance)?;
+            self.upload_field(self.buffers.weights, bits)?;
+            self.eq_tables(point, eq, n_log, 6, 6, BLOCK_WORDS as u32)?;
+            self.driver.launch(&Launch::Middle(MiddleLaunch {
+                extent: self.geometry.extent,
+                point,
+                eq_high: eq,
+                bit_weights: self.buffers.weights,
+                out: out + (index * active * FIELD_BYTES) as u64,
+            }))?;
+        }
+        let lanes = self.download_field(out, active * queries.len())?;
+        Ok(lanes
+            .chunks_exact(active)
+            .map(|block| self.pad_lanes(block, 1))
+            .collect())
     }
 
     fn eq_tables(
@@ -536,25 +578,10 @@ impl ProverBackend for KeccakGkrBackend {
 
     fn middle_words(&mut self, instance: &[F128]) -> Result<Vec<F128>, Self::Error> {
         let _span = tracing::info_span!("cuda.keccak.middle_words").entered();
-        let n_log = self.geometry.shape.n_log();
-        check_length("instance point", n_log, instance.len())?;
-        let (point, eq, out) = (
-            self.buffers.opening_point,
-            self.buffers.opening_eq,
-            self.buffers.opening,
-        );
-        self.walk(0)?;
-        self.upload_field(point, instance)?;
-        self.eq_tables(point, eq, n_log, 6, 6, BLOCK_WORDS as u32)?;
-        self.driver
-            .zero(out, LANES * self.geometry.segments() * FIELD_BYTES)?;
-        self.driver.launch(&Launch::Middle(MiddleLaunch {
-            extent: self.geometry.extent,
-            point,
-            eq_high: eq,
-            out,
-        }))?;
-        self.opening(1)
+        let basis = std::array::from_fn(|i| F128::from_raw(1_u128 << i));
+        self.weighted_words(&[(instance, &basis)])?
+            .pop()
+            .ok_or(KeccakGkrError::Order("middle opening"))
     }
 
     fn products(

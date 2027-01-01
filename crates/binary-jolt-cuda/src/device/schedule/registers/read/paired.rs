@@ -78,20 +78,25 @@ fn paired_banked(log_t: usize) -> bool {
 pub fn pack_paired_operands(
     cycles: impl IntoIterator<Item = ([usize; 3], bool, bool)>,
 ) -> Vec<F128> {
-    let words: Vec<u128> = cycles
+    let mut words = cycles
         .into_iter()
+        .fuse()
         .map(|([rs1, rs2, rd], store, pair)| {
             (rs1 & 63
                 | (rs2 & 63) << 6
                 | (rd & 63) << 12
                 | usize::from(store) << 18
                 | usize::from(pair) << 19) as u128
-        })
-        .collect();
-    words
-        .chunks(4)
-        .map(|chunk| F128::from_raw(chunk.iter().rev().fold(0, |acc, &word| acc << 32 | word)))
-        .collect()
+        });
+    let mut fields = Vec::with_capacity(words.size_hint().0.div_ceil(4));
+    while let Some(lo) = words.next() {
+        fields.push(F128::from_raw(
+            lo | words.next().unwrap_or_default() << 32
+                | words.next().unwrap_or_default() << 64
+                | words.next().unwrap_or_default() << 96,
+        ));
+    }
+    fields
 }
 
 /// `[c_rs1, c_rs2, c_rd, c_rs1_hi, c_rs2_hi, c_rd_hi]`, initial registers, then `r_cycle`.

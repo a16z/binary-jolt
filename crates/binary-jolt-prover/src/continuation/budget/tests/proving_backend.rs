@@ -70,7 +70,8 @@ impl ProvingBackend for CountingBackend {
     ) -> Result<(S::Commitment, State<S>), PcsDispatchError> {
         self.0
             .update(|(commits, deferred)| (commits + 1, deferred + usize::from(input.defer)));
-        commit_cpu_trace(input.commit, input.rows, transcript, input.defer)
+        let rows = input.host_rows()?;
+        commit_cpu_trace(input.commit, rows, transcript, input.defer)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(

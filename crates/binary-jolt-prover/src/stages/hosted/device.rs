@@ -71,6 +71,8 @@ pub enum HostedDeviceSpec<'a> {
     ),
     ResidentBigintRecord(ResidentBigintRecordSpec),
     ResidentPortLink(ResidentPortLinkSpec<'a>),
+    ResidentRecordCheck(ResidentRecordCheckSpec<'a>),
+    DevicePrefixGather(DevicePrefixGatherSpec<'a>),
 }
 
 /// Resident Xbigint prefix gather descriptor (zero host witness).
@@ -143,6 +145,26 @@ pub struct BridgeCertificateSpec<'a> {
 pub struct RecordCheckSpec<'a> {
     pub reduction: &'a RecordReduction,
     pub rows: &'a Arc<[BitsRow]>,
+}
+
+/// Device-resident M pointer certificate with no host `BitsRow` backing.
+pub struct ResidentRecordCheckSpec<'a> {
+    pub reduction: &'a RecordReduction,
+    pub row_count: usize,
+}
+
+/// The integer pointer table is written in placement order by segment replay.
+#[derive(Clone, Copy)]
+pub enum PrefixCycles<T> {
+    Integer(usize),
+    Product(T),
+}
+
+/// A prefix gather whose native column lives only on device.
+pub struct DevicePrefixGatherSpec<'a> {
+    pub gather: &'a SourceGather,
+    pub record_cycles: PrefixCycles<&'a [usize]>,
+    pub trace_cycles: usize,
 }
 
 /// A factor's stored prefix and constant tail. The final factor holds the
@@ -568,15 +590,22 @@ pub struct NativeCyclesSpec<'a> {
 }
 
 /// Each straddle family has its own tiled rank space and cycle map.
+pub enum StraddleMap {
+    Host(Arc<Vec<PortRecord>>),
+    Placed { slot: usize, ranks: usize },
+}
+
 pub struct StraddleProjection {
     pub gather: SourceGather,
     pub alpha: F128,
-    pub records: Arc<Vec<PortRecord>>,
+    pub records: StraddleMap,
 }
 
 /// An endpoint's wire order is pushed reads, ordered reads, scalar source
 /// slots, then coverage reads. Cached coverage is published separately.
 pub struct CycleOutputSpec<'a> {
+    /// Wire weights include resident gathers even when there are no host reads.
+    pub weight_count: usize,
     pub pushed_reads: &'a [PushedRead],
     pub straddles: &'a [StraddleProjection],
     /// From the same source weight folded by the round engine, in pushed-read order.
@@ -585,6 +614,13 @@ pub struct CycleOutputSpec<'a> {
     pub coverage: &'a [PushedRead],
     /// For cached endpoints, sum the terminal cycle equality over these records.
     pub cached_coverage_cycles: Option<&'a [usize]>,
+}
+
+impl CycleOutputSpec<'_> {
+    /// Consume the unscaled weights preceding the group's source openings.
+    pub fn take_weights<'w>(&self, wire: &mut &'w [F128]) -> Option<&'w [F128]> {
+        wire.split_off(..self.weight_count)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -604,12 +640,19 @@ pub struct CycleTermsSpec<'a> {
     pub read_order: &'a [usize],
 }
 
+/// Cycle addresses for a projected family, in its committed rank order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProjectionCycles<'a> {
+    Host(&'a [usize]),
+    Integer(usize),
+}
+
 /// Borrowed mapped-gather inputs for device-side L2 cycle-weight projection.
 #[derive(Clone, Copy, Debug)]
 pub struct CycleProjectionSpec<'a> {
     pub gathers: &'a [SourceGather],
     pub alphas: &'a [F128],
-    pub record_cycles: &'a [usize],
+    pub record_cycles: ProjectionCycles<'a>,
 }
 
 pub struct PortLinkSpec<'a> {

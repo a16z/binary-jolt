@@ -52,7 +52,7 @@ use crate::device::schedule::bigint::{
 use crate::device::schedule::router_slots::ResidentPrefixTables;
 use crate::device::schedule::{bytecode::BytecodeLayout, ScheduleError};
 use crate::device::{
-    family_prefix_shares, telemetry::Stage, DeviceTelemetry, Shape, BITZ_FRONT, MEMORY_BYTECODE,
+    family_prefix_shares, telemetry::Stage, DeviceTelemetry, Shape, EXPAND, MEMORY_BYTECODE,
     ROUTER_CYCLES, ROUTER_SLOTS,
 };
 use crate::CudaError;
@@ -73,6 +73,18 @@ pub(crate) struct MemoryLayouts {
 }
 
 impl MemoryLayouts {
+    #[cfg(test)]
+    pub(crate) fn has_pair_reads(&self) -> bool {
+        self.read.as_ref().is_some_and(ReadLayout::has_pair_reads)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_pair_writes(&self) -> bool {
+        self.value
+            .as_ref()
+            .is_some_and(ValueLayout::has_pair_writes)
+    }
+
     pub(crate) fn declared_read(&self) -> bool {
         self.read.is_some()
     }
@@ -256,11 +268,11 @@ impl Shape {
                         .max(1);
                     let words = tiles.words().max(1);
                     let accessors = tiles.bases().len().max(1);
-                    let headers = shape.table::<u32>(live * 4, BITZ_FRONT..=MEMORY_BYTECODE)?;
-                    let old = shape
-                        .table::<u64>(live * accessors * words, BITZ_FRONT..=MEMORY_BYTECODE)?;
-                    let deltas = shape.table::<u64>(live * words, BITZ_FRONT..=MEMORY_BYTECODE)?;
-                    let fault = shape.table::<u32>(2, BITZ_FRONT..=MEMORY_BYTECODE)?;
+                    let headers = shape.table::<u32>(live * 4, EXPAND..=MEMORY_BYTECODE)?;
+                    let old =
+                        shape.table::<u64>(live * accessors * words, EXPAND..=MEMORY_BYTECODE)?;
+                    let deltas = shape.table::<u64>(live * words, EXPAND..=MEMORY_BYTECODE)?;
+                    let fault = shape.table::<u32>(2, EXPAND..=MEMORY_BYTECODE)?;
                     staged_views.push(StagedBigintViewSlots {
                         ordinal: class.ordinal(),
                         headers,

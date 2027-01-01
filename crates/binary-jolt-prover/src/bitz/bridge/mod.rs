@@ -6,7 +6,7 @@ mod certificate;
 pub(crate) mod committed;
 pub mod coverage;
 pub(crate) mod cycles;
-mod members;
+pub(crate) mod members;
 pub(crate) mod native;
 mod pair;
 #[cfg(not(target_os = "zkvm"))]

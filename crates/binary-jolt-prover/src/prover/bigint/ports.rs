@@ -209,11 +209,22 @@ pub(super) fn collect_witness_jobs<'a>(
         }
     }
     let lowest = records.witness.layout.lowest_address();
+    collect_class_jobs_from_grouped(total_rows, placement, &records.rows, grouped, lowest, jobs)
+}
+
+fn collect_class_jobs_from_grouped<'a>(
+    total_rows: usize,
+    placement: &'a BigintPlacement,
+    all_rows: &'a [BigintRows; BIGINT_CLASSES],
+    grouped: [Vec<&'a PortCycle>; BIGINT_CLASSES],
+    lowest: u64,
+    jobs: &mut Vec<BandJob<'a>>,
+) -> Result<(), BinaryJoltProverError> {
     let mut grouped = grouped.map(Some);
     for class in placement.classes() {
         let tiles = class.ports().ok_or_else(shape)?;
         let ordinal = class.ordinal();
-        let rows = records.rows.get(ordinal).ok_or_else(shape)?;
+        let rows = all_rows.get(ordinal).ok_or_else(shape)?;
         let class_calls = Arc::new(
             grouped
                 .get_mut(ordinal)
