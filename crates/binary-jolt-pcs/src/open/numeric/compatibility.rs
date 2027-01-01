@@ -175,14 +175,14 @@ const EPOCH_5: &[(usize, u8, &str, &str)] = &[
     (
         6,
         3,
-        "82632f5248292362a8b94887acb66e545ce1287ef2c41e11dbf25385f32c7f49",
-        "12ef0e8ef5a21857519c9b9ccefa39e94b8ed53dd58bd5a27f6aef022dd4a366",
+        "8e8e05d3180e6dbb47aee2e24402b8b92de5633cf67a01695f0bafa31205dca6",
+        "eca84e0f281a9ac51b51cc9b1cf9479753192b8099384e0e81bfa46e3e7ee9fe",
     ),
     (
         6,
         4,
-        "0ff3c890ffc64ad35fb2e46acb1ce828c0f414b0f98f48766991a00b13f7d577",
-        "473491168627f15a322793fa14a2b4a3ac479960f9effee6e0a891710210b3cf",
+        "2723b715af4addcb8bc579cd3a2052dc8b8474ed25fdc953107371ac6ab9c624",
+        "847cdd6c34b73f3a2b10aaf0bf78290af0e93c2e453c5241390c94f652aaf407",
     ),
     (
         6,
@@ -313,14 +313,14 @@ const EPOCH_5: &[(usize, u8, &str, &str)] = &[
     (
         15,
         1,
-        "a756999115c28a73d87e8dcd6316074fd7c28016e1d639fda9e037a1092441cb",
-        "d6ed73337363a290f6c09e3be59a996874748f86c113362920ce1a5e4d89caba",
+        "a97d50b4a59470069f9b518a148aca4bb20588e93ca558ad78dc5201dc566038",
+        "f5c28b274149db7b76e7393366d9f466b3a986b0e26e51a0e37b7345567903a1",
     ),
     (
         16,
         5,
-        "a83b9c27d90f68d1be7dee9faad1d955cda1a3ad37a84fa41f2b87fe0c5518ea",
-        "87fd1f6e2670a336eb5c614e7244ba6227a8e91a1911e9ce4c88dcafa1b7a442",
+        "1b63c32062bab0452d38119c8d41b74fbac543a0cc114cb320a830a938719e85",
+        "d23b5a9679e9b3558f2166e5132d3ffa9c5d89d5a41494aa54d37a039b96f4d6",
     ),
     (
         16,
@@ -341,17 +341,19 @@ fn hex(digest: [u8; 32]) -> String {
 // keep: (d) CPU proof wire and transcript fingerprints
 #[test]
 fn cpu_opening_wire_and_transcript_match_base_schedules() {
-    let fingerprinted = |&(log_rows, id, ..): &(usize, u8, &str, &str)| {
+    for &(log_rows, id, expected_wire, expected_transcript) in EPOCH_5 {
         let (wire, transcript) = fingerprints(log_rows, id).unwrap();
-        (log_rows, id, hex(wire), hex(transcript))
-    };
-    let expected = |&(log_rows, id, wire, transcript): &(usize, u8, &str, &str)| {
-        (log_rows, id, wire.to_owned(), transcript.to_owned())
-    };
-    assert_eq!(
-        EPOCH_5.iter().map(fingerprinted).collect::<Vec<_>>(),
-        EPOCH_5.iter().map(expected).collect::<Vec<_>>()
-    );
+        assert_eq!(
+            hex(wire),
+            expected_wire,
+            "wire at log_rows={log_rows}, id={id}"
+        );
+        assert_eq!(
+            hex(transcript),
+            expected_transcript,
+            "transcript at log_rows={log_rows}, id={id}"
+        );
+    }
 }
 
 // keep: (b) zero-fold Johnson rejected valid samples

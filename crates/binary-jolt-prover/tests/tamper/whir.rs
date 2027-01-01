@@ -125,7 +125,7 @@ fn forced_join_tampering_and_format_mismatch_reject() {
     let round = wire::ranges(&items, "computed", "fields")
         .find(|r| r.start >= static_entrance.range.end)
         .unwrap();
-    assert_eq!(round.len(), 32);
+    assert_eq!(round.len(), 64);
     changed[round].fill(0);
     proof_of_work_error(
         rejection(preprocessing.verifier(), &statement, &changed),

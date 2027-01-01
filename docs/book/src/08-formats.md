@@ -183,7 +183,7 @@ changes replaced its encodings in place by decision instead of starting a new ep
 gives every squeezed challenge group its own phase, and the six trace sets choose the level-0 width
 that gives the fewest bytes ([Commitment](02-commitment.md)). Parameter set ids, descriptors,
 program keys and registration digests kept their bytes. A proof made before such a change no longer
-verifies when its trace schedule or transcript changed. A public proof whose trace schedule did not
+verifies when its trace schedule or transcript changed. An advice identity names the commitment of its region, which carries the samples of the region's schedule, so a caller recomputes the advice identities made before the change. A public proof whose trace schedule did not
 change keeps its bytes, for example one whose trace commitment has \\(2^7\\) rows on the release set; a committed proof
 also depends on its join tail, which can change at the same size.
 

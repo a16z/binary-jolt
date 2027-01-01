@@ -29,9 +29,9 @@ mod auxiliary;
 mod join;
 mod levels;
 
-fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
+fn commit_shape(log_rows: usize, suite: HashSuite, parameters: ParameterSet) -> CheckedCommitShape {
     let geometry = BitsGeometry { log_rows };
-    CheckedCommitShape::trace(geometry, ParameterSet::default(), TraceOpening::Public)
+    CheckedCommitShape::trace(geometry, parameters, TraceOpening::Public)
         .unwrap()
         .with_hash_suite(suite)
 }
@@ -69,7 +69,7 @@ struct Case {
 }
 
 impl Case {
-    fn with_suite(log_rows: usize, suite: HashSuite) -> Self {
+    fn with_suite(log_rows: usize, suite: HashSuite, parameters: ParameterSet) -> Self {
         use binary_jolt_transcript::schedule::Output as WireOutput;
 
         let rows = rows(log_rows);
@@ -79,7 +79,7 @@ impl Case {
         let columns = columns(&rows, &row_point);
         let (geometry, column_point) = (BitsGeometry { log_rows }, [F128::from_raw(0x5678); 8]);
         let mut cpu = recorded_fixture(b"folded-whir");
-        let plan = commit_shape(log_rows, suite).plan().clone();
+        let plan = commit_shape(log_rows, suite, parameters).plan().clone();
         let (commitment, state) = commit_with_plan(plan, &rows, &mut cpu).unwrap();
         let opening = BitsOpening {
             geometry,
@@ -183,7 +183,7 @@ fn inconsistent_grind_replies_are_refused() {
 #[test]
 #[ignore = "device suite: requires CUDA"]
 fn device_opening_grind_returns_least_nonce() {
-    let commit = commit_shape(7, HashSuite::Sha3_256);
+    let commit = commit_shape(7, HashSuite::Sha3_256, ParameterSet::default());
     let mut shape = Shape::new(7, 1, Vec::new());
     shape.commit(&commit).unwrap();
     let device = Device::new(0, &shape).unwrap();

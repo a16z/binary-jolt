@@ -230,7 +230,10 @@ mod tests {
                 panic!("({t}, {b_s}) selects a slice join")
             };
             assert_eq!(record.source, r1_s1, "({t}, {b_s})");
-            assert_eq!((join.trace_count, join.static_count, join.m), (trace_count, 1, m));
+            assert_eq!(
+                (join.trace_count, join.static_count, join.m),
+                (trace_count, 1, m)
+            );
         }
     }
 

@@ -81,6 +81,9 @@ fn word_fixture<T: FieldTranscript<F128> + ProverTranscript>(
     .unwrap();
     let bridge_nonce = site(transcript, schedule.parameters().bridge_grind_bits);
     let _ = draw_element(transcript).unwrap();
+    if schedule.commit_samples() > 0 {
+        let _ = draw_element(transcript).unwrap(); // γ
+    }
     let (proof, positions) = word_fixture_body(schedule, final_values, bridge_nonce, transcript);
     (commitment, proof, positions)
 }
@@ -333,12 +336,23 @@ fn borrowed_opening_checks_zero_word_and_rejects_tampered_leaf() {
 #[test]
 fn transcript_literal_call_order_small_and_numeric_levels() {
     let round = "B32 B8 S8 D1";
-    for (t, folds, closing, final_bytes) in [(6, 4, 3, 128), (8, 5, 4, 256), (9, 5, 5, 512)] {
-        let expected = format!(
-            "B32 B8 S8 D1 {} B{final_bytes} {}",
-            vec![round; folds].join(" "),
+    let exact = format!(
+        "B32 B8 S8 D1 {} B128 {}",
+        [round; 4].join(" "),
+        [round; 3].join(" ")
+    );
+    let sampled = |final_bytes: usize, positions: usize, closing: usize| {
+        format!(
+            "B32 D2 B32 B8 S8 D2 {} B{final_bytes} B48 B8 S8 D{positions} {}",
+            ["B64 B8 S8 D2"; 3].join(" "),
             vec![round; closing].join(" ")
-        );
+        )
+    };
+    for (t, expected) in [
+        (6, exact),
+        (10, sampled(4096, 66, 8)),
+        (11, sampled(8192, 63, 9)),
+    ] {
         let (commitment, proof) = zero_fixture(t);
         let mut recording = recording();
         assert_eq!(check(t, &commitment, &proof, &mut recording), Ok(()));

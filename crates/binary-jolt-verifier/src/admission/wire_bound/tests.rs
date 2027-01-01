@@ -50,7 +50,9 @@ fn public_trace_nonce_and_framing_budget() {
         .write_with_schedule(&mut encoded, Some(&schedule));
     assert_eq!(front.wire_bytes, 175 * 8);
     assert_eq!(backend.opening.nonce_bytes, 31 * 8);
-    assert_eq!(backend.framed_opening_bytes + 24, encoded.len() as u64);
+    // The bound leaves out the two u32 count words of each of the four levels.
+    assert_eq!(schedule.levels().len(), 4);
+    assert_eq!(backend.framed_opening_bytes + 32, encoded.len() as u64);
     assert_eq!(
         backend.framed_commitment_bytes,
         32 + 16 * schedule.commit_samples() as u64

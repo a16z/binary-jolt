@@ -117,7 +117,7 @@ fn admitted_trace_static_pairs_keep_the_selected_chain() {
     }
 }
 
-// keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, including a four-level schedule whose last level has 16-lane leaves
+// keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, at sampled level-0 widths 3 (set 5) and 4 (set 3, t = 12), including a four-level schedule whose last level has 16-lane leaves
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_kept_levels_open_like_cpu_large() {
@@ -125,14 +125,16 @@ fn device_kept_levels_open_like_cpu_large() {
     use super::commit_shape;
     use crate::device::Device;
 
+    let (set3, set5) = (ParameterSet::new(3).unwrap(), ParameterSet::default());
     for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
-        for (log_t, sheets, log_rows, levels) in [
-            (14, 4, 16, 2),
-            (17, 4, 19, 3),
-            (20, 4, 22, 4),
-            (22, 4, 24, 4),
+        for (parameters, log_t, sheets, log_rows, levels, k0) in [
+            (set3, 10, 4, 12, 1, 4),
+            (set5, 14, 4, 16, 2, 3),
+            (set5, 17, 4, 19, 3, 3),
+            (set5, 20, 4, 22, 4, 3),
+            (set5, 22, 4, 24, 4, 3),
         ] {
-            let commit_shape = commit_shape(log_rows, suite);
+            let commit_shape = commit_shape(log_rows, suite, parameters);
             let mut shape = Shape::new(log_t, sheets, Vec::new());
             shape.commit(&commit_shape).unwrap();
             let device = Device::new(0, &shape).unwrap();
@@ -140,8 +142,10 @@ fn device_kept_levels_open_like_cpu_large() {
             let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
             let schedule = commit_shape.plan().schedule();
             assert_eq!(schedule.levels().len(), levels, "{log_rows}");
+            assert_eq!(schedule.levels()[0].k, k0, "{log_rows}");
+            assert!(schedule.commit_samples() > 0, "{log_rows}");
             assert!(KeptLevels::plan(&arena, schedule).is_some(), "{log_rows}");
-            let case = Case::with_suite(log_rows, suite);
+            let case = Case::with_suite(log_rows, suite, parameters);
             use binary_jolt_verifier::transcript::PreparedTranscript;
             let staged = stage_rows(
                 &ctx,

@@ -407,7 +407,10 @@ def verify_row(row):
     r0 = levels[0]['d'] - levels[0]['c']
     assert sum(v['k'] for v in levels) + res == mu
     root = (levels[0]['k'], levels[0]['c'], levels[0]['d'])
-    if role == 'trace' and row.get('set_id') in {p.id for p in L.PARAMETER_SETS}:
+    registered = {p.id: p for p in L.PARAMETER_SETS}.get(row.get('set_id'))
+    if role == 'trace' and registered is not None:
+        assert r0 == registered.r0, ('level-0 rate', row['set_id'], r0)
+        assert all(p['d'] - v['d'] == registered.shrink for p, v in zip(levels, levels[1:])), 'trace shrink'
         assert root in trace_level0_roots(mu, r0)
     else:
         assert root == level0_layout(mu, r0)
