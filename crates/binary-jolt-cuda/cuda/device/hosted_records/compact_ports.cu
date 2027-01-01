@@ -39,6 +39,7 @@ __host__ __device__ inline bool split_members(const CompactFamilyRoundArgs& a) {
 }
 constexpr uint32_t kCheckTile = 1u;
 constexpr uint32_t kCheckBank = 2u;
+constexpr uint32_t kPartialPushed = 4u;
 
 static_assert(kCompactHotSlots == 8 && kCompactMaxSlots == 24 && kCompactMaxSlots <= 32u);
 static_assert(kCachedCols == 128 && kLaneCachedCols == 112 && kLaneVaryCols == 24);
@@ -477,6 +478,7 @@ struct ActiveColumns {
   uint8_t rec_const_count;
   uint8_t dead_rec_const;
   uint8_t dead_lane_dep;
+  uint8_t vary_count;
   unsigned uncached_any;
 
   __device__ __forceinline__ uint8_t gate_flavour(uint32_t col) const {
@@ -524,7 +526,6 @@ struct ActiveColumns {
     (void)max_vary;
     (void)max_lane_dep;
     (void)sel_hi;
-    (void)vary_n;
     (void)ld_n;
 
     auto try_select = [&](uint32_t col, const CompactColDesc& desc, bool is_dead) {
@@ -592,6 +593,7 @@ struct ActiveColumns {
     dead_rec_const = 0u;
     dead_lane_dep = 0u;
     if constexpr (IsLane) {
+      vary_count = static_cast<uint8_t>(vary_n);
       dead_rec_const = static_cast<uint8_t>(bin_off[1u * kNumKinds]);
       rec_const_count = static_cast<uint8_t>(bin_off[2u * kNumKinds]);
       dead_lane_dep = static_cast<uint8_t>(bin_off[3u * kNumKinds] - rec_const_count);
@@ -799,8 +801,13 @@ __device__ __forceinline__ uint8_t touch_member_col(const CompactFamilyRoundArgs
   }
   const auto desc = load_col_desc(a.meta, a.cols_at, col_idx);
   if (desc.kind == kFactorTile) atomicOr(&shared.checks, kCheckTile);
-  if (desc.kind == kFactorPushed && a.round >= a.source.lane_bits + 2u) {
-    atomicOr(&shared.checks, kCheckBank);
+  if (desc.kind == kFactorPushed) {
+    if (a.round >= a.source.lane_bits + 2u) atomicOr(&shared.checks, kCheckBank);
+    // Only full lane windows keep their bucket when a pushed bank starts mid-lane.
+    if (a.round < a.source.lane_bits && (desc.lane_window & 0xffffu) != (a.source.lane_bits << 8)) {
+      atomicOr(&shared.checks, kPartialPushed);
+      if (a.active_bank && a.bank_pushed_stride) *prog_err = true;
+    }
   }
   const uint8_t kind = column_kind(a, desc);
   if (kind == kInvalidColumn) {
@@ -1891,6 +1898,15 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
       shared.status_bad = 1u;
     } else {
       const RoundSmemLayout layout = compute_round_smem_layout<Tile>(a);
+      const auto& cols = shared.columns;
+      if (cols.count > layout.cached_cols ||
+          (Tile::is_lane && (cols.vary_count > layout.vary_cols ||
+                            uint32_t(cols.count) - cols.rec_const_count > layout.lane_dep_cols ||
+                            ((shared.checks & kPartialPushed) && a.active_bank &&
+                             a.bank_pushed_stride)))) {
+        device_latch(a.fault);
+        shared.status_bad = 1u;
+      }
       const bool has_word_lut =
           !Tile::banked_zero && (a.word_lut_offset != kCompactNone && a.pub_tables != nullptr);
       const bool is_rec_round = Tile::banked_zero || (a.round >= a.source.lane_bits);
