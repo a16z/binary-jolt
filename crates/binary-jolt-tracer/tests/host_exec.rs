@@ -262,6 +262,30 @@ fn native_segment_load_window_matches_interpreter() {
             words.extend([ld(7, 11, offset), sd(7, 12, offset as u32)]);
         }
     }
+    // Shuffle mixed zero and nonzero words, then repeat across word boundaries.
+    for i in 0..8 {
+        words.extend([addi(11, 0, i), sd(11, 10, 128 + i as u32 * 8)]);
+    }
+    for shift in [0, 1] {
+        words.extend([addi(11, 10, 128 + shift), 0x0040_006f]);
+        for i in 0..8 {
+            words.push(ld(17 + i, 11, (i * 8) as i32));
+        }
+        for i in 0..8 {
+            words.push(sd(17 + i, 11, ((i + 3) % 8) * 8));
+        }
+    }
+    // Even a zero-to-zero permutation must dirty its previously untouched page.
+    let pc_offset = (words.len() * 4) as i32;
+    words.extend([
+        (12 << 12) | (11 << 7) | 0x17, // auipc x11, 12
+        addi(11, 11, -pc_offset),
+        0x0040_006f,
+        ld(5, 11, 0),
+        ld(6, 11, 8),
+        sd(6, 11, 0),
+        sd(5, 11, 8),
+    ]);
     // Force the checkpoint decoder through signed loads, x0 and crossing stores.
     words.resize(SEGMENT_ROWS - 6, addi(0, 0, 0));
     words.extend([
