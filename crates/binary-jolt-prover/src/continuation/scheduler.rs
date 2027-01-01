@@ -10,7 +10,10 @@ use std::{
     marker::PhantomData,
     panic::{catch_unwind, AssertUnwindSafe},
     rc::Rc,
-    sync::{mpsc::channel, Arc, Condvar, Mutex, PoisonError},
+    sync::{
+        mpsc::{channel, Receiver, Sender},
+        Arc, Condvar, Mutex, PoisonError,
+    },
     thread::{self, Builder, JoinHandle, Scope, ScopedJoinHandle},
     time::Instant,
 };
@@ -319,6 +322,46 @@ pub fn submit<T: Send + 'static>(
     builder(task).spawn(Ticket::new(task).worker(work))
 }
 
+/// Jobs sharing mutable state become ready in submission order. A consumer
+/// owns its completion, so no other queue has to match results by index.
+pub struct Series<'scope, I, O> {
+    jobs: Sender<(I, Sender<O>)>,
+    scope: PhantomData<&'scope ()>,
+}
+
+impl<'scope, I: Send + 'scope, O: Send + 'scope, E: Send + 'scope> Series<'scope, I, Result<O, E>> {
+    pub fn start<'env>(
+        scope: &'scope Scope<'scope, 'env>,
+        task: Task,
+        mut work: impl FnMut(I) -> Result<O, E> + Send + 'scope,
+    ) -> IoResult<Self> {
+        let (send, jobs) = channel::<(I, Sender<Result<O, E>>)>();
+        let _ = spawn(scope, Task::Coordinate, move || {
+            for (input, output) in jobs {
+                let Ok(value) = catch_unwind(AssertUnwindSafe(|| run(task, || work(input)))) else {
+                    break;
+                };
+                let failed = value.is_err();
+                if output.send(value).is_err() || failed {
+                    break;
+                }
+            }
+        })?;
+        Ok(Self {
+            jobs: send,
+            scope: PhantomData,
+        })
+    }
+
+    pub fn schedule(&self, input: I) -> IoResult<Receiver<Result<O, E>>> {
+        let (send, receive) = channel();
+        self.jobs
+            .send((input, send))
+            .map_err(|_| IoError::other("block task worker stopped"))?;
+        Ok(receive)
+    }
+}
+
 pub fn join<A: Send, B, E>(
     left: (Task, &'static str, impl FnOnce() -> Result<A, E> + Send),
     right: (Task, &'static str, impl FnOnce() -> Result<B, E>),
@@ -367,8 +410,37 @@ pub fn stream<T: Send, R: Send, E: From<&'static str> + Send>(
 
 #[cfg(test)]
 mod tests {
-    use super::{block, run, spawn, stream, Capacity, IoError, IoResult, Task};
+    use super::{block, run, spawn, stream, Capacity, IoError, IoResult, Series, Task};
     use std::{sync::mpsc::channel, thread};
+
+    // keep: (c) the plan cache advances in order even when no seal has claimed a result.
+    #[test]
+    fn queued_plans_have_independent_completions() -> IoResult<()> {
+        let _block = block();
+        let mut cache = Vec::new();
+        let (release, ready) = channel();
+        thread::scope(|scope| {
+            let cache = &mut cache;
+            let plans = Series::start(scope, Task::CutPlan, move |index| {
+                cache.push(index);
+                if index == 1 {
+                    ready.recv().map_err(IoError::other)?;
+                    return Err(IoError::other("invalid cut"));
+                }
+                Ok(cache.clone())
+            })?;
+            let first = plans.schedule(0)?;
+            let second = plans.schedule(1)?;
+            let cancelled = plans.schedule(2)?;
+            release.send(()).map_err(IoError::other)?;
+            assert!(second.recv().map_err(IoError::other)?.is_err());
+            assert!(cancelled.recv().is_err());
+            assert_eq!(first.recv().map_err(IoError::other)??, [0]);
+            Ok::<_, IoError>(())
+        })?;
+        assert_eq!(cache, [0, 1]);
+        Ok(())
+    }
 
     // keep: (c) outgoing snapshots remain live until the successor has sealed.
     #[test]

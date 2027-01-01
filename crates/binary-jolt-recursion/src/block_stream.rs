@@ -199,7 +199,7 @@ pub struct AdmittedBlockProgram {
 
 #[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    receive: Receiver<StreamResult<PlannedChunk>>,
+    receive: Receiver<PlannedChunk>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -828,7 +828,7 @@ struct BlockSource<'a> {
 }
 
 fn receive_plans(
-    receive: &Receiver<StreamResult<PlannedChunk>>,
+    receive: &Receiver<PlannedChunk>,
     mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
 ) -> StreamResult<()> {
     loop {
@@ -836,7 +836,6 @@ fn receive_plans(
         let Ok(cut) = receive.recv() else {
             return Ok(());
         };
-        let cut = cut?;
         let _ = wait.record("chunk", cut.index());
         drop(wait);
         assemble(cut)?;
@@ -970,7 +969,7 @@ impl BlockSource<'_> {
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
         counters: Option<&BaseCounters>,
-        publish: &mut dyn FnMut(PreparedChunk<P::Plan, P::Chunk>) -> StreamResult<()>,
+        publish: &mut dyn FnMut(PreparedChunk<P::Pending, P::Chunk>) -> StreamResult<()>,
     ) -> StreamResult<()> {
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
         let (execution, recursive) = match purpose {
@@ -1007,10 +1006,6 @@ impl BlockSource<'_> {
             }
             let (plan, witness) =
                 planner.plan_and_assemble(preprocessing, genesis, cut, assembler, release)?;
-            let (plan, witness) = assembler.run_in_expansion_pool(|| {
-                planner.prepare(&plan, &witness);
-                (plan, witness)
-            });
             drop(chunk);
             drop(active);
             publish((witness, geometry, declared, plan))
@@ -1028,12 +1023,13 @@ impl BlockSource<'_> {
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
+        let logs = P::OWNS_RAM.then(|| builder.log_capacity());
         let (cutter, mut assembler) = builder.into_scout_stages()?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
         // holds the scout at the boundary until the assembler releases RAM.
-        let (send, receive) = channel::<StreamResult<PlannedChunk>>();
+        let (send, receive) = channel::<PlannedChunk>();
         let (release_ram, wait_ram) = channel();
         thread::scope(|scope| {
             let trace = scheduler::spawn(scope, Task::Scout, move || {
@@ -1054,7 +1050,7 @@ impl BlockSource<'_> {
                                 Ok(scout)
                             },
                             |scout| self.check_halt(scout, execution.borrow_mut().as_deref_mut()),
-                            |cut| {
+                            |mut cut| {
                                 if let Some(counters) = counters {
                                     counters.record_cut_ready(cut.admitted_rows() as u64);
                                 }
@@ -1071,7 +1067,10 @@ impl BlockSource<'_> {
                                     start_ns = monotonic_ns()
                                 )
                                 .in_scope(|| {
-                                    send.send(Ok(cut)).map_err(|_| "chunk assembler stopped")?;
+                                    if let Some(logs) = &logs {
+                                        cut.queue(logs);
+                                    }
+                                    send.send(cut).map_err(|_| "chunk assembler stopped")?;
                                     if !P::OWNS_RAM {
                                         wait_ram.recv().map_err(|_| "chunk assembler stopped")?;
                                     }

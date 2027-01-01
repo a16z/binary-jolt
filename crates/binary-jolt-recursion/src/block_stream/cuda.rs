@@ -12,7 +12,7 @@ use binary_jolt_cuda::{
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        scheduler::{self, Capacity, Lease, Task},
+        scheduler::{self, Capacity, Lease, Series, Task},
         ChunkAssembler, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, RecordBudget,
         ScoutTimings, StagedDeviceChunk, StreamChunk,
     },
@@ -217,18 +217,22 @@ impl CutSpec {
     }
 }
 
-struct PendingPlan {
+struct PlanInput {
+    spec: CutSpec,
+    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+    wait: Option<Receiver<()>>,
+}
+
+pub(super) struct PendingPlan {
     index: usize,
     result: Receiver<StreamResult<WorkingCut>>,
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-    release: Option<Sender<()>>,
 }
 
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
     exec_programs: Arc<ExecProgramCache>,
-    plans: Option<Mutex<Receiver<PendingPlan>>>,
+    plans: Series<'a, PlanInput, StreamResult<WorkingCut>>,
     snapshots: Arc<Capacity>,
     incoming: Mutex<Option<Lease>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -238,12 +242,16 @@ pub(super) struct Streaming<'a> {
 }
 
 impl<'a> Streaming<'a> {
-    fn new(session: &'a ReleaseStream<'a>, trace: TraceExponent) -> Self {
+    fn new(
+        session: &'a ReleaseStream<'a>,
+        trace: TraceExponent,
+        plans: Series<'a, PlanInput, StreamResult<WorkingCut>>,
+    ) -> Self {
         Self {
             session,
             trace,
             exec_programs: Arc::default(),
-            plans: None,
+            plans,
             snapshots: Capacity::new(SNAPSHOT_SLOTS as u64),
             incoming: Mutex::default(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -291,12 +299,19 @@ pub(super) struct PreparedCut {
 }
 
 impl CutPlanner for Streaming<'_> {
+    type Pending = PendingPlan;
     type Plan = WorkingCut;
     type Chunk = PreparedCut;
     const OWNS_RAM: bool = true;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
         chunk.staged.statement()
+    }
+
+    fn resolve(pending: PendingPlan) -> StreamResult<WorkingCut> {
+        tracing::info_span!("continuation.cut.join_plan", chunk = pending.index)
+            .in_scope(|| pending.result.recv())
+            .map_err(|_| "cut planning thread panicked")?
     }
 
     fn on_stream_closed(&self) {
@@ -310,8 +325,17 @@ impl CutPlanner for Streaming<'_> {
         cut: PlannedChunk,
         assembler: &mut ChunkAssembler<'_, WhirBits>,
         release: &mut dyn FnMut(),
-    ) -> StreamResult<(WorkingCut, PreparedCut)> {
+    ) -> StreamResult<(PendingPlan, PreparedCut)> {
         let index = cut.index();
+        let spec = CutSpec::reserve(self.session, preprocessing, genesis, self.trace, &cut)?;
+        #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+        let (release_plan, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
+        let result = self.plans.schedule(PlanInput {
+            spec,
+            #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+            wait,
+        })?;
+        let pending = PendingPlan { index, result };
         // An outgoing slot stays live through the next seal. Reserve before
         // taking a CPU permit so the certificate can finish under pressure.
         let outgoing = (!cut.is_terminal()).then(|| self.snapshots.reserve(1));
@@ -337,43 +361,19 @@ impl CutPlanner for Streaming<'_> {
                 input,
             })
         };
-        if let Some(plans) = &self.plans {
-            let pending = plans
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .recv()
-                .map_err(|_| "missing cut plan")?;
-            if pending.index != index {
-                return Err("out-of-order cut plan".into());
-            }
-            let witness = catch_unwind(AssertUnwindSafe(|| {
-                scheduler::run(Task::WitnessPack, || assemble(cut))
-            }))
-            .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
-            #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-            drop(pending.release);
-            let plan = tracing::info_span!("continuation.cut.join_plan", chunk = index)
-                .in_scope(|| pending.result.recv())
-                .map_err(|_| "cut planning thread panicked")??;
-            return Ok((plan, witness?));
-        }
-        let spec = CutSpec::reserve(self.session, preprocessing, genesis, self.trace, &cut)?;
+        let witness = catch_unwind(AssertUnwindSafe(|| {
+            scheduler::run(Task::WitnessPack, || assemble(cut))
+        }))
+        .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
         #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-        let (release_plan, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
-        scheduler::join(
-            (Task::CutPlan, "cut planning thread panicked", move || {
-                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                if let Some(rx) = wait {
-                    let _ = rx.recv();
-                }
-                spec.compile(self.session, preprocessing, self.trace)
-            }),
-            (Task::WitnessPack, "chunk assembly panicked", move || {
-                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                let _release_plan = release_plan;
-                assemble(cut)
-            }),
-        )
+        drop(release_plan);
+        match witness {
+            Ok(witness) => Ok((pending, witness)),
+            Err(error) => {
+                let _ = Self::resolve(pending)?;
+                Err(error)
+            }
+        }
     }
 
     fn push(
@@ -544,9 +544,7 @@ fn run_prestarted_scout_checked(
             tracing::info_span!("continuation.block.pre.scout_builder")
                 .in_scope(|| ram.builder(preprocessing, genesis, log_t, parameters))
         })?;
-        // Leave most of the admission allowance for active execution,
-        // the packed witnesses and the sealer's working set.
-        let logs = Capacity::new((builder.build_memory_limit().unwrap_or_default() / 4).max(1));
+        let logs = builder.log_capacity();
         let native_scout = Cell::new(false);
         let chunk_start = Cell::new(Instant::now());
         let chunk_cpu_start = Cell::new(0_u64);
@@ -740,6 +738,7 @@ fn finish_fresh_release_stream<T>(
 
 fn run_with_oracles<T>(
     oracles: ReleaseOracles,
+    preprocessing: &ProverPreprocessing<WhirBits>,
     handles: DeviceHandles,
     trace: TraceExponent,
     release_working: bool,
@@ -752,7 +751,16 @@ fn run_with_oracles<T>(
             } else {
                 session
             };
-            let run_result = run(Streaming::new(&session, trace), &session);
+            let run_result = thread::scope(|scope| -> PipelineResult<T> {
+                let plans = Series::start(scope, Task::CutPlan, |input: PlanInput| {
+                    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+                    if let Some(wait) = input.wait {
+                        let _ = wait.recv();
+                    }
+                    input.spec.compile(&session, preprocessing, trace)
+                })?;
+                run(Streaming::new(&session, trace, plans), &session)
+            });
             let session_finish =
                 tracing::info_span!("continuation.block.teardown", part = "device")
                     .in_scope(|| session.finish());
@@ -911,17 +919,16 @@ fn run_fresh_release_stream<T, S>(
                 })
             })
         })?;
-        let (cuts, planned) = channel();
-        let mut prestarted = Some(PreStartedScout {
-            receive: planned,
+        let prestarted = PreStartedScout {
+            receive,
             cancel,
             done: done_rx,
-        });
+        };
         let run_result = (|| -> PipelineResult<(T, Option<CudaBackend>)> {
             let (preprocessing, state) = match prepare(pending) {
                 Ok(prepared) => prepared,
                 Err(error) => {
-                    drop((prestarted, warmup, receive));
+                    drop((prestarted, warmup));
                     return Err(error);
                 }
             };
@@ -940,9 +947,9 @@ fn run_fresh_release_stream<T, S>(
                 .map_err(|_| -> Box<dyn Error> { "CUDA device warmup thread panicked".into() })??;
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
                 .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
-            let prestarted = prestarted.take();
             run_with_oracles(
                 oracles,
+                program.preprocessing(),
                 handles,
                 trace,
                 release_working,
@@ -950,67 +957,9 @@ fn run_fresh_release_stream<T, S>(
                     planner.exec_programs = programs;
                     let prepared = PreparedBlock {
                         admitted: PreparedProgram::Borrowed(&program),
-                        prestarted,
+                        prestarted: Some(prestarted),
                     };
-                    let preprocessing = program.preprocessing();
-                    let genesis = &genesis;
-                    let (plans, pending) = channel();
-                    planner.plans = Some(Mutex::new(pending));
-                    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                    let hold = planner.hold_plan_until_assemble;
-                    thread::scope(|scope| {
-                        let worker = scheduler::spawn(scope, Task::Coordinate, move || {
-                            for cut in receive {
-                                let index = cut.index();
-                                let spec = match CutSpec::reserve(
-                                    session,
-                                    preprocessing,
-                                    genesis,
-                                    trace,
-                                    &cut,
-                                ) {
-                                    Ok(spec) => spec,
-                                    Err(error) => {
-                                        let _ = cuts.send(Err(error));
-                                        break;
-                                    }
-                                };
-                                let (plan_tx, result) = channel();
-                                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                                let (release, wait) = hold.then(channel::<()>).unzip();
-                                if plans
-                                    .send(PendingPlan {
-                                        index,
-                                        result,
-                                        #[cfg(all(
-                                            test,
-                                            feature = "cuda",
-                                            feature = "test-utils"
-                                        ))]
-                                        release,
-                                    })
-                                    .is_err()
-                                    || cuts.send(Ok(cut)).is_err()
-                                {
-                                    break;
-                                }
-                                #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-                                if let Some(rx) = wait {
-                                    let _ = rx.recv();
-                                }
-                                let plan = scheduler::run(Task::CutPlan, || {
-                                    spec.compile(session, preprocessing, trace)
-                                });
-                                let failed = plan.is_err();
-                                if plan_tx.send(plan).is_err() || failed {
-                                    break;
-                                }
-                            }
-                        })?;
-                        let output = run(state, request, prepared, planner, session);
-                        worker.join().map_err(|_| "cut planning thread panicked")?;
-                        output
-                    })
+                    run(state, request, prepared, planner, session)
                 },
             )
         })();
@@ -1068,17 +1017,24 @@ impl ProgramRequest<'_> {
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
                 .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
             let trace = TraceExponent::try_from(u64::from(log_t))?;
-            run_with_oracles(oracles, handles, trace, true, |planner, session| {
-                let block = ScoutedBlock {
-                    streaming: planner,
-                    request: self,
-                    prepared: PreparedBlock {
-                        admitted: PreparedProgram::Borrowed(&program),
-                        prestarted: None,
-                    },
-                };
-                run(block, session.oracles())
-            })?
+            run_with_oracles(
+                oracles,
+                program.preprocessing(),
+                handles,
+                trace,
+                true,
+                |planner, session| {
+                    let block = ScoutedBlock {
+                        streaming: planner,
+                        request: self,
+                        prepared: PreparedBlock {
+                            admitted: PreparedProgram::Borrowed(&program),
+                            prestarted: None,
+                        },
+                    };
+                    run(block, session.oracles())
+                },
+            )?
         } else {
             run_fresh_release_stream(
                 self,

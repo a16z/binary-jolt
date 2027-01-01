@@ -866,6 +866,13 @@ impl DevicePlannedChunk {
 }
 
 impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
+    /// Leave room for the active scout, packing and sealing. A host with
+    /// unknown capacity admits one log until the packer releases its lease.
+    #[doc(hidden)]
+    pub fn log_capacity(&self) -> Arc<Capacity> {
+        Capacity::new((self.build_memory_limit().unwrap_or_default() / 4).max(1))
+    }
+
     fn prepare_scout(&mut self) -> Result<(), ChunkingError> {
         if self.cut.caps.is_none() {
             self.cut.caps = Some(Box::new(self.capped(ChunkCaps::default())?));

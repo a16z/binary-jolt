@@ -423,46 +423,45 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
     #[cfg(feature = "test-utils")]
     let count_flags = recursive || replay_cuts.is_some();
     let mut dropper = None;
-    let proved =
-        (|| -> StreamResult<()> {
-            let (source, protected) = match (&owned_source, borrowed_program) {
-                (Some((source, protected)), _) => (source, protected),
-                (None, Some(borrowed)) => (&borrowed.source, &borrowed.protected),
-                (None, None) => return Err("missing block source".into()),
+    let proved = (|| -> StreamResult<()> {
+        let (source, protected) = match (&owned_source, borrowed_program) {
+            (Some((source, protected)), _) => (source, protected),
+            (None, Some(borrowed)) => (&borrowed.source, &borrowed.protected),
+            (None, None) => return Err("missing block source".into()),
+        };
+        let trace = BlockSource {
+            genesis,
+            source,
+            preprocessing,
+            memory,
+            protected,
+            advice,
+            native_scout: ScoutSource::from_dir(native_scout),
+        };
+        let builder = builder.with_untrusted_advice_with_backend(advice, chunk_cap, proving)?;
+        let builder = if let StreamPurpose::Profiled(profile) = purpose {
+            let builder = match &fixed {
+                Some(cuts) => builder.with_fixed_cuts(cuts)?,
+                None => builder,
             };
-            let trace = BlockSource {
-                genesis,
-                source,
-                preprocessing,
-                memory,
-                protected,
-                advice,
-                native_scout: ScoutSource::from_dir(native_scout),
-            };
-            let builder = builder.with_untrusted_advice_with_backend(advice, chunk_cap, proving)?;
-            let builder = if let StreamPurpose::Profiled(profile) = purpose {
-                let builder = match &fixed {
-                    Some(cuts) => builder.with_fixed_cuts(cuts)?,
-                    None => builder,
-                };
-                let builder = builder.with_run_profile(profile.run.clone(), profile.declaration)?;
-                #[cfg(feature = "test-utils")]
-                let builder = builder.with_trial_rule(profile.trial)?;
-                builder
-            } else {
-                builder
-            };
-            let prover = builder.into_prover_with_backend(&backend, proving)?;
-            let (builder, mut sealer) = prover.into_overlapped_parts();
-            if proving.hooks().snapshots.is_some() {
-                dropper = Some(sealer.spawn_dropper()?);
-            }
-            let mut stream = OverlappedStream::new()?;
-            // A push can release the previous cut while retaining the current one.
-            let mut planned = VecDeque::with_capacity(2);
-            drop(setup);
-            let mut consume =
-            |(witness, cut, declared, plan): PreparedChunk<P::Plan, P::Chunk>| -> StreamResult<()> {
+            let builder = builder.with_run_profile(profile.run.clone(), profile.declaration)?;
+            #[cfg(feature = "test-utils")]
+            let builder = builder.with_trial_rule(profile.trial)?;
+            builder
+        } else {
+            builder
+        };
+        let prover = builder.into_prover_with_backend(&backend, proving)?;
+        let (builder, mut sealer) = prover.into_overlapped_parts();
+        if proving.hooks().snapshots.is_some() {
+            dropper = Some(sealer.spawn_dropper()?);
+        }
+        let mut stream = OverlappedStream::new()?;
+        // A push can release the previous cut while retaining the current one.
+        let mut planned = VecDeque::with_capacity(2);
+        drop(setup);
+        let mut consume =
+            |(witness, cut, declared, plan): PreparedChunk<P::Pending, P::Chunk>| -> StreamResult<()> {
                 #[cfg(feature = "test-utils")]
                 let mut cut = cut;
                 let index = P::chunk_statement(&witness)
@@ -487,8 +486,10 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
                         &mut marker_state,
                     )?;
                 }
-                failure_stage = "continuation.seal";
+                failure_stage = "continuation.cut.plan";
                 failure_cut = index;
+                let plan = P::resolve(plan)?;
+                failure_stage = "continuation.seal";
                 let ready = scheduler::run(Task::Seal, || planner.push(
                     plan,
                     preprocessing,
@@ -518,77 +519,77 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
                 failure_cut = index.saturating_add(1);
                 Ok(())
             };
-            let expected = replay_cuts.map(|(_, cuts)| cuts);
-            // CPU expansion needs the same dense slab as sealing. Resident snapshots have independent storage.
-            let run = if proving.hooks().snapshots.is_none() {
-                trace.assemble_stream(
-                    builder,
-                    start,
-                    planner,
-                    #[cfg(feature = "cuda")]
-                    prestarted,
-                    purpose,
-                    expected,
-                    counters,
-                    &mut consume,
-                )
-            } else {
-                let dispatch = tracing::dispatcher::get_default(Clone::clone);
-                scheduler::stream(
-                    move |publish| {
-                        tracing::dispatcher::with_default(&dispatch, || {
-                            trace.assemble_stream(
-                                builder,
-                                start,
-                                planner,
-                                #[cfg(feature = "cuda")]
-                                prestarted,
-                                purpose,
-                                expected,
-                                counters,
-                                publish,
-                            )
-                        })
-                    },
-                    consume,
-                )
-            };
-            if let Err(error) = run {
-                stream.cancel(&mut sealer);
-                return Err(error);
-            }
-            failure_stage = "continuation.certificate.drain";
-            failure_cut = failure_cut.saturating_sub(1);
-            let drained = stream.drain(&mut sealer)?;
-            let last_publish = if let Some(last) = drained {
-                let common = sealer
-                    .advised_execution()
-                    .ok_or("missing advised execution")?
-                    .clone();
-                let cut = planned.pop_front().ok_or("missing final cut")?;
-                Some((last, cut, common))
-            } else {
-                None
-            };
-            if !planned.is_empty() {
-                return Err("unpublished planned cut".into());
-            }
-            tracing::info_span!("continuation.block.teardown", part = "stream")
-                .in_scope(|| drop((planned, stream, sealer)));
-            planner.on_stream_closed();
-            if let Some((last, cut, common)) = last_publish {
-                publish_proof(
-                    last,
-                    None,
-                    cut,
-                    &common,
-                    &mut failure_stage,
-                    &mut failure_cut,
-                    &mut marker_state,
-                )?;
-            }
-            Ok(())
-        })();
+        let expected = replay_cuts.map(|(_, cuts)| cuts);
+        // CPU expansion needs the same dense slab as sealing. Resident snapshots have independent storage.
+        let run = if proving.hooks().snapshots.is_none() {
+            trace.assemble_stream(
+                builder,
+                start,
+                planner,
+                #[cfg(feature = "cuda")]
+                prestarted,
+                purpose,
+                expected,
+                counters,
+                &mut consume,
+            )
+        } else {
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            scheduler::stream(
+                move |publish| {
+                    tracing::dispatcher::with_default(&dispatch, || {
+                        trace.assemble_stream(
+                            builder,
+                            start,
+                            planner,
+                            #[cfg(feature = "cuda")]
+                            prestarted,
+                            purpose,
+                            expected,
+                            counters,
+                            publish,
+                        )
+                    })
+                },
+                consume,
+            )
+        };
+        if let Err(error) = run {
+            stream.cancel(&mut sealer);
+            return Err(error);
+        }
+        failure_stage = "continuation.certificate.drain";
+        failure_cut = failure_cut.saturating_sub(1);
+        let drained = stream.drain(&mut sealer)?;
+        let last_publish = if let Some(last) = drained {
+            let common = sealer
+                .advised_execution()
+                .ok_or("missing advised execution")?
+                .clone();
+            let cut = planned.pop_front().ok_or("missing final cut")?;
+            Some((last, cut, common))
+        } else {
+            None
+        };
+        if !planned.is_empty() {
+            return Err("unpublished planned cut".into());
+        }
+        tracing::info_span!("continuation.block.teardown", part = "stream")
+            .in_scope(|| drop((planned, stream, sealer)));
+        planner.on_stream_closed();
+        if let Some((last, cut, common)) = last_publish {
+            publish_proof(
+                last,
+                None,
+                cut,
+                &common,
+                &mut failure_stage,
+                &mut failure_cut,
+                &mut marker_state,
+            )?;
+        }
+        Ok(())
+    })();
     tracing::info_span!("continuation.block.teardown", part = "source")
         .in_scope(|| drop(owned_source.take()));
     if let Err(error) = proved.map_err(CutRefusal::from_boundary) {
