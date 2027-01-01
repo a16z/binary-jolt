@@ -42,12 +42,18 @@ struct Prepared {
 #[derive(Debug)]
 enum StaticKey {
     Bytes(Vec<u8>),
+    Shared(Arc<Vec<F128>>),
     Source,
 }
 
 impl StaticKey {
     fn matches_bytes(&self, bytes: &[u8]) -> bool {
-        matches!(self, Self::Bytes(p) if p.as_slice() == bytes)
+        let cached = match self {
+            Self::Bytes(p) => p.as_slice(),
+            Self::Shared(fields) => bytes_of(fields.as_slice()),
+            Self::Source => return false,
+        };
+        ptr::eq(cached, bytes) || cached == bytes
     }
 }
 
@@ -190,6 +196,30 @@ impl StreamInputs {
         len: usize,
         source: &[T],
     ) -> Result<DeviceTable<F128>, GpuError> {
+        self.fields_with_key(ctx, id, len, source, || {
+            StaticKey::Bytes(bytes_of(source).to_vec())
+        })
+    }
+
+    pub(crate) fn shared_fields(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<F128>,
+        source: &Arc<Vec<F128>>,
+    ) -> Result<DeviceTable<F128>, GpuError> {
+        self.fields_with_key(ctx, id, source.len(), source.as_slice(), || {
+            StaticKey::Shared(Arc::clone(source))
+        })
+    }
+
+    fn fields_with_key<T: DeviceCopy>(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<F128>,
+        len: usize,
+        source: &[T],
+        key: impl FnOnce() -> StaticKey,
+    ) -> Result<DeviceTable<F128>, GpuError> {
         if self.single_cut {
             let table = ctx.reserve(id, len)?;
             ctx.stage_table(&table, source)?;
@@ -213,7 +243,7 @@ impl StreamInputs {
         let table = table.into_read_only();
         fields.push(StaticFields {
             id,
-            key: StaticKey::Bytes(bytes.to_vec()),
+            key: key(),
             table: table.clone(),
         });
         Ok(table)
@@ -339,4 +369,21 @@ fn hash_initial_ram(words: &[(u64, u64)]) -> [u8; 32] {
     let mut hash = SuiteHasher::new(HashSuite::Sha3_256);
     hash.update(digests.as_flattened());
     hash.finalize()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bytes_of, Arc, StaticKey, F128};
+
+    // keep: (c) A shared router key must distinguish changed bytes even after the owner detaches.
+    #[test]
+    fn shared_fields_match_exact_bytes() {
+        let mut source = Arc::new(vec![F128::from_raw(7), F128::from_raw(9)]);
+        let key = StaticKey::Shared(Arc::clone(&source));
+        assert!(key.matches_bytes(bytes_of(source.as_slice())));
+        assert!(key.matches_bytes(bytes_of(&[F128::from_raw(7), F128::from_raw(9)])));
+        assert!(!key.matches_bytes(bytes_of(&[F128::from_raw(7)])));
+        Arc::make_mut(&mut source).reverse();
+        assert!(!key.matches_bytes(bytes_of(source.as_slice())));
+    }
 }
