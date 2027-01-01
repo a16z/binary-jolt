@@ -1,11 +1,11 @@
-use binary_jolt_arith::{BytecodeRow, Layout};
+use binary_jolt_arith::{Bytecode, BytecodeRow, Layout};
 use binary_jolt_prover::plane::InitialRam;
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use jolt_field::F128;
 use rayon::prelude::*;
 use std::any::Any;
 use std::ptr;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use super::TraceOrigin;
 use crate::device::schedule::ram::{InputError, RamInitial};
@@ -18,6 +18,7 @@ pub(crate) struct StreamInputs {
     fields: Mutex<Vec<StaticFields>>,
     ram_initial: Mutex<Option<CachedRamInitial>>,
     source: Arc<[BytecodeRow]>,
+    validated: OnceLock<Arc<Bytecode>>,
     bytecode: [u8; 32],
     prepared: Mutex<Vec<Prepared>>,
     single_cut: bool,
@@ -95,8 +96,24 @@ impl StreamInputs {
 
     fn same_source(&self, rows: &[BytecodeRow]) -> bool {
         let src = self.source.as_ref();
-        let same_ptr = ptr::eq(src.as_ptr(), rows.as_ptr()) && src.len() == rows.len();
-        same_ptr || src == rows
+        ptr::eq(src, rows)
+            || self
+                .validated
+                .get()
+                .is_some_and(|owner| ptr::eq(owner.rows(), rows))
+            || tracing::info_span!("cuda.source.compare", rows = rows.len())
+                .in_scope(|| src == rows)
+    }
+
+    pub(crate) fn bind_source(
+        &self,
+        layout: &Layout,
+        bytecode: &Arc<Bytecode>,
+    ) -> Result<TraceOrigin, GpuError> {
+        let origin = self.origin(layout, bytecode.rows())?;
+        // Retain the immutable owner so its validated row address cannot be reused.
+        self.validated.get_or_init(|| Arc::clone(bytecode));
+        Ok(origin)
     }
 
     pub(crate) fn origin(

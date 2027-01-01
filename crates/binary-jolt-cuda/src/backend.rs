@@ -727,7 +727,7 @@ impl CudaSession<'_> {
             .ok_or_else(|| device(FoldedWhirError::Geometry))?;
         let origin = match self.stream.as_ref() {
             Some(cache) => cache
-                .origin(program.layout(), bytecode.rows())
+                .bind_source(program.layout(), preprocessing.shared_bytecode().bytecode())
                 .map_err(device)?,
             None => TraceOrigin::new(program.layout(), bytecode.rows()),
         };
