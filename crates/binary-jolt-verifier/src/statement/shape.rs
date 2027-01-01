@@ -1,7 +1,9 @@
 //! The execution shape of an admitted proof: the row policy and the checked values
 //! that select its stages (`specs/zk-integration.md`, "Shape").
 
+use crate::advice::AdviceRegion;
 use crate::continuation::{Continuation, Role};
+use binary_jolt_arith::family::capacity::RecordEntry;
 use binary_jolt_arith::TraceExponent;
 
 /// The mode of the trace commitment and its openings. A hiding opening grinds before
@@ -29,7 +31,7 @@ pub struct Policy {
     /// The activity of each record class: its live count, or a Keccak class's
     /// committed operation bits.
     pub activity: Visibility,
-    /// The advice length; a hidden length takes the capacity's place.
+    /// The advice length; under a hidden length the capacity sizes the region.
     pub advice: Visibility,
 }
 
@@ -65,6 +67,26 @@ pub enum Cut {
     Hidden,
 }
 
+/// The activity of one declared class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// The clear entry's live count.
+    Counted(u32),
+    /// A clear Keccak class, whose committed operation bits carry its activity.
+    Committed,
+    /// The records host proves it.
+    Hidden,
+}
+
+/// The length of present advice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Advice {
+    /// The header's length, checked as `0 < length ≤ capacity`.
+    Public(u64),
+    /// The header carries only the capacity.
+    Hidden,
+}
+
 /// The row policy with the checked values that it names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
@@ -83,14 +105,73 @@ impl Shape {
         let (halt, cut) = match policy.halt {
             Visibility::Public => {
                 let cut = continuation.and_then(|block| {
-                    let (t_c, pc_out) = (block.t_c()?, block.pc_out()?);
-                    let cycles = 1_u64.checked_shl(log_T.get().into())?;
-                    (t_c < cycles).then_some(Cut::Public { t_c, pc_out })
+                    let t_c = block.short_cut(log_T.get())?;
+                    Some(Cut::Public {
+                        t_c,
+                        pc_out: block.pc_out()?,
+                    })
                 });
                 (Halt::Padded { final_pc }, cut)
             }
             Visibility::Hidden => (Halt::Hidden, role.has_output().then_some(Cut::Hidden)),
         };
         Self { policy, halt, cut }
+    }
+
+    /// The activity of the checked declaration `entry`.
+    pub fn activity(&self, entry: &RecordEntry) -> Activity {
+        match (self.policy.activity, entry.count()) {
+            (Visibility::Hidden, _) => Activity::Hidden,
+            (Visibility::Public, Some(live)) => Activity::Counted(live),
+            (Visibility::Public, None) => Activity::Committed,
+        }
+    }
+
+    /// The length of the checked advice `region`.
+    pub fn advice(&self, region: AdviceRegion) -> Advice {
+        match self.policy.advice {
+            Visibility::Public => Advice::Public(region.byte_length()),
+            Visibility::Hidden => Advice::Hidden,
+        }
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "fixed declarations and layout")]
+mod tests {
+    use super::*;
+    use binary_jolt_arith::family::capacity::RecordType;
+    use binary_jolt_arith::keccak::KeccakPartition;
+    use common::jolt_device::{MemoryConfig, MemoryLayout};
+
+    // keep: (a) the views keep the variants that the header and advice readers distinguish.
+    #[test]
+    fn views_keep_each_checked_variant() {
+        let shape = |policy| Shape {
+            policy,
+            halt: Halt::Hidden,
+            cut: None,
+        };
+        let (clear, hidden) = (shape(Policy::CLEAR), shape(Policy::HIDDEN));
+        let counted = RecordEntry::new(RecordType::GfMultiply(0), 4, Some(3)).unwrap();
+        let keccak = RecordEntry::new(RecordType::Keccak(KeccakPartition::Sponge), 4, None);
+        let keccak = keccak.unwrap();
+        let activities = [&counted, &keccak].map(|entry| clear.activity(entry));
+        assert_eq!(activities, [Activity::Counted(3), Activity::Committed]);
+        assert_eq!(hidden.activity(&counted), Activity::Hidden);
+        let layout = MemoryLayout::try_new(&MemoryConfig {
+            max_input_size: 8,
+            max_output_size: 8,
+            max_trusted_advice_size: 0,
+            max_untrusted_advice_size: 256,
+            stack_size: 8,
+            heap_size: 8,
+            program_size: Some(32),
+        })
+        .unwrap();
+        let region = |length| AdviceRegion::new(&layout, length).unwrap();
+        let lengths = [1, 2].map(|length| clear.advice(region(length)));
+        assert_eq!(lengths, [Advice::Public(1), Advice::Public(2)]);
+        assert_eq!(hidden.advice(region(2)), Advice::Hidden);
     }
 }

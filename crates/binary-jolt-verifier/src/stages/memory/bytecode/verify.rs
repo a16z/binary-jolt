@@ -13,7 +13,6 @@ use crate::bitz::bridge::coverage::RecordReduction as IntegerReduction;
 use crate::bitz::bridge::records::RecordRelation;
 use crate::claims::bytecode_read::FamilyOccupancy;
 use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
-use crate::continuation::Continuation;
 use crate::domain::{clear_ref, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{private_column_loss, RoundBatch};
@@ -294,9 +293,7 @@ pub fn batch_from_points<S: BitsCommitmentScheme>(
     let view = checked.bytecode_view()?;
     let shape = checked.shape();
     let successor = match shape.halt {
-        Halt::Padded { final_pc } => {
-            Some(checked.continuation().and_then(Continuation::pc_out).unwrap_or(final_pc))
-        }
+        Halt::Padded { final_pc } => Some(checked.statement().successor(final_pc)),
         Halt::Hidden => None,
     };
     let mut batch = MemoryBytecodeBatchSumchecks {
@@ -790,7 +787,7 @@ impl<D: StageDomain> Sender<D> for IntegerReduction<D::Value> {
 
 impl<D: StageDomain> Sender<D> for BigintRecordReduction<D::Value> {
     fn width(&self) -> usize {
-        self.read_count::<D>()
+        self.read_count()
     }
     fn degrees(&self) -> Vec<&[usize]> {
         vec![BigintRecordReduction::degrees(self)]

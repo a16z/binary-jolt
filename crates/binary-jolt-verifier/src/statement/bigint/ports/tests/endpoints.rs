@@ -2,6 +2,7 @@ use super::*;
 use crate::bitz::bridge::bigint_record::BigintRecordReduction;
 use crate::stages::reduce::cycles::family::{FamilyClaims, FamilyMember, FamilyTerminalPlan};
 use crate::stages::{counted::Counted, reduce::ports::tests::deferred};
+use crate::statement::Visibility;
 use crate::transcript::recorded_fixture;
 
 fn fields(mut state: u128) -> impl Iterator<Item = F128> {
@@ -66,7 +67,7 @@ fn assert_padding_fields(family: &PortFamily, live: usize, capacity: usize, port
 }
 
 // keep: (b) each padded Xbigint class sends one field per base over its segments in order, and
-// the split suffix of a domain without public digits spans the records and the port claims
+// the split suffix of hidden activity spans the records and the port claims
 #[test]
 fn xbigint_port_endpoint_sends_one_padding_field_per_base() {
     let key = Key::new(10);
@@ -95,7 +96,12 @@ fn xbigint_port_endpoint_sends_one_padding_field_per_base() {
         claims.extend_bigint(tensors.collect()).unwrap();
         claims.extend_deferred((!sent).then(|| (FamilyKind::Bigint, family.clone())));
         let mut transcript = recorded_fixture(b"split");
-        FamilyMember::draw_admitted::<Counted, _>(claims, Some(&plan), dimensions, &mut transcript)
+        FamilyMember::draw_admitted::<Counted, _>(
+            claims,
+            (Some(&plan), Visibility::Hidden),
+            dimensions,
+            &mut transcript,
+        )
     };
     for sent in [true, false] {
         let member = draw(records, sent).unwrap();

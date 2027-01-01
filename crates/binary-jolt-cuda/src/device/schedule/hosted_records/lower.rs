@@ -844,7 +844,7 @@ impl<'a> Builder<'a> {
             || bridge.tau != reduction.tau()
             || bridge.live != reduction.certificate().live()
             || bridge.digits.checked_add(1) != Some(spec.indicator_count)
-            || spec.indicator_count != reduction.read_count::<ClearDomain>()
+            || spec.indicator_count != reduction.read_count()
             || bridge.tables.iter().any(|table| table.values.len() != 1)
         {
             return Err(invalid());

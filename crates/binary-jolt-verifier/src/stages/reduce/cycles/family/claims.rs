@@ -9,7 +9,7 @@ use crate::{domain::StageDomain, error::BinaryJoltVerifierError};
 use crate::stages::link::binary;
 use crate::stages::link::keccak::{RoutedClaims, Routing};
 use crate::stages::reduce::ports::{DeferredPortFamily, PortFamilies};
-use crate::statement::FamilyDescriptor;
+use crate::statement::{FamilyDescriptor, Visibility};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::FamilyKind;
 use jolt_field::F128;
@@ -216,8 +216,8 @@ pub(crate) struct FamilyTerminalPlan {
     dimensions: (usize, usize),
     prefix: BTreeMap<u16, PlannedClaims>,
     suffix: BTreeMap<u16, PlannedClaims>,
-    /// The Xbigint suffix with S4's split reads, which a domain without public digits sends,
-    /// followed by the port claims as in `suffix`.
+    /// The Xbigint suffix with S4's split reads, which hidden activity sends, followed by the
+    /// port claims as in `suffix`.
     split: Option<PlannedClaims>,
 }
 
@@ -288,6 +288,7 @@ impl FamilyTerminalPlan {
     pub(super) fn bind<D: StageDomain>(
         &self,
         mut claims: FamilyClaims<D::Value>,
+        activity: Visibility,
     ) -> Result<
         (
             Vec<TensorClaim<D::Value>>,
@@ -320,7 +321,7 @@ impl FamilyTerminalPlan {
             let logical_end = tensor_end + deferred_count;
             let prefix = self.prefix.get(&kind);
             let suffix = match &self.split {
-                Some(split) if kind == FamilyKind::Bigint.code() && D::PUBLIC_DIGIT.is_none() => {
+                Some(split) if kind == FamilyKind::Bigint.code() && activity == Visibility::Hidden => {
                     Some(split)
                 }
                 _ => self.suffix.get(&kind),
@@ -425,6 +426,7 @@ impl PlannedClaims {
 #[expect(clippy::unwrap_used, reason = "the fixture covers aligned rank spans")]
 fn bigint_terminal_suffix_excludes_variable_claims() {
     use super::{FamilyMember, TensorRead, Window};
+    use crate::statement::Visibility;
     use crate::transcript::recorded_fixture;
     use binary_jolt_arith::family::segments::Rect;
     use jolt_field::F128;
@@ -468,7 +470,7 @@ fn bigint_terminal_suffix_excludes_variable_claims() {
         groups.extend_bigint(claims).unwrap();
         let member = FamilyMember::draw_admitted::<ClearDomain, _>(
             groups,
-            Some(&plan),
+            (Some(&plan), Visibility::Public),
             (4, 0, 0),
             &mut transcript,
         )

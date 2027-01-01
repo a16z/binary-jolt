@@ -205,6 +205,12 @@ impl Continuation {
         }
         Ok(())
     }
+    /// `t_c` of a chunk cut before its `2^log_T` cycles.
+    pub(crate) fn short_cut(&self, log_T: u8) -> Option<u64> {
+        let cycles = 1_u64.checked_shl(log_T.into());
+        self.t_c()
+            .filter(|&t| cycles.is_some_and(|cycles| t < cycles))
+    }
     pub(crate) fn check_boundaries(
         &self,
         log_T: TraceExponent,
@@ -214,10 +220,7 @@ impl Continuation {
     ) -> Result<(), BinaryJoltVerifierError> {
         let has_pad = grid.pad_index().is_some();
         self.check_cycles(log_T)?;
-        if self
-            .t_c()
-            .is_some_and(|t| t < (1_u64 << log_T.get()) && !has_pad)
-        {
+        if self.short_cut(log_T.get()).is_some() && !has_pad {
             return Err(BinaryJoltVerifierError::ContinuationStatement { check: 2 });
         }
         if self
@@ -243,7 +246,7 @@ impl Continuation {
         log_T: u8,
         pad_pc: Option<u64>,
     ) -> Result<(), BinaryJoltVerifierError> {
-        let expected = if self.t_c().is_some_and(|t| t < (1_u64 << log_T)) {
+        let expected = if self.short_cut(log_T).is_some() {
             pad_pc
         } else {
             self.pc_out()

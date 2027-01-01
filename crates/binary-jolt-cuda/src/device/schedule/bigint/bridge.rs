@@ -1867,7 +1867,7 @@ impl ResidentBridgeRun {
                     Box::new(ResidentHostedMember {
                         spec: ResidentMemberSpec::Record(ResidentBigintRecordSpec {
                             ordinal: class.ordinal(),
-                            indicator_count: reduction.read_count::<ClearDomain>(),
+                            indicator_count: reduction.read_count(),
                             log_records: reduction.shape().log_records(),
                             live: reduction.shape().live(),
                         }),
