@@ -264,7 +264,7 @@ live count. Rust pushes this value for the `Advice` source, and the class code t
 the `Imm` source.
 
 Why the premises: they are those of `RegisteredClass.recordReduction`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem RegisteredClass.recordReduction_registrationMass_eq_loop {O : OracleBundle}
     (c : RegisteredClass) (lives : Fin 10 → ℕ) (hPos : 0 < c.capacity)
     (hLive : c.live lives ≤ c.capacity) {logT : ℕ}

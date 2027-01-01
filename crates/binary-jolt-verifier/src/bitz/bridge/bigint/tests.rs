@@ -4,7 +4,9 @@
     reason = "fixed-size test trace and checked fixture construction"
 )]
 
-use super::{record_phase, registration_phase, BigintCycleValues, RegisteredBigint};
+use super::{
+    membership_points, record_phase, registration_phase, BigintCycleValues, RegisteredBigint,
+};
 use crate::bitz::bigint::pointer::BigintPointer;
 use crate::bitz::bigint::{BigintClassPlacement, BigintPlacement, BigintPortTiles};
 use crate::bitz::bridge::bigint_record::BigintRecordReduction;
@@ -86,13 +88,10 @@ fn register(
     }
     let phases = PhaseTable::for_phases([registration_phase(placement)]).unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
-    let bridge = RegisteredBigint::register(
-        &ClearDomain,
-        placement,
-        endpoints,
-        (transcript, &mut vectors),
-    )
-    .unwrap();
+    let taus = membership_points(placement, (&mut *transcript, &mut vectors)).unwrap();
+    let bridge =
+        RegisteredBigint::with_masses(&ClearDomain, placement, endpoints, (taus, None), transcript)
+            .unwrap();
     // At bit zero the call code (768) vanishes. Both RAM inputs have bit zero set.
     let residual = bridge
         .gathers()
@@ -456,12 +455,17 @@ fn ram_registration_checks_the_declared_offsets_before_merging() {
     let run = |endpoints: &[BigintNativeEndpoint]| {
         let mut transcript = recorded_fixture(LABEL);
         let mut vectors = VectorProver::for_statement(phases.planned_phases());
-        let bridge = RegisteredBigint::register(
-            &ClearDomain,
-            &placement,
-            endpoints,
-            (&mut transcript, &mut vectors),
-        );
+        let taus = membership_points(&placement, (&mut transcript, &mut vectors));
+        let bridge = taus.and_then(|taus| {
+            let masses = (taus, None);
+            RegisteredBigint::with_masses(
+                &ClearDomain,
+                &placement,
+                endpoints,
+                masses,
+                &mut transcript,
+            )
+        });
         (bridge, transcript)
     };
     let mut pre = ram_pre(&[0, 1, 2, 3, 4, 5, 6, 7], F128::one());
