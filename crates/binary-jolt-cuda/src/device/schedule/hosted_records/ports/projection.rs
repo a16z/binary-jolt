@@ -338,7 +338,7 @@ impl PortProjectionCapacities {
             .saturating_add(foldable_const_lanes)
             .saturating_add(foldable_dicts)
             .saturating_add(claim_polys)
-            .saturating_add(3 * rounds * PLAN_FIELDS)
+            .saturating_add(rounds * PLAN_FIELDS)
             .saturating_add(64);
 
         let max_cols = witness_cols + pushed_cols + 2 * flavours + 2 * members + 8;
@@ -1415,43 +1415,42 @@ impl CompactPortDriver {
                     } else {
                         ptr::null()
                     };
-                    let mut first = 0;
-                    for index in round_info.groups.clone() {
-                        let group = self.image.groups.get(index).ok_or(Failure::TableShape)?;
-                        let offset = compact_partials_fields(first, blocks) * size_of::<F128>();
-                        let args = CompactFamilyRoundArgs {
-                            plan: bufs.fold_state.wrapping_byte_add(
-                                (self.image.fold_state.len() + index * PLAN_FIELDS)
-                                    * size_of::<F128>(),
-                            ),
-                            source,
-                            pub_tables: bufs.pub_tables,
-                            meta: bufs.meta,
-                            fold_state: bufs.fold_state.cast_const(),
-                            active_bank,
-                            record_c0,
-                            partials: partials.wrapping_byte_add(offset),
-                            fault: bufs.fault,
-                            pairs,
-                            bank_witness_stride: bw,
-                            bank_pushed_base: bpb,
-                            bank_pushed_stride: bps,
-                            round: fam_round as u32,
-                            cols_at: self.image.cols_at,
-                            num_cols: self.image.num_cols,
-                            members_at: group.members_at,
-                            num_members: group.count,
-                            max_width: group.width,
-                            blocks: blocks as u32,
-                            word_lut_offset: self.image.word_lut_offset,
-                            max_slots: group.slots,
-                            max_active_cols: group.columns,
-                        };
-                        first += group.count as usize;
-                        let status = exec.family_round(&args, index == 0);
-                        if status != SUCCESS {
-                            return Ok(status);
-                        }
+                    let group = self
+                        .image
+                        .groups
+                        .get(fam_round)
+                        .ok_or(Failure::TableShape)?;
+                    let args = CompactFamilyRoundArgs {
+                        plan: bufs.fold_state.wrapping_byte_add(
+                            (self.image.fold_state.len() + fam_round * PLAN_FIELDS)
+                                * size_of::<F128>(),
+                        ),
+                        source,
+                        pub_tables: bufs.pub_tables,
+                        meta: bufs.meta,
+                        fold_state: bufs.fold_state.cast_const(),
+                        active_bank,
+                        record_c0,
+                        partials,
+                        fault: bufs.fault,
+                        pairs,
+                        bank_witness_stride: bw,
+                        bank_pushed_base: bpb,
+                        bank_pushed_stride: bps,
+                        round: fam_round as u32,
+                        cols_at: self.image.cols_at,
+                        num_cols: self.image.num_cols,
+                        members_at: group.members_at,
+                        num_members: group.count,
+                        max_width: group.width,
+                        blocks: blocks as u32,
+                        word_lut_offset: self.image.word_lut_offset,
+                        max_slots: group.slots,
+                        max_active_cols: group.columns,
+                    };
+                    let status = exec.family_round(&args, fam_round == 0);
+                    if status != SUCCESS {
+                        return Ok(status);
                     }
                     self.computed_round.set(Some(fam_round));
                     self.computed_blocks.set(blocks as u32);

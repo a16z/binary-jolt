@@ -323,19 +323,24 @@ __global__ void __launch_bounds__(kBlockThreads, MinBlocks)
     }
   }
 
-  if (reduce_grid_fast<kTotal>(acc, scratch_at(a.scratch, a.scratch_partials))) {
-    const F128Mul mul{zero};
-    bjc::bigint_ports::interpolate_small_points(acc, a.degree, mul);
-    bjc::bigint_ports::interpolate_small_points(acc + MaxDeg + 1u, 3u, mul);
-    const uint32_t cert_deg = a.degree < 3u ? a.degree : 3u;
-    for (uint32_t p = 0u; p <= cert_deg; ++p) {
-      acc[p] = f128_add(acc[p], acc[MaxDeg + 1u + p]);
-    }
-    const F128 alpha = to_aligned(*a.coefficient);
-    for (uint32_t j = 0u; j <= a.degree; ++j) {
-      const uint32_t from = j == 0u ? 0u : (j == a.degree ? 1u : j + 1u);
-      a.out[j] = to_wire(mul(acc[from], alpha));
-    }
+  const bool last = reduce_grid_fast<kTotal>(acc, scratch_at(a.scratch, a.scratch_partials));
+  if (tid >= 32u || !__any_sync(0xffffffffu, last)) return;
+  static_assert(MaxDeg < 32);
+  __shared__ F128 totals[kTotal];
+  if (last) {
+#pragma unroll
+    for (int i = 0; i < kTotal; ++i) totals[i] = acc[i];
+  }
+  __syncwarp();
+  const F128Mul mul{zero};
+  const F128 evaluation = tid <= a.degree ? totals[tid] : F128{0, 0};
+  const F128 certificate = tid < 4u ? totals[MaxDeg + 1u + tid] : F128{0, 0};
+  F128 coeff = bjc::bigint_ports::interpolate_lane(evaluation, tid, a.degree + 1u, mul);
+  const F128 extra = bjc::bigint_ports::interpolate_lane(certificate, tid, 4u, mul);
+  if (tid < 4u) coeff = f128_add(coeff, extra);
+  if (tid <= a.degree) {
+    const unsigned dst = tid == 0 ? 0 : (tid == 1 ? a.degree : tid - 1);
+    a.out[dst] = to_wire(mul(coeff, to_aligned(*a.coefficient)));
   }
 }
 

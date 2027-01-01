@@ -384,15 +384,18 @@ __global__ void __launch_bounds__(kBlockThreads, MinBlocks)
   } else {
     is_last = grid_xor<W>(eval, Scratch{a.partials, &g_hosted_round_counter});
   }
+  if (tid >= 32u || !__any_sync(0xffffffffu, is_last)) return;
+  __shared__ F128 totals[W];
   if (is_last) {
-    if (a.width > 1u) {
-      bjc::bigint_ports::interpolate_small_points(eval, a.width - 1u, mul);
-    }
-    const F128 coefficient = *a.coefficient;
-    for (uint32_t j = 0u; j <= a.degree; ++j) {
-      const uint32_t from = j == 0u ? 0u : (j == a.degree ? 1u : j + 1u);
-      a.out[j] = from < a.width ? mul(eval[from], coefficient) : F128{0, 0};
-    }
+#pragma unroll
+    for (int i = 0; i < W; ++i) totals[i] = eval[i];
+  }
+  __syncwarp();
+  const F128 value = tid < a.width ? totals[tid] : F128{0, 0};
+  const F128 coeff = bjc::bigint_ports::interpolate_lane(value, tid, a.width, mul);
+  for (uint32_t k = tid; k <= a.degree; k += 32u) {
+    const unsigned dst = k == 0 ? 0 : (k == 1 ? a.degree : k - 1);
+    a.out[dst] = k < a.width ? mul(coeff, *a.coefficient) : F128{0, 0};
   }
 }
 
@@ -519,24 +522,6 @@ struct PortReplies {
   HostedPortReplyArgs jobs[bjc::compact_ports::kCompactMaxFusedMembers];
 };
 
-// One lane per node. The divided differences and Newton-to-monomial sweeps
-// use the previous step's neighbor, including across the omitted sample at one.
-__device__ __forceinline__ F128 port_interpolate(F128 v, unsigned k, unsigned width, F128Mul mul) {
-  for (unsigned m = 1; m < width; ++m) {
-    F128 prev{__shfl_up_sync(0xffffffffu, v.lo, 1), __shfl_up_sync(0xffffffffu, v.hi, 1)};
-    if (k >= m && k < width) {
-      const auto inv = bjc::bigint_ports::small_inv(k ^ (k - m));
-      v = mul(f128_add(v, prev), F128{inv.lo, inv.hi});
-    }
-  }
-  for (unsigned m = width - 1; m >= 2; --m) {
-    F128 next{__shfl_down_sync(0xffffffffu, v.lo, 1), __shfl_down_sync(0xffffffffu, v.hi, 1)};
-    if (k >= m - 1 && k + 1 < width)
-      v = f128_add(v, bjc::bigint_ports::mul_small(next, m - 1));
-  }
-  return v;
-}
-
 __global__ void __launch_bounds__(kBlockThreads, 2)
     port_reply_kernel(const __grid_constant__ PortReplies batch, F128Mul mul) {
   const auto& a = batch.jobs[blockIdx.x];
@@ -568,7 +553,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 #pragma unroll
   for (unsigned l = 0; l < kPortLanes; ++l) value = f128_add(value, sums[l][sample]);
   if (skip && k == 1) value = f128_add(claim, value);
-  const F128 coeff = port_interpolate(value, k, a.width, mul);
+  const F128 coeff = bjc::bigint_ports::interpolate_lane(value, k, a.width, mul);
   if (k <= a.degree) {
     const F128 unscaled = k < a.width ? coeff : F128{0, 0};
     // A constant round also sets the claim for its successor.

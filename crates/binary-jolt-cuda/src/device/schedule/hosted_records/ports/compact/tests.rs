@@ -240,6 +240,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     const KEYS: [(u8, u8); 6] = [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
     const COLS: usize = KEYS.len();
     const M: usize = 5;
+    const LARGE: usize = 14;
     const ROWS: usize = 1 << M;
     const LIVE: usize = ROWS - 1;
     let mut meta = const_one_column().to_words().repeat(first as usize);
@@ -275,7 +276,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
     let md = shape
         .table(members_at + (6 + COMPACT_MAX_FUSED_MEMBERS) * 4, 0..=0)
         .expect("programs");
-    let hd = shape.table(ROWS * 4, 0..=0).expect("headers");
+    let hd = shape.table((1 << LARGE) * 4, 0..=0).expect("headers");
     let sd = shape
         .table(BANK_START + 48 + 24, 0..=0)
         .expect("state and banks");
@@ -299,13 +300,19 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         &[1, 2, 3, 6],
         &[1, 2, 3, 4, 2],
         &[1, 2, 3, 6, 19],
+        &[1, 2, 17],
+        &[1, 2, 21],
     ] {
+        let resident = widths.len() == 3;
+        if resident && first != 0 {
+            continue;
+        }
         let banked = widths.last() == Some(&19);
         meta.truncate(members_at);
         for &width in widths {
             let (ops_at, num_ops): (u32, u32) = match width {
                 1 => (op0, 1),
-                2 => (op1, 1),
+                2 | 17 | 21 => (op1, 1),
                 3 => (op2, 2),
                 4 => (op3, 3),
                 _ => (op3, 4),
@@ -321,7 +328,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
         let len = compact_partials_fields(widths.len(), 3);
         let small = widths.len() == 1;
         let mut cases = vec![None];
-        if !small && !banked {
+        if !small && !banked && !resident {
             cases.extend([
                 Some((29usize, 2usize, 0, call_header(2, 61))),
                 Some((29, 2, 0, call_header(4, 29))),
@@ -371,9 +378,10 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 program.extend(CompactMemberProg { width: 0, ..one }.to_words());
             }
             let metadata = DeviceTable::from_host(&ctx, md, &program)?;
-            let mut headers = vec![0u32; 4 * ROWS];
-            for g in 0..ROWS {
-                let cycle = g as u32;
+            let rows = if resident { 1 << LARGE } else { ROWS };
+            let mut headers = vec![0u32; 4 * rows];
+            for g in 0..rows {
+                let cycle = (g % ROWS) as u32;
                 headers[4 * g] = call_header(2, cycle);
                 headers[4 * g + 1] = (cycle * 7 + 1) & 31;
                 headers[4 * g + 2] = (cycle * 11 + 3) & 31;
@@ -384,7 +392,13 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             let records = DeviceTable::from_host(&ctx, hd, &headers)?;
             let out = DeviceTable::from_host(&ctx, pd, &vec![f(1); len])?;
             let latch = DeviceTable::from_host(&ctx, fd, &[0u32])?;
-            let (live, bits) = if small { (1, 0) } else { (LIVE, M) };
+            let (live, bits) = if resident {
+                (rows - 3, LARGE)
+            } else if small {
+                (1, 0)
+            } else {
+                (LIVE, M)
+            };
             let args = CompactFamilyRoundArgs {
                 source: call_source(records.device(), live as u32, bits as u32),
                 pub_tables: null(),
@@ -398,11 +412,15 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
                 record_c0: data.device(),
                 partials: out.device_mut(),
                 fault: latch.device_mut().cast(),
-                pairs: if banked { 2 } else { 1 << bits },
+                pairs: if banked {
+                    2
+                } else {
+                    1 << (bits - usize::from(resident))
+                },
                 bank_witness_stride: bank_b.witness_stride as u64,
                 bank_pushed_base: 0,
                 bank_pushed_stride: 0,
-                round: if banked { 4 } else { 0 },
+                round: if banked { 4 } else { u32::from(resident) },
                 cols_at: 0,
                 num_cols: first + COLS as u32,
                 members_at: members_at as u32,
@@ -447,6 +465,21 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             // dictionary, with digit zero on padding, even beyond the remap.
             if !reject {
                 let partials = out.to_host()?;
+                // keep: (c) both sample stripes include the final partially live record pair.
+                if resident {
+                    let at = |g: usize| state[1 + 2 * if g < live { g % ROWS } else { 0 }];
+                    let lo = (0..rows).step_by(2).map(at).sum::<F128>();
+                    let hi = (1..rows).step_by(2).map(at).sum::<F128>();
+                    for k in 0..args.max_width as usize - 1 {
+                        let x = F128::from_raw(if k == 0 { 0 } else { k as u128 + 1 });
+                        let sum = partials.as_chunks::<COMPACT_PORT_STRIDE>().0[6..9]
+                            .iter()
+                            .map(|block| block[k])
+                            .sum::<F128>();
+                        assert_eq!(sum, lo + (lo + hi) * x);
+                    }
+                    continue;
+                }
                 let member = usize::from(!small);
                 let sum = partials.as_chunks::<COMPACT_PORT_STRIDE>().0[3 * member..3 * member + 3]
                     .iter()
