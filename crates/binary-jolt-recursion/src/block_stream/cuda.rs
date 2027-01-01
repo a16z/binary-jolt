@@ -549,12 +549,8 @@ fn run_prestarted_scout_checked(
                 })
             })
         })?;
-        let builder = ram
-            .builder(preprocessing, genesis, log_t, parameters)?
-            .with_scout_advice(advice, chunk_cap)?;
-        let cutter = builder
-            .into_scout_cutter()?
-            .with_cancel(Arc::clone(&cancel));
+        let builder = tracing::info_span!("continuation.block.pre.scout_builder")
+            .in_scope(|| ram.builder(preprocessing, genesis, log_t, parameters))?;
         let native_scout = Cell::new(false);
         let chunk_start = Cell::new(Instant::now());
         let chunk_cpu_start = Cell::new(0_u64);
@@ -564,7 +560,10 @@ fn run_prestarted_scout_checked(
         let mut exec_elapsed = Duration::ZERO;
         let mut total_cpu_ns = 0_u64;
         let mut total_timings = ScoutTimings::default();
-        let _ = cutter.plan_execution(
+        let _ = builder.plan_advised_scout(
+            advice,
+            chunk_cap,
+            Arc::clone(&cancel),
             |domains, image| {
                 let b_ms = scout_spawned.elapsed().as_secs_f64() * 1e3;
                 builder_ms.set(b_ms);
