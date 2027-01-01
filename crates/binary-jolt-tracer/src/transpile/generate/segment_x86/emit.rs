@@ -1666,7 +1666,7 @@ fn emit_sd_update(out: &mut String, slot: &str, value: &str) {
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_dirty_pages(out: &mut String, span_words: u64) {
+fn emit_store_census(out: &mut String, span_words: u64) {
     writeln!(
         out,
         "add rax,{}\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
@@ -1682,11 +1682,6 @@ fn emit_dirty_pages(out: &mut String, span_words: u64) {
         )
         .unwrap();
     }
-}
-
-#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_store_census(out: &mut String, span_words: u64) {
-    emit_dirty_pages(out, span_words);
     writeln!(
         out,
         "lzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
@@ -1870,112 +1865,6 @@ fn emit_store_bounds(out: &mut String, base: RegLoc, min: i64, span: u64, miss: 
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_permutation(
-    out: &mut String,
-    tail: &[(usize, &Instruction)],
-    segment: &SegmentCodegen,
-    regmap: &RegMap,
-    is_native_call: &impl Fn(&Instruction) -> bool,
-) -> usize {
-    let n = tail
-        .iter()
-        .take_while(|(_, inst)| inst.source_instruction().kind() == Kind::LD)
-        .count();
-    if n < 2 || 2 * n > tail.len() {
-        return 0;
-    }
-    let (loads, stores) = tail[..2 * n].split_at(n);
-    let (id, first) = loads[0];
-    let base = first.source_instruction().row().operands.rs1;
-    let mut destinations = [0; X86_MAX_BB_LEN / 2];
-    let mut offsets = [0; X86_MAX_BB_LEN / 2];
-    let mut loaded = 0_u32;
-    let mut stored = 0_u32;
-    let mut written = 0_u32;
-    let mut min = i64::MAX;
-    let mut max = i64::MIN;
-    for (i, &(_, inst)) in loads.iter().chain(stores).enumerate() {
-        let src = inst.source_instruction();
-        let o = src.row().operands;
-        if o.rs1 != base || is_native_call(inst) || segment.domain(inst.address()).is_some() {
-            return 0;
-        }
-        let offset = o.imm as i64;
-        if i < n {
-            let rd = o.rd.unwrap_or(0);
-            if !(1..32).contains(&rd)
-                || Some(rd) == base
-                || !(-2048..=2040).contains(&offset)
-                || loaded & (1 << rd) != 0
-                || offset % 8 != 0
-                || offsets[..i].contains(&offset)
-            {
-                return 0;
-            }
-            loaded |= 1 << rd;
-            offsets[i] = offset;
-            min = min.min(offset);
-            max = max.max(offset);
-        } else {
-            let rs2 = o.rs2.unwrap_or(0);
-            if src.kind() != Kind::SD
-                || rs2 >= 32
-                || loaded & (1 << rs2) == 0
-                || stored & (1 << rs2) != 0
-            {
-                return 0;
-            }
-            stored |= 1 << rs2;
-            let Some(slot) = offsets[..n].iter().position(|&x| x == offset) else {
-                return 0;
-            };
-            if written & (1 << slot) != 0 {
-                return 0;
-            }
-            written |= 1 << slot;
-            destinations[slot] = i * 8;
-        }
-    }
-
-    // The store window also admits loads. A permutation in a single census
-    // bin preserves the number of nonzero words, including across dirty pages.
-    let miss = format!(".L_permute_miss_{id}");
-    let span = ((max - min) / 8) as u64;
-    emit_store_bounds(out, regmap.loc(base.unwrap_or(0)), min, span, &miss);
-    writeln!(
-        out,
-        "lea rcx,[rax+{span}]\ncmp rcx,{0}\njle 1f\nmov {0},rcx\n1:",
-        mem64(OFF_MAX_REL)
-    )
-    .unwrap();
-    for (i, &(_, inst)) in loads.iter().enumerate() {
-        let rd = inst.source_instruction().row().operands.rd.unwrap_or(0);
-        writeln!(
-            out,
-            "mov rdx,[r14+rax*8+{}]\nmov [r13+{}],rdx\nmov [r13+{}],rdx",
-            offsets[i] - min,
-            i * 8,
-            destinations[i]
-        )
-        .unwrap();
-        emit_store_reg(out, regmap.loc(rd), "rdx");
-    }
-    for &(_, inst) in stores {
-        let o = inst.source_instruction().row().operands;
-        emit_load_reg(out, "rdx", "edx", regmap.loc(o.rs2.unwrap_or(0)));
-        writeln!(out, "mov [r14+rax*8+{}],rdx", o.imm as i64 - min).unwrap();
-    }
-    emit_dirty_pages(out, span);
-    writeln!(
-        out,
-        "add r13,{}\n.pushsection .text.unlikely,\"ax\",@progbits\n{miss}:",
-        n * 16
-    )
-    .unwrap();
-    2 * n
-}
-
-#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_copy_run(
     out: &mut String,
     tail: &[(usize, &Instruction)],
@@ -1983,12 +1872,6 @@ fn emit_copy_run(
     regmap: &RegMap,
     is_native_call: &impl Fn(&Instruction) -> bool,
 ) -> usize {
-    if tail
-        .get(1)
-        .is_some_and(|(_, inst)| inst.source_instruction().kind() == Kind::LD)
-    {
-        return emit_permutation(out, tail, segment, regmap, is_native_call);
-    }
     let (pairs, _) = tail.as_chunks::<2>();
     if pairs.len() < 3 {
         return 0;
