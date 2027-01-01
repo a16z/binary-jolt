@@ -114,6 +114,14 @@ pub(crate) struct MemberShape {
     pub outputs: OutputShape,
 }
 
+fn scratch_fields(indicators: usize) -> Result<usize, HostedRecordError> {
+    let partials = indicators
+        .div_ceil(GROUP)
+        .checked_mul(GROUP * INDICATOR_BLOCKS)
+        .ok_or(HostedRecordError::Shape("the indicator partials overflow"))?;
+    Ok((MAX_BLOCKS * MAX_WIDTH).max(partials))
+}
+
 /// Disjoint low-first coordinate ranges factoring a binary record equality
 /// table into at most `MAX_FACTORS` chunks.
 pub(super) fn binary_equality_chunks(rounds: usize) -> impl ExactSizeIterator<Item = Range<usize>> {
