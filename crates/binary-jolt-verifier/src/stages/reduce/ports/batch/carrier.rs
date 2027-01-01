@@ -141,7 +141,8 @@ impl<V: Clone> FamilyEnd<'_, V> {
             lane_prefixes.push(mass);
         }
         let activity = matches!(&self.family.selector, Selector::Tiles(tiles) if tiles.activity());
-        let codes = activity.then(|| reads.straddle()?.codes_at(record)).transpose()?;
+        let straddle = activity && self.family.lowering.straddle_family().is_some();
+        let codes = straddle.then(|| reads.straddle()?.codes_at(record)).transpose()?;
         let (fields, deferred, mut constants, mut width) = if self.keep_functionals {
             let fields = self
                 .family

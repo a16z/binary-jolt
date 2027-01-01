@@ -30,7 +30,7 @@ theorem Shape.bigintRecords_followsCatalogue (s : Shape) (parts : BigintRecordPa
 /-- **The ledger lists the registered Xbigint classes**, each replaced by its ledger entry. The
 registration reads the header's capacity of each flavour.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem Shape.bigintRecords_classes (s : Shape) (parts : BigintRecordParts) :
     (s.bigintRecords parts).classes =
       (Piop.Bigint.registration fun f => s.records.capacityOf (.bigint f)).map
