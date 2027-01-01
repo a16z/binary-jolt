@@ -34,6 +34,7 @@ use std::sync::{
     Arc,
 };
 use std::{
+    borrow::Borrow,
     cell::RefCell,
     error::Error,
     path::Path,
@@ -215,29 +216,10 @@ impl Drop for PreStartedScout {
     }
 }
 
-pub(super) enum PreparedProgram<'a> {
-    Owned(Box<AdmittedBlockProgram>),
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
-    )]
-    Borrowed(&'a AdmittedBlockProgram),
-}
-
 pub(super) struct PreparedBlock<'a> {
-    pub(super) admitted: PreparedProgram<'a>,
+    pub(super) admitted: &'a AdmittedBlockProgram,
     #[cfg(feature = "cuda")]
     pub(super) prestarted: Option<PreStartedScout>,
-}
-
-impl PreparedBlock<'static> {
-    fn owned(admitted: AdmittedBlockProgram) -> Self {
-        Self {
-            admitted: PreparedProgram::Owned(Box::new(admitted)),
-            #[cfg(feature = "cuda")]
-            prestarted: None,
-        }
-    }
 }
 
 struct ScoutResult {
@@ -318,17 +300,6 @@ impl AdmittedBlockProgram {
             return Err("admitted block program does not match request".into());
         }
         Ok(())
-    }
-
-    fn into_matched(
-        self,
-        elf: &[u8],
-        memory: MemoryConfig,
-        configuration: Configuration,
-        admission: &Admission,
-    ) -> StreamResult<BlockProgram> {
-        self.check_match(elf, memory, configuration, admission)?;
-        Ok(self.program)
     }
 }
 
@@ -598,15 +569,15 @@ impl ProgramRequest<'_> {
         )
     }
 
-    /// Like [`Self::prove_with_backend_markers`], reusing a previously admitted
-    /// [`AdmittedBlockProgram`] instead of repeating ELF decode and static WHIR setup.
+    /// Like [`Self::prove_with_backend_markers`]. Pass an [`AdmittedBlockProgram`] by
+    /// reference to reuse its decoded instructions and static WHIR setup across blocks.
     #[expect(
         clippy::too_many_arguments,
         reason = "pre-admitted program, runner session metadata, and both observer callbacks stay explicit"
     )]
     pub fn prove_with_backend_markers_admitted(
         self,
-        admitted: AdmittedBlockProgram,
+        admitted: impl Borrow<AdmittedBlockProgram>,
         admission: &Admission,
         proving: &impl ProvingBackend<Sink = ClearSends>,
         run: &str,
@@ -616,7 +587,11 @@ impl ProgramRequest<'_> {
         emit_marker: impl FnMut(Value) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         self.prove_markers_inner(
-            Some(PreparedBlock::owned(admitted)),
+            Some(PreparedBlock {
+                admitted: admitted.borrow(),
+                #[cfg(feature = "cuda")]
+                prestarted: None,
+            }),
             admission,
             (proving, &Fixed),
             run,

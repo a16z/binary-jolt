@@ -99,8 +99,15 @@ in strict order. The block-proving pipeline in `binary-jolt-recursion` also runs
 own thread and keeps the witness assembler one chunk ahead of the prover, so tracing, witness
 building and proving overlap.
 
+A worker proving several blocks with the same guest can admit the program once and reuse the
+decoded instructions and static preprocessing. Before proving each block, the worker checks that
+the ELF bytes, memory settings, instruction configuration and admission match. Each request still
+supplies its own inputs, advice and expected output.
+
 ## In the code
 
 The tracer is `SourceTracerBackend` in `binary-jolt-tracer`, and the adapter is the `adapt`
 function of `binary-jolt-trace`. The `continuation` module of `binary-jolt-prover` holds the chunk
 planner `ChunkBuilder`, its scout front end `ScoutCutter` and the chunk prover `ChunkProver`.
+In `binary-jolt-recursion`, `ProgramRequest::prove_with_backend_markers_admitted` accepts a
+reference to an `AdmittedBlockProgram` for the duration of one flat proof stream.

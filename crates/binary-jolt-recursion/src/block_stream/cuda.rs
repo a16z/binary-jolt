@@ -53,8 +53,8 @@ use super::ChunkCut;
 use super::{
     check_guest_layout, check_stream_thread, monotonic_ns, AdmittedBlockProgram, BaseCounters,
     BlockProgram, BlockSource, CutPlanner, FirstCut, PreStartedScout, PreparedBlock,
-    PreparedProgram, ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent,
-    StreamPurpose, StreamResult,
+    ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent, StreamPurpose,
+    StreamResult,
 };
 #[cfg(feature = "test-utils")]
 use super::{BlockChunkTiming, BlockChunkWire, ScoutedBlock};
@@ -917,7 +917,7 @@ fn run_fresh_release_stream<T, S>(
                 release_working,
                 |mut planner, session| {
                     let prepared = PreparedBlock {
-                        admitted: PreparedProgram::Borrowed(&program),
+                        admitted: &program,
                         prestarted,
                     };
                     let preprocessing = program.preprocessing();
@@ -1028,7 +1028,7 @@ impl ProgramRequest<'_> {
                     streaming: planner,
                     request: self,
                     prepared: PreparedBlock {
-                        admitted: PreparedProgram::Borrowed(&program),
+                        admitted: &program,
                         prestarted: None,
                     },
                 };

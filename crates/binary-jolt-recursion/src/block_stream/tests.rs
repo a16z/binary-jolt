@@ -47,6 +47,8 @@ use object::{
 };
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
+#[cfg(feature = "test-utils")]
+use super::BlockChunkWire;
 use super::{
     markers::{
         join_forecast_ms, ChunkIntervals, RunnerMarkerLedger, RunnerMarkerSession, SEAL_FORECAST_MS,
@@ -154,7 +156,7 @@ fn rv64im_block_scout_and_prover_agree_on_heterogeneous_cuts() -> PipelineResult
     let mut reused = Vec::new();
     let mut markers = Vec::new();
     request().prove_with_backend_markers_admitted(
-        admitted_program,
+        &admitted_program,
         &admission,
         &CpuBackend,
         "scout-reuse",
@@ -183,12 +185,22 @@ fn rv64im_block_scout_and_prover_agree_on_heterogeneous_cuts() -> PipelineResult
         replay_cuts: Some((&execution.device.memory_layout, &cuts)),
         ..request()
     };
-    replay.prove_with_backend_wire(&admission, &CpuBackend, |_, wire| {
+    let compare = |_, wire: BlockChunkWire<'_>| {
         let (proof, certificate) = expected.next().ok_or("unexpected chunk")?;
         assert_eq!(wire.proof, proof.as_slice());
         assert_eq!(wire.certificate, certificate.as_deref());
         Ok(())
-    })?;
+    };
+    replay.prove_with_backend_markers_admitted(
+        &admitted_program,
+        &admission,
+        &CpuBackend,
+        "scout-replay",
+        "heterogeneous_cuts",
+        "cpu_stream",
+        compare,
+        |_| Ok(()),
+    )?;
     assert!(expected.next().is_none());
     replay::check_replay(
         request,

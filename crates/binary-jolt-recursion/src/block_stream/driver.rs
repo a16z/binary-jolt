@@ -25,8 +25,8 @@ use super::{
         instant_range_ns, monotonic_ns, ChunkIntervals, RunnerMarkerLedger, RunnerMarkerSession,
     },
     BaseCounters, BlockChunkTiming, BlockProgram, BlockSource, ChunkCut, ChunkPublication,
-    CutPlanner, CutRefusal, PreparedBlock, PreparedChunk, PreparedProgram, ProgramRequest, RamPlan,
-    ScoutSource, StreamEvent, StreamPurpose, StreamResult,
+    CutPlanner, CutRefusal, PreparedBlock, PreparedChunk, ProgramRequest, RamPlan, ScoutSource,
+    StreamEvent, StreamPurpose, StreamResult,
 };
 
 type MarkerSink<'m> = &'m mut dyn FnMut(Value) -> Result<(), String>;
@@ -115,17 +115,9 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
         {
             prestarted = prepared.prestarted;
         }
-        match prepared.admitted {
-            PreparedProgram::Owned(admitted) => (
-                Some((*admitted).into_matched(&program, memory, configuration, admission)?),
-                None,
-                Some(program),
-            ),
-            PreparedProgram::Borrowed(admitted) => {
-                admitted.check_match(&program, memory, configuration, admission)?;
-                (None, Some(&admitted.program), Some(program))
-            }
-        }
+        let admitted = prepared.admitted;
+        admitted.check_match(&program, memory, configuration, admission)?;
+        (None, Some(&admitted.program), Some(program))
     } else {
         #[cfg(feature = "cuda")]
         {
