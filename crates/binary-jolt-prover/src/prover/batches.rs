@@ -888,17 +888,15 @@ fn prove_from_outer<
                         transcript,
                     )?;
                     drop(draw);
-                    let family_prover: Box<dyn HostedProver> = match tables {
-                        FamilyTables::Host(rows) => {
-                            Box::new(FamilyProver::new_shared(&member, Arc::clone(rows), m_only)?)
-                        }
-                        FamilyTables::Resident(_) => {
-                            Box::new(FamilyProver::new_resident(&member, m_only)?)
-                        }
+                    let member = Arc::new(member);
+                    let rows = match tables {
+                        FamilyTables::Host(rows) => Some(Arc::clone(rows)),
+                        FamilyTables::Resident(_) => None,
                     };
+                    let prover = FamilyProver::from_drawn(Arc::clone(&member), rows, m_only)?;
                     kernels.apply_state(HostMembers {
                         group: MemberGroup::Family,
-                        members: vec![family_prover],
+                        members: vec![Box::new(prover)],
                     });
                     family_member = Some(member);
                     Ok(())

@@ -78,6 +78,12 @@ impl PairLayout {
             [calls, carryless].map(|xs| xs.iter().map(|&(cycle, _)| cycle)),
         )?;
         let increments = increments_from(pairs.iter().map(|pair| pair.rd_hi_pre ^ pair.rd_hi_post));
+        let _upload = tracing::info_span!(
+            "cuda.source.pairs.upload",
+            directory_bytes = packed.len() * size_of::<F128>(),
+            increment_bytes = increments.len() * size_of::<F128>()
+        )
+        .entered();
         Ok(PairSource {
             directory: upload(ctx, self.directory, &packed)?,
             packed,

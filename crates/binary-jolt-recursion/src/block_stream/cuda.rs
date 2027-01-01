@@ -18,7 +18,7 @@ use binary_jolt_prover::{
     error::BinaryJoltProverError,
     prover::{ClearSends, PendingAdviceCommit, ProverPreprocessing, ProvingBackend},
 };
-use binary_jolt_tracer::{BinaryJoltProgram, WorkerPanicContext};
+use binary_jolt_tracer::{segment::SegmentData, BinaryJoltProgram, WorkerPanicContext};
 use binary_jolt_verifier::{
     admission::{Admission, AdmissionError, ContinuationPolicy, DescriptorPolicy},
     advice::{check_context, AdviceRegion},
@@ -132,9 +132,52 @@ impl Error for ReleaseStreamError {
 }
 
 #[derive(Default)]
-struct ExecProgramCache {
+pub(crate) struct ExecProgramCache(Mutex<BoundPrograms>);
+
+#[derive(Default)]
+struct BoundPrograms {
     domains: Option<ExecRecordDomains>,
     programs: Vec<([u8; 32], Layout, Arc<ExecProgram>)>,
+}
+
+impl ExecProgramCache {
+    pub(crate) fn take_scout_slab(&self) -> Option<SegmentData> {
+        // A sibling may still be binding its program. Never stall the scout for a spare.
+        self.0
+            .try_lock()
+            .ok()?
+            .programs
+            .iter()
+            .rev()
+            .find_map(|(_, _, program)| program.take_scout_slab())
+    }
+
+    pub(crate) fn get(
+        &self,
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        layout: &Layout,
+        domains: impl FnOnce() -> StreamResult<ExecRecordDomains>,
+    ) -> StreamResult<Arc<ExecProgram>> {
+        let digest = *preprocessing.program().binding_digest();
+        let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, _, existing)) = cache
+            .programs
+            .iter()
+            .find(|(d, l, _)| *d == digest && l == layout)
+        {
+            return Ok(Arc::clone(existing));
+        }
+        let domains = if let Some(domains) = &cache.domains {
+            domains
+        } else {
+            cache.domains.insert(domains()?)
+        };
+        let built = Arc::new(ExecProgram::build_bound(preprocessing, layout, domains)?);
+        cache
+            .programs
+            .push((digest, layout.clone(), Arc::clone(&built)));
+        Ok(built)
+    }
 }
 
 struct CutSpec {
@@ -204,7 +247,7 @@ struct PendingPlan {
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
-    exec_programs: Arc<Mutex<ExecProgramCache>>,
+    exec_programs: Arc<ExecProgramCache>,
     first: Mutex<Option<PendingPlan>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
@@ -224,38 +267,6 @@ impl<'a> Streaming<'a> {
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             executions: Mutex::new(Vec::new()),
         }
-    }
-
-    fn exec_program(
-        &self,
-        preprocessing: &ProverPreprocessing<WhirBits>,
-        layout: &Layout,
-    ) -> StreamResult<Arc<ExecProgram>> {
-        let digest = *preprocessing.program().binding_digest();
-        let mut cache = self
-            .exec_programs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, _, existing)) = cache
-            .programs
-            .iter()
-            .find(|(d, l, _)| *d == digest && l == layout)
-        {
-            return Ok(Arc::clone(existing));
-        }
-        let domains = if let Some(domains) = &cache.domains {
-            domains
-        } else {
-            let raw = RecordBudget::scout_domains_for(preprocessing, self.trace.get())?;
-            cache
-                .domains
-                .insert(ExecRecordDomains::from_record_domains(&raw))
-        };
-        let built = Arc::new(ExecProgram::build_bound(preprocessing, layout, domains)?);
-        cache
-            .programs
-            .push((digest, layout.clone(), Arc::clone(&built)));
-        Ok(built)
     }
 
     #[cfg(feature = "test-utils")]
@@ -319,7 +330,10 @@ impl CutPlanner for Streaming<'_> {
         let assemble = |cut: PlannedChunk| -> StreamResult<PreparedCut> {
             let mut staged =
                 assembler.prepare_device_planned(cut.into_device_segments(), release)?;
-            let program = self.exec_program(preprocessing, staged.layout())?;
+            let program = self.exec_programs.get(preprocessing, staged.layout(), || {
+                let raw = RecordBudget::scout_domains_for(preprocessing, self.trace.get())?;
+                Ok(ExecRecordDomains::from_record_domains(&raw))
+            })?;
             let _pack = tracing::info_span!("cuda.exec.pack", chunk = index).entered();
             let input = ExecChunkInput::from_device_planned(
                 &program,
@@ -485,14 +499,14 @@ pub(super) fn run_prestarted_scout(
     input: PrestartedScoutInput<'_>,
     send: SyncSender<PlannedChunk>,
 ) -> StreamResult<()> {
-    run_prestarted_scout_checked(input, send, None, &Mutex::default()).0
+    run_prestarted_scout_checked(input, send, None, &ExecProgramCache::default()).0
 }
 
 fn run_prestarted_scout_checked(
     input: PrestartedScoutInput<'_>,
     send: SyncSender<PlannedChunk>,
     counters: Option<&BaseCounters>,
-    programs: &Mutex<ExecProgramCache>,
+    programs: &ExecProgramCache,
 ) -> (StreamResult<()>, Option<&'static str>) {
     let PrestartedScoutInput {
         scout: scout_ref,
@@ -564,6 +578,7 @@ fn run_prestarted_scout_checked(
                     return Err("scout record domains differ from the executor".into());
                 }
                 programs
+                    .0
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .domains = Some(ExecRecordDomains::from_record_domains(&domains));
@@ -882,7 +897,7 @@ fn run_fresh_release_stream<T, S>(
         };
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
-        let programs = Arc::new(Mutex::new(ExecProgramCache::default()));
+        let programs = Arc::new(ExecProgramCache::default());
         let scout_programs = Arc::clone(&programs);
         let scout_handle = scope.spawn(move || {
             panic_context.in_scope(|| {

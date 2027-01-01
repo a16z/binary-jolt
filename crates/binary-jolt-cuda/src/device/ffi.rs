@@ -73,7 +73,6 @@ cuda_api! {
     "cudaMemGetInfo" => fn cuda_mem_get_info(free: *mut usize, total: *mut usize);
     "cudaMalloc" => fn cuda_malloc(pointer: *mut Handle, bytes: usize) => Call::Allocate(pointer, bytes);
     "cudaFree" => fn cuda_free(pointer: Handle) => Call::Free(pointer);
-    "cudaStreamCreateWithFlags" => fn cuda_stream_create_with_flags(stream: *mut Handle, flags: c_uint) => Call::Stream(stream);
     "cudaStreamCreateWithPriority" => fn cuda_stream_create_with_priority(stream: *mut Handle, flags: c_uint, priority: c_int) => Call::Stream(stream);
     "cudaStreamDestroy" => fn cuda_stream_destroy(stream: Handle);
     "cudaStreamSynchronize" => fn cuda_stream_synchronize(stream: Handle) => Call::Sync(stream);

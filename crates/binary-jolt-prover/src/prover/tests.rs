@@ -80,8 +80,10 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
     use crate::plane::{DeviceExecId, PrecompileCycles};
     let cycles = witness.cycle_count();
     let inputs = Arc::new(DeviceRecords::new(sidecars, post, cycles).unwrap());
-    let decoded = decode_device_sidecars(cycles, false, &inputs).unwrap();
     let precompile = PrecompileCycles::from_device_sidecars(cycles, &inputs.sidecars).unwrap();
+    let gf_count = precompile.gf_pairs().len();
+    let decoded = decode_device_sidecars(cycles, false, &inputs, gf_count).unwrap();
+    assert!(decode_device_sidecars(cycles, false, &inputs, gf_count + 1).is_err());
     let device = FamilyWitness::from_decoded_device_sidecars(
         checked.families(),
         decoded,
@@ -99,8 +101,17 @@ fn binary_product_endpoints_match_boolean_sums_at_random_points() {
     let device_products = gf::prepare(&checked, None, device.as_ref()).unwrap();
     let dense_products = gf::prepare(&checked, Some(witness), family.as_ref()).unwrap();
     assert_eq!(device_products.len(), dense_products.len());
-    for ((gpu, kind, _), (cpu, expected, _)) in device_products.into_iter().zip(dense_products) {
+    for ((gpu, kind, native), (cpu, expected, dense)) in
+        device_products.into_iter().zip(dense_products)
+    {
         assert_eq!(kind, expected);
+        assert_eq!(native.record_cycles, dense.record_cycles);
+        for column in &native.sources {
+            assert_eq!(
+                column.values.is_device_native(),
+                column.source.reflected([0, 1, 2]).is_none()
+            );
+        }
         let tau = [F128::from_raw(17); 2];
         let gpu = gpu.member(&tau).unwrap();
         let cpu = cpu.member(&tau).unwrap();
