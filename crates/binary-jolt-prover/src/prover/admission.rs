@@ -716,11 +716,20 @@ impl WitnessAdmission {
         let _ = preprocessing
             .integer_registration()
             .map_err(BinaryJoltVerifierError::from)?;
-        let decoded = family::decode_device_sidecars(
-            witness.cycle_count(),
-            configuration.m(),
-            &witness.records,
-        )?;
+        let gf_count = witness.precompile_cycles.gf_pairs().len();
+        let decoded = tracing::info_span!(
+            "rv64i.admit.decode",
+            gf_count,
+            binary = witness.records.sidecars.binary_ops.len()
+        )
+        .in_scope(|| {
+            family::decode_device_sidecars(
+                witness.cycle_count(),
+                configuration.m(),
+                &witness.records,
+                gf_count,
+            )
+        })?;
         if let Some(resident) = &resident_bigint {
             if resident.counts() != decoded.calls.bigint_counts {
                 return Err(shape());
@@ -807,6 +816,7 @@ impl WitnessAdmission {
         }
         let precompile_cycles = Arc::clone(&witness.precompile_cycles);
         let records = Arc::clone(&witness.records);
+        let build = tracing::info_span!("rv64i.admit.place").entered();
         let family = run_in_pool(pool, "device witness admission build", || {
             FamilyWitness::from_decoded_device_sidecars(
                 families,
@@ -817,6 +827,7 @@ impl WitnessAdmission {
                 witness.exec_id(),
             )
         })??;
+        drop(build);
         let admission = Self {
             statement: statement.clone(),
             advice_digest: None,

@@ -275,16 +275,32 @@ pub struct Jobs {
 
 enum InputSpan<'a> {
     Slice(&'a [F128]),
+    Product(&'a [[F128; 4]], usize),
     Owned(Vec<F128>),
     Scalar(F128),
 }
 
 impl InputSpan<'_> {
-    fn as_slice(&self) -> &[F128] {
+    fn len(&self) -> usize {
         match self {
-            Self::Slice(slice) => slice,
-            Self::Owned(vec) => vec,
-            Self::Scalar(value) => std::slice::from_ref(value),
+            Self::Slice(slice) => slice.len(),
+            Self::Product(rows, _) => rows.len(),
+            Self::Owned(vec) => vec.len(),
+            Self::Scalar(_) => 1,
+        }
+    }
+
+    fn copy_into(&self, off: usize, dst: &mut [F128]) {
+        let range = off..off + dst.len();
+        match self {
+            Self::Slice(slice) => dst.copy_from_slice(&slice[range]),
+            Self::Owned(vec) => dst.copy_from_slice(&vec[range]),
+            Self::Scalar(value) => dst.fill(*value),
+            Self::Product(rows, column) => {
+                for (out, row) in dst.iter_mut().zip(&rows[range]) {
+                    *out = row[*column];
+                }
+            }
         }
     }
 }
@@ -297,7 +313,7 @@ pub(super) struct InputSlices<'a> {
 
 impl<'a> InputSlices<'a> {
     fn push(&mut self, span: InputSpan<'a>) {
-        let len = span.as_slice().len();
+        let len = span.len();
         if len != 0 {
             self.spans.push((self.len, span));
             self.len += len;
@@ -326,11 +342,10 @@ impl<'a> InputSlices<'a> {
         let mut pos = first;
         while !dst.is_empty() {
             let (start, span) = &self.spans[idx];
-            let src = span.as_slice();
             let off = pos - start;
-            let take = (src.len() - off).min(dst.len());
+            let take = (span.len() - off).min(dst.len());
             let (head, tail) = dst.split_at_mut(take);
-            head.copy_from_slice(&src[off..off + take]);
+            span.copy_into(off, head);
             dst = tail;
             pos += take;
             idx += 1;
@@ -417,8 +432,7 @@ impl RecordImage {
         })?;
         builder.equality(tau)?;
         for column in 0..4 {
-            let prefix = rows.iter().map(|row| row[column]).collect();
-            builder.full_span(column, InputSpan::Owned(prefix), ZERO)?;
+            builder.full_span(column, InputSpan::Product(rows, column), ZERO)?;
         }
         for factors in [vec![0, 1, 2], vec![0, 3], vec![0, 4]] {
             builder.term(F128::from_raw(1), factors)?;
@@ -961,8 +975,8 @@ impl<'a> Builder<'a> {
         period: InputSpan<'a>,
         vars: usize,
     ) -> Result<(Level, LeafShape), HostedRecordError> {
-        let prefix_len = prefix.as_slice().len();
-        let period_len = period.as_slice().len();
+        let prefix_len = prefix.len();
+        let period_len = period.len();
         if prefix_len > 1 << vars || !period_len.is_power_of_two() || period_len > 1 << vars {
             return Err(HostedRecordError::Shape("a level exceeds its domain"));
         }

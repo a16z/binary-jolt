@@ -53,7 +53,7 @@ use thiserror::Error;
 /// Program-scoped compiled planning artifacts reused across distinct cut shapes
 /// in one stream. Every cached item is immutable and carries no arena `TableId`.
 #[derive(Debug, Default)]
-pub(crate) struct StreamArtifacts {
+pub struct StreamArtifacts {
     program: Option<[u8; 32]>,
     openings: Vec<Arc<OpeningPlan>>,
     router_folds: Vec<(bool, Arc<FoldProgram>)>,
@@ -84,7 +84,8 @@ impl StreamArtifacts {
         if let Some(opening) = self.openings.iter().find(|opening| opening.matches(commit)) {
             return Ok(Arc::clone(opening));
         }
-        let opening = Self::build_opening(commit)?;
+        let opening = tracing::info_span!("cuda.plan.opening.build")
+            .in_scope(|| Self::build_opening(commit))?;
         self.openings.push(Arc::clone(&opening));
         Ok(opening)
     }
@@ -105,6 +106,8 @@ impl StreamArtifacts {
         }) {
             return Ok(Arc::clone(fold));
         }
+        let _build =
+            tracing::info_span!("cuda.plan.router_slots.build", rows = bytecode.len()).entered();
         let fold = Arc::new(FoldProgram::from_bytecode(shapes, columns, bytecode)?);
         self.router_folds.push((straddle_load, Arc::clone(&fold)));
         Ok(fold)
@@ -125,6 +128,8 @@ impl StreamArtifacts {
         {
             return Ok(Arc::clone(program));
         }
+        let _build =
+            tracing::info_span!("cuda.plan.router_cycles.build", rows = rows.len()).entered();
         let program = Arc::new(ProgramBytecode::new(lift, plan, layout, rows)?);
         self.router_programs.push(Arc::clone(&program));
         Ok(program)
@@ -316,12 +321,14 @@ impl Shape {
     }
 
     /// Plan an advised Single under the committed recursion node registration.
-    /// `expansion` holds the measured expansion inputs of the node trace.
+    /// `expansion` bounds the admitted record families and bytecode.
+    /// Reuse immutable router programs and opening plans across nodes of one guest.
     pub fn strict_node(
         preprocessing: &ProverPreprocessing<WhirBits>,
         checked: &CheckedInputs<'_, WhirBits>,
         advice: AdviceRegion,
         expansion: ExpandCapacity,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<Self, Rv64iPlanError> {
         let row = rows::node().map_err(BinaryJoltVerifierError::from)?;
         if checked.role() != Role::Single
@@ -347,22 +354,21 @@ impl Shape {
         )
         .map_err(|_| Rv64iPlanError::Geometry)?
         .with_hash_suite(preprocessing.hash_suite());
-        // The node plans from its measured witness (`ExpandCapacity::of_witness`)
-        // and checks `arena.expansion.holds(expansion)` before reusing an arena,
-        // so it needs neither the old `cycles / 4` guess nor the descriptor's
-        // worst-case `GfMultiply` patch bound.
-        // The mask-63 release gate pins the block row. The node row is pinned above.
-        let mut shape = Self::strict_release(
+        let capacities = tracing::info_span!("recursion.node.shape.capacities")
+            .in_scope(|| StrictReleaseCapacities::from_checked(checked))?;
+        let mut shape = Self::strict_release_with_artifacts(
             preprocessing,
             checked,
             &commit,
-            expansion,
-            1 << log_t.saturating_sub(12).max(6),
-            StrictReleaseCapacities::from_checked(checked)?,
+            (expansion, 1 << log_t.saturating_sub(12).max(6)),
+            capacities,
             false,
+            artifacts,
         )?;
         shape.continuation_advice(advice)?;
-        shape.finish_node(None).map_err(Into::into)
+        tracing::info_span!("recursion.node.shape.fit")
+            .in_scope(|| shape.finish_node(None))
+            .map_err(Into::into)
     }
 
     pub(super) fn finish_node(mut self, gkr: Option<usize>) -> Result<Self, BudgetError> {
@@ -401,6 +407,27 @@ impl Shape {
         capacities: StrictReleaseCapacities,
         require_release_policy: bool,
     ) -> Result<Self, Rv64iPlanError> {
+        Self::strict_release_with_artifacts(
+            preprocessing,
+            checked,
+            commit,
+            (capacity, patches),
+            capacities,
+            require_release_policy,
+            &mut StreamArtifacts::default(),
+        )
+    }
+
+    fn strict_release_with_artifacts(
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        checked: &CheckedInputs<'_, WhirBits>,
+        commit: &CheckedCommitShape,
+        (capacity, patches): (ExpandCapacity, usize),
+        capacities: StrictReleaseCapacities,
+        require_release_policy: bool,
+        artifacts: &mut StreamArtifacts,
+    ) -> Result<Self, Rv64iPlanError> {
+        let admission = tracing::info_span!("cuda.plan.admission").entered();
         let chains = checked
             .chains()
             .map_err(BinaryJoltVerifierError::ProofShape)?;
@@ -449,11 +476,13 @@ impl Shape {
             return Err(Rv64iPlanError::Geometry);
         }
 
+        drop(admission);
         let log_t = u32::try_from(families.log_T()).map_err(|_| BudgetError::Overflow)?;
         let sheets = u32::try_from(families.placement().committed_sheets())
             .map_err(|_| BudgetError::Overflow)?;
         let mut shape = Self::new(log_t, sheets, Vec::new());
-        shape.commit(commit)?;
+        artifacts.bind_program(*program.binding_digest());
+        shape.commit_with_artifacts(commit, Some(artifacts))?;
         shape.declare_outer_products(
             families,
             admitted.placed_geometry().map(|geometry| geometry.sparse),
@@ -496,8 +525,15 @@ impl Shape {
             capacities.prefix_members,
             capacities.prefix_pairs,
             family_prefix_shares(families),
+            artifacts,
         )?;
-        shape.router_cycles(layout, bytecode, families, &capacities.hosted_cycles)?;
+        shape.router_cycles(
+            layout,
+            bytecode,
+            families,
+            &capacities.hosted_cycles,
+            artifacts,
+        )?;
         shape.memory_read_for_families(
             families,
             checked.port_plan(),
@@ -513,7 +549,6 @@ impl Shape {
         }
         shape.memory_value(layout)?;
         shape.memory_bytecode(layout.log_K_bytecode())?;
-        let hosting = checked.hosting().map_err(|_| Rv64iPlanError::Geometry)?;
         let bigint_bytecode =
             shape.hosted_bytecode_for_descriptor(families, &hosting, checked.port_families())?;
         if let Some(bytecode_plans) = bigint_bytecode {
@@ -672,21 +707,21 @@ impl Shape {
                 capacities.prefix_pairs,
             )?;
         }
-        self.router_slots_for_families_with_artifacts(
+        self.router_slots_for_families(
             layout,
             bytecode,
             families,
             capacities.prefix_members,
             capacities.prefix_pairs,
             family_prefix_shares(families),
-            Some(artifacts),
+            artifacts,
         )?;
-        self.router_cycles_with_artifacts(
+        self.router_cycles(
             layout,
             bytecode,
             families,
             &capacities.hosted_cycles,
-            Some(artifacts),
+            artifacts,
         )?;
         self.reduce_cycles(layout, capacities.reduce_family)?;
 
