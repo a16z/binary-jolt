@@ -100,9 +100,9 @@ impl BigintRows {
         self.words.len() / self.stride()
     }
 
-    /// Each class's rows, then the neutral record up to the records that `layout` places for
-    /// it, or `None` when every class is full. A zero-knowledge row places each class's
-    /// capacity, and its dead ranks hold the neutral record.
+    /// Each class's rows, then the neutral record up to the records that a zero-knowledge
+    /// row's `layout` places for it (the class's capacity), or `None` when every class is full.
+    /// A clear row keeps its rows: its dead suffix stays zero.
     pub(crate) fn reserved(
         layout: &IntegerLayout,
         rows: &[Self; BIGINT_CLASSES],

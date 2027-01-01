@@ -1065,6 +1065,7 @@ impl FamilyWitness {
                         let placement = descriptor
                             .bigint_placement()
                             .ok_or_else(|| failure("missing bigint placement"))?;
+                        let placement = (placement, descriptor.hides_crossings());
                         crate::prover::bigint::collect_jobs(total_rows, placement, records, jobs)
                     }
                     Some(BigintRecordSource::Resident(_)) => Err(failure(
