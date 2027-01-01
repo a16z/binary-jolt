@@ -163,7 +163,7 @@ impl DynamicRam {
             for ((out, &count), &delta) in next.iter_mut().zip(nz_chunk.iter()).zip(d_chunk) {
                 let (sum, overflow) = count.overflowing_add(delta);
                 *out = sum;
-                valid &= (delta == 0) | (!overflow & (sum >= 0));
+                valid &= delta == 0 || (!overflow && sum >= 0);
             }
             if !valid {
                 failed_at = Some(chunk_idx * 8);
