@@ -35,7 +35,7 @@ use crate::{
     recursion_union::{blob, Child, ADMISSION, FRAME},
 };
 
-/// Cap queued off-thread advice jobs (at most 16 raw chunk/frame copies in flight).
+/// Cap queued off-thread advice jobs (at most 16 payloads in flight).
 const MAX_ADVICE_AHEAD: usize = 16;
 const BASE_TAG: u64 = 1;
 const RECURSIVE_TAG: u64 = 2;
@@ -221,7 +221,7 @@ fn join_or_unwind<T>(handle: Option<ScopedJoinHandle<'_, T>>) {
     }
 }
 
-type AdviceJob = (bool, Vec<u8>, SyncSender<AdviceResult>);
+type AdviceJob = (bool, Arc<Vec<u8>>, SyncSender<AdviceResult>);
 
 /// Single background worker pre-computing base and recursive child advice off the critical path.
 pub(super) struct AdviceWorker<'scope> {
@@ -291,20 +291,20 @@ impl<'scope> AdviceWorker<'scope> {
         }
     }
 
-    fn submit(&self, is_base: bool, bytes: Vec<u8>) -> Option<ChildAdvice> {
+    fn submit(&self, is_base: bool, bytes: Arc<Vec<u8>>) -> Option<ChildAdvice> {
         let (reply, rx) = mpsc::sync_channel(1);
         self.tx.as_ref()?.try_send((is_base, bytes, reply)).ok()?;
         Some(ChildAdvice::Pending(rx))
     }
 
-    pub(super) fn submit_base(&self, index: usize, request: Vec<u8>) {
-        if let Some(advice) = self.submit(true, request) {
+    pub(super) fn submit_base(&self, index: usize, request: impl Into<Arc<Vec<u8>>>) {
+        if let Some(advice) = self.submit(true, request.into()) {
             self.cache.insert(index, advice);
         }
     }
 
     pub(super) fn submit_recursive(&self, frame: Vec<u8>) -> Option<ChildAdvice> {
-        self.submit(false, frame)
+        self.submit(false, Arc::new(frame))
     }
 
     pub(super) fn base_cache(&self) -> Arc<BaseAdviceCache> {
@@ -611,7 +611,7 @@ where
         .then(|| P::prepare_ahead(None))
         .flatten()?;
     let spawn_one = |name: &str, job: DagJob| {
-        let requests: Vec<Vec<u8>> = chunks
+        let requests: Vec<_> = chunks
             .get(job.interval.clone())?
             .iter()
             .map(|c| c.request.clone())
@@ -625,7 +625,7 @@ where
             ctx.parent_span.clone(),
             prepare_fn,
             move |a, _| {
-                let refs: Vec<&[u8]> = requests.iter().map(Vec::as_slice).collect();
+                let refs: Vec<&[u8]> = requests.iter().map(|bytes| bytes.as_slice()).collect();
                 pack_base_slice(&refs, ctx.base_admission, Some(&advice), &owned_ctx, a)
             },
         )
@@ -1276,7 +1276,7 @@ mod tests {
     }
 
     struct PackedImage {
-        chunk_requests: Vec<Vec<u8>>,
+        chunk_requests: Vec<Arc<Vec<u8>>>,
         left_ports: Vec<Port>,
         frames: ValidChildFrame,
         live: Arc<AtomicUsize>,
@@ -1692,7 +1692,7 @@ mod tests {
 
         // Verify early base-leaf adoption reuses prepared work and cancellation releases cleanly.
         let left_ports = base_left_ports(&chunks)?;
-        let chunk_requests: Vec<Vec<u8>> = chunks.iter().map(|c| c.request.clone()).collect();
+        let chunk_requests: Vec<Arc<Vec<u8>>> = chunks.iter().map(|c| c.request.clone()).collect();
         let image = PackedImage {
             chunk_requests: chunk_requests.clone(),
             left_ports,
@@ -1799,7 +1799,7 @@ mod tests {
         let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
         let mut chunks = base_chunks(5, &base_row, &base_admission)?;
         let left_ports = base_left_ports(&chunks)?;
-        let chunk_requests: Vec<Vec<u8>> = chunks.iter().map(|c| c.request.clone()).collect();
+        let chunk_requests: Vec<Arc<Vec<u8>>> = chunks.iter().map(|c| c.request.clone()).collect();
         let heavy = ChildRowShape {
             log_T: 26,
             proof_bytes: 580_000,

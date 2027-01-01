@@ -15,6 +15,7 @@ use binary_jolt_verifier::admission::descriptor::RegistrationDescriptor;
 use binary_jolt_verifier::{admission::Admission, statement::Statement};
 #[cfg(feature = "scoped-eth")]
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 #[cfg(feature = "scoped-eth")]
 pub(crate) struct FixtureReplay {
@@ -120,7 +121,10 @@ impl ChunkPublication<'_> {
             row,
         )
         .map_err(|code| format!("could not encode chunk {index} ({code})"))?;
-        Ok(ChunkRequest { context, request })
+        Ok(ChunkRequest {
+            context,
+            request: Arc::new(request),
+        })
     }
 
     /// Encodes a non-last chunk with `chunk_cap` as a placeholder count so the
@@ -173,7 +177,7 @@ impl ChunkPublication<'_> {
         for (buf, off) in [
             (&mut request.context, CONTEXT_COUNT_OFFSET),
             (
-                &mut request.request,
+                Arc::make_mut(&mut request.request),
                 REQUEST_CONTEXT_PREFIX + CONTEXT_COUNT_OFFSET,
             ),
         ] {
@@ -248,7 +252,12 @@ mod tests {
                     let count = u32::try_from(publication.chunks.len())?;
                     assert_eq!(preencoded.len() + 1, publication.chunks.len());
                     for (index, (mut bound, cap)) in preencoded.drain(..).enumerate() {
+                        let pending = bound.request.clone();
                         ChunkPublication::bind_invariant_count(&mut bound, index, cap, count)?;
+                        assert_eq!(
+                            *pending,
+                            *publication.encode_invariant(index, &row)?.0.request
+                        );
                         let direct = publication.encode_in_scope(index, count, &row)?;
                         assert_eq!(bound.context, direct.context);
                         assert_eq!(bound.request, direct.request);

@@ -1254,31 +1254,29 @@ pub(crate) fn run_strict_release_stream_with_counters<S>(
         false,
         counters,
         |pending| {
-            // The two serial program digests can overlap. Give each static transform
-            // the whole pool, and keep the node backend on the calling thread.
-            let _key = tracing::info_span!("continuation.block.pre.preprocessing").entered();
+            // The node backend stays on the calling thread. The base key has no
+            // dependency on the node image, including during static commitment.
             let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            let mut prepared = None;
-            let (state, wait) = rayon::in_place_scope(|scope| {
-                let result = &mut prepared;
+            let admission = &release_admission;
+            let mut committed = None;
+            let state = rayon::in_place_scope(|scope| {
+                let result = &mut committed;
                 scope.spawn(move |_| {
                     *result = Some(catch_unwind(AssertUnwindSafe(|| {
-                        tracing::dispatcher::with_default(&dispatch, || pending.prepare())
+                        tracing::dispatcher::with_default(&dispatch, || {
+                            let _key = tracing::info_span!("recursion.base_key").entered();
+                            pending.finish(admission)
+                        })
                     })));
                 });
-                let state = setup();
-                (
-                    state,
-                    tracing::info_span!("recursion.base_key_wait").entered(),
-                )
+                setup()
             });
-            drop(wait);
-            let prepared = prepared
-                .ok_or("missing base program description")?
+            let committed = committed
+                .ok_or("missing base program commitment")?
                 .map_err(|_| "base key worker panicked");
             match state {
-                Ok(state) => Ok((prepared??.finish(&release_admission)?, state)),
-                Err(error) => combine_worker_panic(Err(error), prepared.map(drop)),
+                Ok(state) => Ok((committed??, state)),
+                Err(error) => combine_worker_panic(Err(error), committed.map(drop)),
             }
         },
         |mut state, request, prepared, planner, session| {

@@ -6,8 +6,8 @@ use crate::commitment::{
     BitsCommitmentProver,
 };
 use crate::key::{
-    check_raw_source, derive_from_bytecode_descriptor, AdviceKeyError, DescribedProgram,
-    ProgramKeyError, ProverStatic, StaticBytecode,
+    check_raw_source, derive_from_bytecode_descriptor, AdviceKeyError, ProgramKeyError,
+    ProverStatic, StaticBytecode,
 };
 use binary_jolt_arith::bytecode::ImageBytecodeError;
 use binary_jolt_arith::{Bytecode, BytecodeError, Configuration, WORD_BYTES};
@@ -44,22 +44,7 @@ pub struct PendingAdviceCommit {
     digest: DescriptorDigest,
 }
 
-/// An advised program with a validated image and digest awaiting its static commitment.
-pub struct PreparedAdviceCommit {
-    program: DescribedProgram,
-    digest: DescriptorDigest,
-}
-
 impl PendingAdviceCommit {
-    /// Validates and hashes this program independently of the parallel static commitment.
-    pub fn prepare(self) -> Result<PreparedAdviceCommit, ProgramKeyError<WhirError>> {
-        let _span = tracing::info_span!("continuation.block.pre.describe").entered();
-        Ok(PreparedAdviceCommit {
-            program: DescribedProgram::new(self.bytecode, self.image, self.entry_pc)?,
-            digest: self.digest,
-        })
-    }
-
     /// Completes the committed static WHIR key and preprocessing from the
     /// already-decoded bytecode and image words.
     pub fn finish(
@@ -67,20 +52,14 @@ impl PendingAdviceCommit {
         admission: &Admission,
     ) -> Result<ProverPreprocessing<WhirBits>, ProgramKeyError<WhirError>> {
         let _span = tracing::info_span!("continuation.block.pre.preprocessing").entered();
-        self.prepare()?.finish(admission)
-    }
-}
-
-impl PreparedAdviceCommit {
-    /// Commits the described program and checks its registration under this admission.
-    pub fn finish(
-        self,
-        admission: &Admission,
-    ) -> Result<ProverPreprocessing<WhirBits>, ProgramKeyError<WhirError>> {
-        let _span = tracing::info_span!("continuation.block.pre.static_commit").entered();
-        let (key, statics) = self
-            .program
-            .commit::<WhirBits>(&(), self.digest, admission)?;
+        let (key, statics) = derive_from_bytecode_descriptor::<WhirBits>(
+            &(),
+            self.bytecode,
+            self.image,
+            self.digest,
+            admission,
+            self.entry_pc,
+        )?;
         let verifier = VerifierPreprocessing::committed(key, (), admission);
         let _row = verifier.registration().map_err(KeyError::Descriptor)?;
         Ok(ProverPreprocessing {
