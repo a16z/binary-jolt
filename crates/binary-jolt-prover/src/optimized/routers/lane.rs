@@ -66,12 +66,12 @@ impl<D: DigitWord>
             .map_err(KernelError::backend)?;
         let shapes = session.router_shapes();
         let point = relation.r_1();
-        // The generic pass allocates only observed selectors and compresses long padding tails.
-        if witness.cycle_count() < 1 << 20
-            || witness
-                .replay_constant_tail
-                .is_some_and(|start| start < witness.cycle_count() / 2)
-        {
+        // Both folds compress repeated rows. Only short prefixes favor
+        // allocating buckets for the observed selectors.
+        let prefix = witness
+            .replay_constant_tail
+            .map_or(witness.cycle_count(), |start| start + 1);
+        if prefix < 1 << 20 {
             session.share_fold(witness, point)?;
         }
         // An unwritten take also marks the slot taken. Only that first consumer
