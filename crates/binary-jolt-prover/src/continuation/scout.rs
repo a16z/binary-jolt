@@ -162,7 +162,6 @@ impl SlabCounts {
         }
         thread::scope(|scope| {
             if slab.tape.try_reserve_exact(self.tape).is_ok() {
-                advise_large_buffer(slab.tape.spare_capacity_mut());
                 for part in slab
                     .tape
                     .spare_capacity_mut()
