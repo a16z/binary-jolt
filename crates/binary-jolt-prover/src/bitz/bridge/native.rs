@@ -14,14 +14,11 @@ use binary_jolt_verifier::bitz::bridge::reads::Read;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use rayon::prelude::*;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
-/// Device projections stream the sorted pairs directly. Only random access
-/// needs the rank and occupancy mask for each 64-cycle block.
 #[derive(Debug)]
 pub(crate) struct ReflectedPairs {
     replay: Arc<PrecompileCycles>,
-    blocks: OnceLock<HashMap<usize, (usize, u64)>>,
     pub(crate) cycles: usize,
 }
 
@@ -46,23 +43,7 @@ impl ReflectedPairs {
         {
             return Err(shape());
         }
-        Ok(Self {
-            replay,
-            blocks: OnceLock::new(),
-            cycles,
-        })
-    }
-
-    fn blocks(&self) -> &HashMap<usize, (usize, u64)> {
-        self.blocks.get_or_init(|| {
-            let mut blocks = HashMap::new();
-            for (rank, pair) in self.replay.gf_pairs().iter().enumerate() {
-                let cycle = pair.cycle as usize;
-                let (_, mask) = blocks.entry(cycle / 64).or_insert((rank, 0_u64));
-                *mask |= 1 << (cycle % 64);
-            }
-            blocks
-        })
+        Ok(Self { replay, cycles })
     }
 
     fn words(pair: &GfPairWords) -> [u64; 3] {
@@ -81,31 +62,49 @@ impl ReflectedPairs {
     }
 
     pub(crate) fn row(&self, cycle: usize) -> [u64; 3] {
-        let Some(&(base, mask)) = self.blocks().get(&(cycle / 64)) else {
-            return [0; 3];
-        };
-        let bit = 1_u64 << (cycle % 64);
-        if mask & bit == 0 {
-            return [0; 3];
+        self.lookup(cycle, &mut 0)
+    }
+
+    // Gather runs often follow replay order. A cycle mismatch can be a hole,
+    // a repeat or a new run, so seek in the full sorted slice.
+    fn lookup(&self, cycle: usize, next: &mut usize) -> [u64; 3] {
+        let pairs = self.replay.gf_pairs();
+        let cycle = cycle as u64;
+        if pairs.get(*next).is_none_or(|pair| pair.cycle != cycle) {
+            let Ok(rank) = pairs.binary_search_by_key(&cycle, |pair| pair.cycle) else {
+                return [0; 3];
+            };
+            *next = rank;
         }
-        let rank = base + (mask & (bit - 1)).count_ones() as usize;
-        Self::words(&self.replay.gf_pairs()[rank])
+        let words = Self::words(&pairs[*next]);
+        *next += 1;
+        words
+    }
+
+    pub(super) fn gather<'a>(&'a self, cycles: &'a [usize]) -> impl Iterator<Item = [u64; 3]> + 'a {
+        let mut next = 0;
+        cycles
+            .iter()
+            .map(move |&cycle| self.lookup(cycle, &mut next))
+    }
+
+    pub(super) fn dense(&self, field: usize) -> Vec<u64> {
+        let mut values = vec![0; self.cycles];
+        for pair in self.replay.gf_pairs() {
+            values[pair.cycle as usize] = Self::words(pair)[field];
+        }
+        values
     }
 
     pub(crate) fn tile(&self, start: usize, rows: &mut [[u64; 3]]) {
-        let end = start + rows.len();
+        let pairs = self.replay.gf_pairs();
+        let first = pairs.partition_point(|pair| pair.cycle < start as u64);
         rows.fill([0; 3]);
-        for block in start / 64..end.div_ceil(64) {
-            let Some(&(base, mask)) = self.blocks().get(&block) else {
-                continue;
+        for pair in &pairs[first..] {
+            let Some(row) = rows.get_mut(pair.cycle as usize - start) else {
+                break;
             };
-            let before = start.saturating_sub(block * 64);
-            let after = (block * 64 + 64).saturating_sub(end);
-            let first = base + (mask & ((1_u64 << before) - 1)).count_ones() as usize;
-            let last = base + (mask & (u64::MAX >> after)).count_ones() as usize;
-            for pair in &self.replay.gf_pairs()[first..last] {
-                rows[pair.cycle as usize - start] = Self::words(pair);
-            }
+            *row = Self::words(pair);
         }
     }
 }

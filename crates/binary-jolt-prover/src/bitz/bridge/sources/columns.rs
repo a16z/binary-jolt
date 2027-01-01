@@ -77,11 +77,7 @@ struct ReflectedColumn {
 
 impl ReflectedColumn {
     fn as_slice(&self) -> &[u64] {
-        self.dense.get_or_init(|| {
-            (0..self.pairs.cycles)
-                .map(|cycle| self.pairs.row(cycle)[self.field])
-                .collect()
-        })
+        self.dense.get_or_init(|| self.pairs.dense(self.field))
     }
 }
 
