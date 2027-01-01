@@ -30,7 +30,6 @@ template <int N>
 struct Address {
   static constexpr int Half = (N - 2) / 2;
   static_assert(Half == 4 || Half == 6);
-  static constexpr int Rows = N + (N == 14 ? Half + 2 : 0);
   F128 left[Half + 1], right[Half + 2];
 
   __device__ __forceinline__ void append(F128* p, int offset, const Quadratic& q, F128Mul mul) {
@@ -44,34 +43,35 @@ struct Address {
     }
   }
 
-  __device__ __forceinline__ void finish(F128 x, F128 y, F128 acc[][kBlockThreads],
-                                         F128Mul mul) {
+  __device__ __forceinline__ void finish(F128 x, F128 y, F128 (&acc)[kLow],
+                                         F128 (&high)[N - kLow][kBlockThreads], F128Mul mul) {
     const F128 delta = f128_add(x, y);
 #pragma unroll
     for (int j = Half + 1; j >= 0; --j) {
       F128Accumulator sum;
       if (j <= Half) sum.add(right[j], x, mul.zero);
       if (j > 0) sum.add(right[j - 1], delta, mul.zero);
-      if constexpr (N == 14)
-        acc[N + j][threadIdx.x] = sum.reduce();
-      else
-        right[j] = sum.reduce();
+      right[j] = sum.reduce();
     }
-    // The 14-coefficient case cannot hold all the product diagonals in
-    // registers. Walk the weighted half in shared memory one row at a time.
-    constexpr int unroll = N == 14 ? 1 : N;
-#pragma unroll unroll
-    for (int j = N - 1; j >= 0; --j) {
+    // After j rotations, slot -k holds coefficient j-k modulo the
+    // length of the weighted half. Exclude wrapped terms. The wide
+    // kernel streams the diagonals to limit register pressure.
+    constexpr int width = Half + 2;
+#pragma unroll (N == 14 ? 1 : N)
+    for (int j = 0; j < N; ++j) {
       F128Accumulator sum;
 #pragma unroll
-      for (int k = 0; k <= Half; ++k) {
-        if (j < k || j - k > Half + 1) continue;
-        if constexpr (N == 14)
-          sum.add(left[k], acc[N + j - k][threadIdx.x], mul.zero);
-        else
-          sum.add(left[k], right[j - k], mul.zero);
-      }
-      acc[j][threadIdx.x] = f128_add(acc[j][threadIdx.x], sum.reduce());
+      for (int k = 0; k <= Half; ++k)
+        if (j >= k && j - k < width) sum.add(left[k], right[(width - k) % width], mul.zero);
+#pragma unroll
+      for (int k = 0; k < kLow; ++k)
+        if (j == k) acc[k] = f128_add(acc[k], sum.reduce());
+      if (j >= kLow)
+        high[j - kLow][threadIdx.x] = f128_add(high[j - kLow][threadIdx.x], sum.reduce());
+      const F128 first = right[0];
+#pragma unroll
+      for (int k = 1; k < width; ++k) right[k - 1] = right[k];
+      right[width - 1] = first;
     }
   }
 };

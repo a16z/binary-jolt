@@ -19,10 +19,6 @@ __device__ __forceinline__ DigitProduct* digit_table(const Args& a, unsigned slo
   return base + (slot << (2 * table_bits(a)));
 }
 
-__device__ __forceinline__ F128 decoded_value(const F128* table, unsigned d) {
-  return d ? f128_add(table[0], table[d]) : table[0];
-}
-
 __device__ void prepare_digit_products(const Args& a, F128Mul mul) {
   const unsigned bits = table_bits(a);
   if (!bits) return;
@@ -44,11 +40,10 @@ __device__ void prepare_digit_products(const Args& a, F128Mul mul) {
       const unsigned n = 1u << a.widths[c], shift = j ? a.widths[first] : 0;
       const unsigned d = (key >> shift) & (n - 1), e = (key >> (shift + width)) & (n - 1);
       const F128* tab = a.scratch + kChunkDecode + source(a).chunk[c];
-      x[j] = decoded_value(tab, d);
-      y[j] = decoded_value(tab, e);
+      x[j] = tab[d];
+      y[j] = tab[e];
       if (certified(a, c))
-        add_quadratic(rec.mirror, x[j], y[j], decoded_value(tab + n, d),
-                      decoded_value(tab + n, e), mul);
+        add_quadratic(rec.mirror, x[j], y[j], tab[n + d], tab[n + e], mul);
     }
     rec.address = quadratic(x[0], y[0], x[1], y[1], mul);
     digit_table(a, slot)[key] = rec;

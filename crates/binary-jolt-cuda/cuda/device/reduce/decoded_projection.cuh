@@ -10,13 +10,18 @@ __device__ __forceinline__ void endpoint(const Args& a, const Dictionary& dict, 
   const F128* table = a.scratch + kChunkDecode + source(a).chunk[c];
   const unsigned* codes = dict.codes + (uint64_t(side) << a.log_t);
   const bool flip = certified(a, c);
-  direct = table[0];
-  flipped = flip ? table[digits] : zero();
+  direct = flipped = zero();
 #pragma unroll 1
   for (unsigned j = 0; j < width; ++j, table += stride) {
     const uint64_t row = first + j;
     if (dict.escapes[row] & (1u << side)) {
       uint64_t mask = indicators(a, c, row);
+      // Each set indicator includes the constant. Even parity cancels
+      // it, so include the zero entry once more in that case.
+      if (!(__popcll(mask) & 1)) {
+        direct = f128_add(direct, table[0]);
+        if (flip) flipped = f128_add(flipped, table[digits]);
+      }
       while (mask) {
         const unsigned d = __ffsll(static_cast<long long>(mask));
         direct = f128_add(direct, table[d]);
@@ -25,10 +30,8 @@ __device__ __forceinline__ void endpoint(const Args& a, const Dictionary& dict, 
       }
     } else {
       const unsigned d = (codes[row] >> shift) & (digits - 1);
-      if (d) {
-        direct = f128_add(direct, table[d]);
-        if (flip) flipped = f128_add(flipped, table[digits + d]);
-      }
+      direct = f128_add(direct, table[d]);
+      if (flip) flipped = f128_add(flipped, table[digits + d]);
     }
   }
 }

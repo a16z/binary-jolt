@@ -1,6 +1,5 @@
 #pragma once
 
-// The four decoded rounds differ only in the number of rows per endpoint.
 enum class RoundKind { Decode, Compact, Gather, Dense };
 
 // R4 stores the two endpoints together so each indirect read at R5
@@ -61,9 +60,10 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   constexpr bool separate = Kind == RoundKind::Decode || Kind == RoundKind::Compact;
   const bool grouped = separate && a.round < group_bits(a);
   const unsigned low = equality_low_bits(a);
-  extern __shared__ F128 acc[][kBlockThreads];
+  F128 acc[kLow] = {};
+  __shared__ F128 high[N - kLow][kBlockThreads];
 #pragma unroll
-  for (int k = 0; k < N; ++k) acc[k][threadIdx.x] = zero();
+  for (int k = kLow; k < N; ++k) high[k - kLow][threadIdx.x] = zero();
 
   // Group lengths stay on device. Each side has its own equivalence
   // classes, including its own contribution to the mirror polynomial.
@@ -140,7 +140,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           equality_pair(a, 4 + side, i, mul, x, y, weights);
         else
           read_equality(a, 4 + side, i, r, mul, x, y);
-        address.finish(x, y, acc, mul);
+        address.finish(x, y, acc, high, mul);
       }
       F128 e0, e1;
       if constexpr (separate) {
@@ -156,7 +156,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
       F128 coeff[4];
       cubic(mirror[0], mirror[1], mirror[2], e0, e1, mul, coeff);
 #pragma unroll
-      for (int k = 0; k < 4; ++k) acc[k][threadIdx.x] = f128_add(acc[k][threadIdx.x], coeff[k]);
+      for (int k = 0; k < kLow; ++k) acc[k] = f128_add(acc[k], coeff[k]);
+      high[0][threadIdx.x] = f128_add(high[0][threadIdx.x], coeff[3]);
       if constexpr (!separate) {
         read_equality(a, 2, i, r, mul, e0, e1);
         F128 x, y;
@@ -164,15 +165,17 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         put_pair(a, 1, i, x, y);
         F128 bits[3] = {};
         add_quadratic(bits, e0, e1, x, y, mul);
-        bits[1] = f128_add(bits[0], f128_add(bits[1], bits[2]));
-#pragma unroll
-        for (int k = 0; k < 3; ++k) acc[k][threadIdx.x] = f128_add(acc[k][threadIdx.x], bits[k]);
+        acc[0] = f128_add(acc[0], bits[0]);
+        acc[1] = f128_add(acc[1], f128_add(bits[0], f128_add(bits[1], bits[2])));
+        acc[2] = f128_add(acc[2], bits[2]);
       }
     }
   }
   F128 sums[N];
 #pragma unroll
-  for (int k = 0; k < N; ++k) sums[k] = acc[k][threadIdx.x];
+  for (int k = 0; k < kLow; ++k) sums[k] = acc[k];
+#pragma unroll
+  for (int k = kLow; k < N; ++k) sums[k] = high[k - kLow][threadIdx.x];
   if (grid_xor<N>(sums, scratch_at(a.scratch, kCounter))) {
     if constexpr (separate) {
 #pragma unroll

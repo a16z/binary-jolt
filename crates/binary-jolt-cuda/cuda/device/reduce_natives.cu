@@ -25,6 +25,8 @@ constexpr unsigned kMaxRounds = 32;
 constexpr unsigned kMirrorChunks = 26;
 constexpr int kMaxDegree = 13;
 constexpr int kCoefficients = kMaxDegree + 1;
+// Three low sums stay in registers so even a wide round fits in 48 KiB.
+constexpr int kLow = 3;
 constexpr unsigned kChunkTable = 64;
 constexpr unsigned kNibbles = 64;
 constexpr unsigned kNibbleTable = kNibbles * 16;
@@ -143,8 +145,8 @@ __global__ void equality_kernel(Args a, F128Mul mul) {
   prepare_equality(a, mul);
 }
 
-// Every indicator delta is weighted by its prefix equality. The constant
-// part of each affine digit uses the sum of these weights, which is one.
+// The prefix weights sum to one. Put the affine constant in slot zero
+// only, including in the entry for the all-zero digit.
 __device__ void decode_tables(const Args& a, F128Mul mul) {
   const Source& s = source(a);
   const unsigned stride = s.chunk[a.chunks];
@@ -157,11 +159,15 @@ __device__ void decode_tables(const Args& a, F128Mul mul) {
     const bool flip = offset >= digits;
     const unsigned m = mirror_index(a, c);
     const unsigned table = flip ? a.chunks + m : c;
-    F128 v = a.consts[a.offsets.chunks + table * kChunkTable + digit];
-    if (flip) v = mul(v, a.scratch[kScaled + kScaledMu + m]);
-    if (digit)
+    const F128* values = a.consts + a.offsets.chunks + table * kChunkTable;
+    F128 v = zero();
+    if (digit) {
+      v = values[digit];
       for (unsigned k = 0; k < a.round; ++k)
         v = mul(v, eq_factor(*a.draws[k], (slot >> k) & 1));
+    }
+    if (!slot) v = f128_add(v, values[0]);
+    if (flip) v = mul(v, a.scratch[kScaled + kScaledMu + m]);
     a.scratch[kChunkDecode + i] = v;
   }
 }
@@ -371,25 +377,20 @@ extern "C" int bjg_natives_group(const Args* args, void* stream) {
   return cudaGetLastError();
 }
 
-template <int N, natives::RoundKind Kind>
-int launch_round(const Args& a, cudaStream_t stream) {
-  constexpr unsigned bytes = natives::Address<N>::Rows * kBlockThreads * sizeof(F128);
-  if constexpr (bytes > 48 * 1024) {
-    const auto status = cudaFuncSetAttribute(natives::round_kernel<Kind, N>,
-                                             cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
-    if (status != cudaSuccess) return status;
-  }
-  natives::round_kernel<Kind, N><<<a.blocks, kBlockThreads, bytes, stream>>>(a, multiplier());
-  return cudaGetLastError();
-}
-
 template <int N>
 int launch_native_round(const Args& a, cudaStream_t stream) {
   using natives::RoundKind;
-  if (a.decoded) return launch_round<N, RoundKind::Decode>(a, stream);
-  if (a.round == 4 && a.lo_bits >= 5) return launch_round<N, RoundKind::Compact>(a, stream);
-  if (a.round == 5 && a.lo_bits >= 5) return launch_round<N, RoundKind::Gather>(a, stream);
-  return launch_round<N, RoundKind::Dense>(a, stream);
+  using natives::round_kernel;
+  const dim3 blocks = a.blocks;
+  if (a.decoded)
+    round_kernel<RoundKind::Decode, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  else if (a.round == 4 && a.lo_bits >= 5)
+    round_kernel<RoundKind::Compact, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  else if (a.round == 5 && a.lo_bits >= 5)
+    round_kernel<RoundKind::Gather, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  else
+    round_kernel<RoundKind::Dense, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  return cudaGetLastError();
 }
 
 extern "C" int bjg_natives_bits(const Args* args, void* stream) {
