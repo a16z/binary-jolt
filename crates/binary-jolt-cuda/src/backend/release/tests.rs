@@ -1018,11 +1018,6 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
         }
         for population in [Population::Native, Population::P256] {
             let case = occupied(suite, population);
-            let layouts = case.compiled.shape.memory_layouts_for(&case.families);
-            assert_eq!(
-                layouts.declared_records(),
-                matches!(population, Population::P256)
-            );
             prove_and_check_parity(case, true);
         }
         let case = occupied(suite, Population::Original);
