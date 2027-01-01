@@ -197,6 +197,11 @@
       "count": 1
     },
     {
+      "function": "<binary_jolt_verifier::statement::CheckedInputs<binary_jolt_verifier::whir::verify::WhirBits>>::pack_unported_header",
+      "word": "0xc0001073",
+      "count": 1
+    },
+    {
       "function": "<binary_jolt_verifier::statement::CheckedInputs<binary_jolt_verifier::whir::verify::WhirBits>>::prepare_bigint_shape",
       "word": "0xc0001073",
       "count": 1
