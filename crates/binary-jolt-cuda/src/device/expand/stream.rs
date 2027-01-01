@@ -173,7 +173,11 @@ impl StreamInputs {
             return Ok(table);
         }
         let table = ctx.reserve(id, len)?;
-        ctx.stage_table(&table, &packed)?;
+        tracing::info_span!(
+            "cuda.source.static.upload",
+            bytes = packed.len() * size_of::<F128>()
+        )
+        .in_scope(|| ctx.stage_table(&table, &packed))?;
         let table = table.into_read_only();
         fields.push(StaticFields {
             id,

@@ -154,8 +154,13 @@ impl ReadLayout {
         let ranges = RamRanges::upload(ctx, self.ranges, ranges, ram_bits).map_err(device_error)?;
         let gamma = upload(ctx, self.gamma, &[gamma]).map_err(device_error)?;
         let cycle = self.cycle_tables.prepare(ctx, ram.r_3(), ram_bits)?;
-        let source = tracing::info_span!("cuda.memory.read.upload.source")
-            .in_scope(|| self.source.prepare(session, witness, reg.r_bit(), expanded))?;
+        let source = tracing::info_span!(
+            "cuda.memory.read.upload.source",
+            cycles = witness.cycle_count(),
+            bytecode_rows = witness.bytecode().rows().len(),
+            gf_pairs = witness.gf_pairs().map_or(0, <[_]>::len)
+        )
+        .in_scope(|| self.source.prepare(session, witness, reg.r_bit(), expanded))?;
         let output = batch
             .ram_output_check
             .as_ref()

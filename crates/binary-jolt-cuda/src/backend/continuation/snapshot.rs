@@ -742,9 +742,13 @@ impl CudaSession<'_> {
         let shape = CheckedCommitShape::snapshot(geometry).map_err(device)?;
         let rows = self.reserve_snapshot_slot(shape)?;
         let packed = words.as_chunks::<ROW_WORDS>().0;
-        let populated = tracing::info_span!("continuation.snapshot.image")
-            .in_scope(|| rows.upload(packed))
-            .map_err(device)?;
+        let populated = tracing::info_span!(
+            "continuation.snapshot.image",
+            used_words,
+            upload_words = words.len()
+        )
+        .in_scope(|| rows.upload(packed))
+        .map_err(device)?;
         let oracle = populated.commit_snapshot().map_err(device)?;
         let (handle, _key) = self.register_snapshot(binding, SnapshotSide::Outgoing, oracle);
         Ok(handle)
