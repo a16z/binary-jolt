@@ -18,10 +18,8 @@ pub(super) const X86_MAX_BB_LEN: usize = 16;
 const MAX_JTAB_SLOTS: usize = 4_000_000;
 const BLOCKS_PER_SHARD: usize = 4096;
 
-// At the base stack pointer, the C stepper's State doubles as the spill area.
-// Only pinned registers need to move when a block crosses a checkpoint.
-const STATE_SIZE: i32 = 272;
-const FRAME_SIZE: i32 = STATE_SIZE + 376;
+// Frame layout relative to `rbp = rsp_base + 128` (`FRAME_SIZE = 504`).
+const FRAME_SIZE: i32 = 504;
 const OFF_LOAD_LO: i32 = 0;
 const OFF_LOAD_WORDS: i32 = 8;
 const OFF_LOAD_SPAN: i32 = 16;
@@ -188,8 +186,12 @@ impl RegMap {
         for (rank, &r) in regs.iter().enumerate() {
             locs[r] = if rank < 8 {
                 RegLoc::Pinned(PINNED_POOL[rank])
+            } else if rank < 24 {
+                // 16 hot spilled registers in [rbp - 128 .. rbp - 8] (disp8).
+                RegLoc::Spilled(-128 + ((rank - 8) as i32) * 8)
             } else {
-                RegLoc::Spilled((r as i32) * 8 - STATE_SIZE)
+                // 7 coldest spilled registers in [rbp + 128 .. rbp + 176].
+                RegLoc::Spilled(128 + ((rank - 24) as i32) * 8)
             };
         }
         Self { locs }
@@ -2711,26 +2713,6 @@ pub(super) fn emit_asm_shards(
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn save_pinned(out: &mut String, regmap: &RegMap) {
-    out.push_str("mov [rsp+256],rcx\n");
-    for r in 1_u8..32 {
-        if let RegLoc::Pinned(p) = regmap.loc(r) {
-            writeln!(out, "mov [rsp+{}],{}", i32::from(r) * 8, p.r64).unwrap();
-        }
-    }
-}
-
-#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn load_pinned(out: &mut String, regmap: &RegMap) {
-    out.push_str("mov rcx,[rsp+256]\n");
-    for r in 1_u8..32 {
-        if let RegLoc::Pinned(p) = regmap.loc(r) {
-            writeln!(out, "mov {},[rsp+{}]", p.r64, i32::from(r) * 8).unwrap();
-        }
-    }
-}
-
-#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_dispatch_asm(
     ordinary: &[(usize, &Instruction)],
     blocks: &[(usize, usize)],
@@ -2758,7 +2740,7 @@ fn emit_dispatch_asm(
          jolt_execute_batch:\n\
          push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15\n\
          sub rsp,{FRAME_SIZE}\n\
-         lea rbp,[rsp+{STATE_SIZE}]\n\
+         lea rbp,[rsp+128]\n\
          mov {},r9\n\
          mov {},rdi\n\
          mov {},rsi\n\
@@ -2801,13 +2783,28 @@ fn emit_dispatch_asm(
         "mov rax,[r9+{OFF_SEG_CENSUS}]\nadd rax,{nz_off}\nmov {},rax\n\
          mov r12,rsi\nmov r13,[r9+{OFF_SEG_TAPE}]\n\
          call jolt_x86_refresh_obs\n\
-         mov rsi,{}\nmov rdi,rsp\nmov ecx,33\nrep movsq\nmov qword ptr [rsp],0",
+         mov rdi,{}\nmov rcx,[rdi+256]",
         mem64(OFF_CENSUS_NZ_BASE),
         mem64(OFF_STATE),
     )
     .unwrap();
 
-    load_pinned(&mut s, regmap);
+    // Load guest registers x[1..32] from State *s (currently in rdi); load rdi itself last.
+    let mut rdi_guest: Option<u8> = None;
+    for r in 1_u8..32 {
+        let s_off = i32::from(r) * 8;
+        match regmap.loc(r) {
+            RegLoc::Zero => {}
+            RegLoc::Pinned(p) if p.r64 == "rdi" => rdi_guest = Some(r),
+            RegLoc::Pinned(p) => writeln!(s, "mov {},[rdi+{s_off}]", p.r64).unwrap(),
+            RegLoc::Spilled(foff) => {
+                writeln!(s, "mov rax,[rdi+{s_off}]\nmov {},rax", mem64(foff)).unwrap();
+            }
+        }
+    }
+    if let Some(r) = rdi_guest {
+        writeln!(s, "mov rdi,[rdi+{}]", i32::from(r) * 8).unwrap();
+    }
     s.push_str("jmp jolt_x86_dispatch\n");
 
     // Determine flat jump-table geometry vs sparse fallback.
@@ -3460,19 +3457,30 @@ fn emit_dispatch_asm(
         s,
         ".globl jolt_x86_slow_step\n.hidden jolt_x86_slow_step\njolt_x86_slow_step:\n\
          test r12,r12\njz .L_step_ret1\n\
-         mov rsp,{}\nmov {},0",
+         mov rsp,{}\nmov {},0\n\
+         mov rdx,{}\nmov qword ptr [rdx],0\nmov [rdx+256],rcx",
         mem64(OFF_RSP_BASE),
         mem64(OFF_SHADOW_DEPTH),
+        mem64(OFF_STATE),
     )
     .unwrap();
-    save_pinned(&mut s, regmap);
+    for r in 1_u8..32 {
+        let s_off = i32::from(r) * 8;
+        match regmap.loc(r) {
+            RegLoc::Zero => {}
+            RegLoc::Pinned(p) => writeln!(s, "mov [rdx+{s_off}],{}", p.r64).unwrap(),
+            RegLoc::Spilled(foff) => {
+                writeln!(s, "mov rax,{}\nmov [rdx+{s_off}],rax", mem64(foff)).unwrap();
+            }
+        }
+    }
     writeln!(
         s,
         "call jolt_x86_flush_max\n\
          mov rdx,{}\nmov rax,[rdx+{}]\nmov {},rax\nmov rax,[rdx+{}]\nmov {},rax\n\
          mov rax,{}\nmov [rax+{OFF_SEG_TAPE}],r13\n\
          mov {},r12\n\
-         mov rdi,rsp\nlea rsi,[rbp+{}]\nlea rdx,[rbp+{}]\n\
+         mov rdi,{}\nlea rsi,[rbp+{}]\nlea rdx,[rbp+{}]\n\
          call jolt_x86_step_c\n\
          mov r12,{}\n\
          cmp eax,5\njne .L_step_exit_ready\n\
@@ -3486,7 +3494,8 @@ fn emit_dispatch_asm(
          sub rax,rcx\nshr rax,3\nmov {},rax\njmp .L_step_after_obs\n\
          .L_step_max_neg:\nmov {},-1\njmp .L_step_after_obs\n\
          .L_step_refresh:\ncall jolt_x86_refresh_obs\n\
-         .L_step_after_obs:",
+         .L_step_after_obs:\n\
+         mov rdx,{}\nmov rcx,[rdx+256]",
         mem64(OFF_BASE),
         off.min_addr,
         mem64(OFF_COLD_A),
@@ -3494,6 +3503,7 @@ fn emit_dispatch_asm(
         mem64(OFF_COLD_B),
         mem64(OFF_SEG),
         mem64(OFF_COLD_DESC),
+        mem64(OFF_STATE),
         OFF_COLD_DESC,
         OFF_BASE_MEM,
         mem64(OFF_COLD_DESC),
@@ -3512,9 +3522,22 @@ fn emit_dispatch_asm(
         mem64(OFF_LOAD_LO),
         mem64(OFF_MAX_REL),
         mem64(OFF_MAX_REL),
+        mem64(OFF_STATE),
     )
     .unwrap();
-    load_pinned(&mut s, regmap);
+    // Reload spilled regs first via r8, then pinned regs (preserving rcx = pc).
+    for r in 1_u8..32 {
+        let s_off = i32::from(r) * 8;
+        if let RegLoc::Spilled(foff) = regmap.loc(r) {
+            writeln!(s, "mov r8,[rdx+{s_off}]\nmov {},r8", mem64(foff)).unwrap();
+        }
+    }
+    for r in 1_u8..32 {
+        let s_off = i32::from(r) * 8;
+        if let RegLoc::Pinned(p) = regmap.loc(r) {
+            writeln!(s, "mov {},[rdx+{s_off}]", p.r64).unwrap();
+        }
+    }
     writeln!(
         s,
         "jmp jolt_x86_dispatch\n\
@@ -3588,7 +3611,8 @@ fn emit_dispatch_asm(
          mov {},-1\nmov rcx,{}\n\
          mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
          jmp jolt_x86_dispatch\n\
-         .L_exit_spill:",
+         .L_exit_spill:\n\
+         mov rdx,{}\nmov qword ptr [rdx],0\nmov [rdx+256],rcx",
         mem64(OFF_BASE),
         mem64(OFF_BATCH),
         mem64(OFF_BATCH_PC),
@@ -3607,15 +3631,24 @@ fn emit_dispatch_asm(
         mem64(OFF_SAVE_REGS + 24),
         mem64(OFF_SAVE_REGS + 32),
         mem64(OFF_SAVE_REGS + 40),
+        mem64(OFF_STATE),
     )
     .unwrap();
-    save_pinned(&mut s, regmap);
-    // Both finish paths set count. Copy only x[0..32] and pc to the caller.
+    for r in 1_u8..32 {
+        let s_off = i32::from(r) * 8;
+        match regmap.loc(r) {
+            RegLoc::Zero => {}
+            RegLoc::Pinned(p) => writeln!(s, "mov [rdx+{s_off}],{}", p.r64).unwrap(),
+            RegLoc::Spilled(foff) => {
+                writeln!(s, "mov rax,{}\nmov [rdx+{s_off}],rax", mem64(foff)).unwrap();
+            }
+        }
+    }
     writeln!(
         s,
         "mov rsi,{}\nmov [rsi+{OFF_SEG_TAPE}],r13\n\
          call jolt_x86_flush_max\n\
-         .L_exit_state_ready:\nmov rdi,{}\nmov rsi,rsp\nmov ecx,33\nrep movsq\n\
+         .L_exit_state_ready:\n\
          mov rdx,{}\ntest rdx,rdx\njz .L_exit_single\n\
          mov rdi,{}\nmov rsi,{}\nmov rcx,r12\ncall jolt_x86_batch_finish_c\n\
          jmp .L_exit_epilogue\n\
@@ -3633,7 +3666,6 @@ fn emit_dispatch_asm(
          mov eax,{}\nadd rsp,{FRAME_SIZE}\n\
          pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\nret",
         mem64(OFF_SEG),
-        mem64(OFF_STATE),
         mem64(OFF_BATCH),
         mem64(OFF_STATE),
         mem64(OFF_BASE),
