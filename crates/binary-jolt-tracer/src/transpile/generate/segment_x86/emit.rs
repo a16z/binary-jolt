@@ -1872,7 +1872,8 @@ fn emit_copy_run(
     regmap: &RegMap,
     is_native_call: &impl Fn(&Instruction) -> bool,
 ) -> usize {
-    if tail.len() < 6 {
+    let (pairs, _) = tail.as_chunks::<2>();
+    if pairs.len() < 3 {
         return 0;
     }
     let (id, first) = tail[0];
@@ -1884,10 +1885,8 @@ fn emit_copy_run(
     }
     let mut min = load.imm as i64;
     let mut max = min;
-    let mut len = 0;
-    for pair in tail.chunks_exact(2) {
-        let ld = pair[0].1;
-        let sd = pair[1].1;
+    let mut count = 0;
+    for &[(_, ld), (_, sd)] in pairs {
         let l = ld.source_instruction().row().operands;
         let s = sd.source_instruction().row().operands;
         let offset = l.imm as i64;
@@ -1909,9 +1908,9 @@ fn emit_copy_run(
         }
         min = min.min(offset);
         max = max.max(offset);
-        len += 2;
+        count += 1;
     }
-    if len < 6 {
+    if count < 3 {
         return 0;
     }
 
@@ -1938,7 +1937,7 @@ fn emit_copy_run(
         mem64(OFF_MAX_REL)
     )
     .unwrap();
-    for (i, pair) in tail[..len].chunks_exact(2).enumerate() {
+    for (i, pair) in pairs[..count].iter().enumerate() {
         let offset = pair[0].1.source_instruction().row().operands.imm as i64 - min;
         let slot = format!("[r14+rax*8+{offset}]");
         // Preserve CF across the source read. Earlier stores can alias this load.
@@ -1947,10 +1946,10 @@ fn emit_copy_run(
         emit_sd_update(out, &slot, "rdx");
     }
     emit_store_reg(out, regmap.loc(tmp), "rdx");
-    writeln!(out, "movq r12,xmm0\nadd r13,{}", len * 8).unwrap();
+    writeln!(out, "movq r12,xmm0\nadd r13,{}", count * 16).unwrap();
     emit_store_census(out, span);
     writeln!(out, ".pushsection .text.unlikely,\"ax\",@progbits\n{miss}:").unwrap();
-    len
+    count * 2
 }
 
 #[expect(
