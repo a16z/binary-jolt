@@ -173,6 +173,10 @@ struct CompactDictFoldArgs {
   uint32_t has_tile;
 };
 
+struct RoundGroup {
+  uint32_t round, members_at, count, width, columns, slots;
+};
+
 struct CompactFamilyRoundArgs {
   PortSourceDesc source;
   const F128* pub_tables;
@@ -196,6 +200,7 @@ struct CompactFamilyRoundArgs {
   uint32_t word_lut_offset;
   uint32_t max_slots;
   uint32_t max_active_cols;
+  uint32_t* plan;
 };
 
 struct CompactMaterializeFold2Args {
@@ -299,7 +304,7 @@ static_assert(sizeof(CompactOp) == 8, "CompactOp ABI size");
 static_assert(sizeof(CompactMemberProg) == 16, "CompactMemberProg ABI size");
 static_assert(sizeof(CompactEndpointField) == 8, "CompactEndpointField ABI size");
 static_assert(sizeof(CompactDictFoldArgs) == 72, "CompactDictFoldArgs ABI size");
-static_assert(sizeof(CompactFamilyRoundArgs) == 240, "CompactFamilyRoundArgs ABI size");
+static_assert(sizeof(CompactFamilyRoundArgs) == 248, "CompactFamilyRoundArgs ABI size");
 static_assert(sizeof(CompactMaterializeFold2Args) == 256, "CompactMaterializeFold2Args ABI size");
 static_assert(sizeof(CompactPushedPrebankArgs) == 200, "CompactPushedPrebankArgs ABI size");
 static_assert(sizeof(CompactPingPongBindArgs) == 152, "CompactPingPongBindArgs ABI size");

@@ -11,7 +11,7 @@ use crate::plane::{DigitWord, TraceRef};
 use crate::state::BinaryProofState;
 use binary_jolt_arith::bytecode::ImageBytecodeError;
 use binary_jolt_arith::{
-    BitsRow, Bytecode, BytecodeError, Configuration, Layout, LoweringError, ROW_WORDS,
+    BitsRow, Bytecode, BytecodeError, Codec, Configuration, Layout, LoweringError, ROW_WORDS,
 };
 use binary_jolt_isa::ProgramError as ElfError;
 use binary_jolt_kernels::residency::CpuResidency;
@@ -28,9 +28,7 @@ use binary_jolt_verifier::key::{
     static_transcript_descriptor, zk_key_convention, KeyError, ProgramKey, ProgramMetadata,
 };
 use binary_jolt_verifier::points::PointsError;
-use binary_jolt_verifier::program::{
-    describe, encode_bytecode, ProgramDescription, ProgramError, PublicProgram,
-};
+use binary_jolt_verifier::program::{describe, ProgramDescription, ProgramError, PublicProgram};
 use binary_jolt_verifier::public::bytecode::packed_bytecode_columns;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::public::routes::straddle_control_disabled_for_test;
@@ -39,6 +37,9 @@ use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{JoltField, F128};
 use jolt_kernels::KernelError;
 use jolt_riscv::SourceInstruction;
+use rayon::prelude::{
+    IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,
+};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use thiserror::Error;
@@ -491,7 +492,9 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
     let ProgramDescription {
         metadata,
         program_digest,
-    } = describe(&bytecode, &image, entry_pc)?;
+    } = tracing::info_span!("continuation.block.pre.describe")
+        .in_scope(|| describe(&bytecode, &image, entry_pc))?;
+    let _commit = tracing::info_span!("continuation.block.pre.static_commit").entered();
     ProgramKey::<S::Scheme>::check_descriptor_context(digest, &metadata, admission)?;
     let suite = admission.selected_row().hash_suite();
     let transcript = static_transcript_descriptor(digest, &program_digest, &metadata, admission)
@@ -515,6 +518,36 @@ type StaticCommit<S> = (
     <S as BitsCommitmentDriver>::StaticProverState,
 );
 
+fn encode_static_bytecode(bytecode: &Bytecode, rows: &mut [BitsRow]) -> Result<(), ProgramError> {
+    let codec = Codec::for_configuration(
+        bytecode.configuration(),
+        bytecode.lowest_address(),
+        bytecode.pc_base(),
+    );
+    let expected = bytecode.rows().len();
+    let actual = rows.len();
+    let destinations = rows
+        .get_mut(..expected)
+        .ok_or(ProgramError::StaticRows { expected, actual })?;
+    // Preserve the verifier's first error in address order, even across workers.
+    let error = bytecode
+        .rows()
+        .par_iter()
+        .zip(destinations.par_iter_mut())
+        .with_min_len(1024)
+        .find_map_first(|(row, dest)| match codec.encode(row) {
+            Ok(bits) => {
+                *dest = bits;
+                None
+            }
+            Err(error) => Some(error),
+        });
+    match error {
+        Some(error) => Err(error.into()),
+        None => Ok(()),
+    }
+}
+
 fn commit_static_rows<S: BitsCommitmentDriver>(
     setup: &S::ProverSetup,
     suite: HashSuite,
@@ -524,7 +557,8 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
     mut transcript: BinaryJoltTranscript,
 ) -> Result<StaticCommit<S>, ProgramKeyError<SchemeError<S>>> {
     let rows = fill_static_rows(metadata.geometry, metadata.image_start, image, |rows| {
-        encode_bytecode(bytecode, rows)
+        tracing::info_span!("continuation.block.pre.encode_rows")
+            .in_scope(|| encode_static_bytecode(bytecode, rows))
     })?;
     let (static_key, state) =
         S::commit_static(setup, suite, metadata.geometry, &rows, &mut transcript)

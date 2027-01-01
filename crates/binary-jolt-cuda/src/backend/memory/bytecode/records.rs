@@ -98,7 +98,13 @@ impl RecordBytecodeLayout {
         let mut widths = Vec::new();
         let mut scratch = 0;
         let mut groups = Vec::new();
+        let mut has_ports = false;
         for (group, producer) in plans {
+            let port = matches!(producer, Producer::Port(_));
+            if port != matches!(group.family, Family::Port { .. }) || (has_ports && !port) {
+                return Err(shape_error());
+            }
+            has_ports |= port;
             let first = widths.len();
             widths.extend(group.widths());
             match &producer {
@@ -124,9 +130,6 @@ impl RecordBytecodeLayout {
                     .map(|id| (id, scratch))
             })
             .transpose()?;
-        let has_ports = groups
-            .iter()
-            .any(|plan| matches!(plan.group.family, Family::Port { .. }));
         // Allocate four u32 words (256-B arena aligned) so `ordered_fields()` has length 1.
         let port_fault = has_ports
             .then(|| shape.table::<u32>(4, MEMORY_BYTECODE..=MEMORY_BYTECODE))
@@ -535,13 +538,9 @@ impl Shape {
             |slots| &mut slots.record_bytecode,
             |shape| {
                 let mut plans = Vec::with_capacity(groups.len());
-                let mut saw_port = false;
                 for group in &groups {
                     match group.family {
                         Family::IntegerM => {
-                            if saw_port {
-                                return Err(shape_error());
-                            }
                             let layout = RecordLayout::declare(
                                 shape,
                                 descriptor.integer_placement().ok_or_else(shape_error)?,
@@ -550,9 +549,6 @@ impl Shape {
                             plans.push((group.clone(), Producer::Integer(layout)));
                         }
                         Family::Keccak(_) | Family::Binary { .. } => {
-                            if saw_port {
-                                return Err(shape_error());
-                            }
                             let projection = HostedRecordProjectionPlan::declare(
                                 shape,
                                 group,
@@ -562,9 +558,6 @@ impl Shape {
                             plans.push((group.clone(), Producer::Projection(Box::new(projection))));
                         }
                         Family::BigintRecord { class } => {
-                            if saw_port {
-                                return Err(shape_error());
-                            }
                             let placement =
                                 descriptor.bigint_placement().ok_or_else(shape_error)?;
                             let class_placement = placement
@@ -582,7 +575,6 @@ impl Shape {
                             plans.push((group.clone(), Producer::Projection(Box::new(plan))));
                         }
                         Family::Port { id } => {
-                            saw_port = true;
                             let (prefix_slot, geometry) = ports
                                 .families()
                                 .iter()
