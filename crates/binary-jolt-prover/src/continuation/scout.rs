@@ -121,11 +121,16 @@ struct SlabCounts {
     record_counts: usize,
 }
 
-const SCOUT_BATCH_SIZE: usize = 32;
+pub const SCOUT_BATCH_SIZE: usize = 32;
 // Worst-case per-batch reservation headroom (matching NativeSegmentSession::run_batch).
 const BATCH_TAPE_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 50;
 const BATCH_PORTS_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1);
 const BATCH_POST_HEADROOM: usize = SCOUT_BATCH_SIZE * (SEGMENT_ROWS + 1) * 25;
+
+/// Reserve the same batch headroom for a single unsplit execution as for a stream cut.
+pub fn reserve_scout_chunk(scout: &mut Scout, cycles: usize, domains: usize) {
+    SlabCounts::initial(cycles / SEGMENT_ROWS, domains).reserve(scout);
+}
 
 impl SlabCounts {
     fn initial(segments: usize, domains: usize) -> Self {
@@ -136,6 +141,16 @@ impl SlabCounts {
             post_words: segments.saturating_mul(48).min(4_194_304) + BATCH_POST_HEADROOM,
             record_counts: (segments + 64).saturating_mul(domains),
         }
+    }
+
+    fn reserve(self, scout: &mut Scout) {
+        scout.reserve_slab(
+            self.tape,
+            self.checkpoints,
+            self.ports,
+            self.post_words,
+            self.record_counts,
+        );
     }
 
     fn prefault(self) -> SegmentData {
@@ -989,13 +1004,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         if self.cutter.cycles >= (1 << 22) {
             peak_fragments = segments + 16;
             peak_offsets = segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count);
-            scout.reserve_slab(
-                initial.tape,
-                initial.checkpoints,
-                initial.ports,
-                initial.post_words,
-                initial.record_counts,
-            );
+            initial.reserve(&mut scout);
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }

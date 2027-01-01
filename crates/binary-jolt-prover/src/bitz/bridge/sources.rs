@@ -410,7 +410,7 @@ impl<'a> GatherBatch<'a> {
             }
             if let Some(group) = reflected[source] {
                 let (pairs, fields) = &groups[group];
-                tile.project(fields, range, cycles.iter().map(|&cycle| pairs.row(cycle)));
+                tile.project(fields, range, pairs.gather(cycles));
             } else if let Some(group) = fetched[source].filter(|&g| fetched_groups[g].1.len() >= 2)
             {
                 let (witness, fields) = &fetched_groups[group];

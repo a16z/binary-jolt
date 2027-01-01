@@ -1013,6 +1013,7 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
+    use tempfile::Builder;
 
     let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
@@ -1030,7 +1031,12 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     )
     .unwrap();
     let domains = RecordBudget::scout_domains_for(&program.preprocessing, LOG_T)?;
-    let scout_dir = tempfile::tempdir()?;
+    let scout_tempdir = || {
+        Builder::new()
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()
+    };
+    let scout_dir = scout_tempdir()?;
     let artifact = NativeSegmentProgram::build_prebuilt_dir(
         scout_dir.path(),
         &program.source,
@@ -1071,7 +1077,7 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
         "unexpected error: {missing_err}"
     );
 
-    let tampered_dir = tempfile::tempdir()?;
+    let tampered_dir = scout_tempdir()?;
     let tampered_manifest = tampered_dir.path().join("manifest");
     let _ = fs::copy(&artifact.manifest_path, &tampered_manifest)?;
     fs::set_permissions(&tampered_manifest, Permissions::from_mode(0o644))?;

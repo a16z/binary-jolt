@@ -687,6 +687,16 @@ impl ExecProgram {
         self.instructions.len()
     }
 
+    /// Return an empty scout slab backed by the last completed replay's tape.
+    pub fn take_scout_slab(&self) -> Option<SegmentData> {
+        let mut tape = self.raw_tape_pool.take();
+        tape.clear();
+        (tape.capacity() != 0).then_some(SegmentData {
+            tape,
+            ..SegmentData::default()
+        })
+    }
+
     pub fn program_bytes(&self) -> usize {
         self.instructions
             .len()
