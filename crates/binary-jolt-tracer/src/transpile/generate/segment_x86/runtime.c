@@ -209,15 +209,15 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             const int is_store = (flags & STEP_STORE) != 0;
             const uint64_t value = is_store && rd ? s->x[rd] : UINT64_C(0);
             const uint64_t meta = ((uint64_t)rs2 << 32) | domain;
-            const uint64_t row = base->source_row - rem;
+            const uint64_t site = site_idx | ((uint64_t)flags << 32);
             uint64_t loaded = 0;
             int error;
-            if (__builtin_expect((flags & 7) == 3, 1)) {
-                const uint64_t site = site_idx | ((uint64_t)(3 | (flags & STEP_STORE)) << 32);
-                error = jolt_base_access_inline(mem, site, a, value, imm, row, meta, &loaded);
+            if (__builtin_expect((flags & 7) == 3 && !((a + imm) & 7), 1)) {
+                error = jolt_base_access_inline(mem, site, a, value, imm,
+                                                base->source_row - rem, meta, &loaded);
             } else {
-                const uint64_t site = site_idx | ((uint64_t)flags << 32);
-                error = jolt_base_access_inline(mem, site, a, value, imm, row, meta, &loaded);
+                const X86AccessDesc desc = {.site = site, .meta = meta, .pc = ip, .imm = inst.imm};
+                error = jolt_x86_access_c(mem, &desc, a, value, rem, &loaded);
             }
             if (__builtin_expect(error != 0, 0)) {
                 s->pc = ip;
