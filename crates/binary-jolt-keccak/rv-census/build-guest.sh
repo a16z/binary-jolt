@@ -21,11 +21,14 @@ if [[ ! -f "$rust_source" ]]; then
   exit 1
 fi
 args=(--locked --manifest-path "$guest_dir/Cargo.toml" --target "$guest_dir/rv64im-census.json")
-if [[ -n ${BINARY_JOLT_NODE_CHUNK_CAP:-} ]]; then
-  # Keep build paths out of the ELF that identifies the registered node.
-  export CARGO_PROFILE_RELEASE_TRIM_PATHS=all
-  args+=(-Ztrim-paths)
-fi
+# The node builder and the standalone corpus both select this binary.
+for arg in "$@"; do
+  if [[ "$arg" == node-rv-verifier-guest || "$arg" == --bin=node-rv-verifier-guest ]]; then
+    export CARGO_PROFILE_RELEASE_TRIM_PATHS=all
+    args+=(-Ztrim-paths)
+    break
+  fi
+done
 
 case "${1:-}" in
   --tree)
