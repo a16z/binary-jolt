@@ -452,22 +452,21 @@ impl SourceLayout {
                 )
             }))
         };
-        let statics = match expanded.rows().and_then(|rows| rows.stream.as_ref()) {
-            Some(cache) => cache.source_fields(
+        let statics = if let Some(cache) = expanded.rows().and_then(|rows| rows.stream.as_ref()) {
+            cache.source_fields(
                 ctx,
                 self.static_operands,
                 static_words.len().div_ceil(4),
                 static_words,
                 pack,
-            ),
-            None => {
-                let packed = pack();
-                tracing::info_span!(
-                    "cuda.source.static.upload",
-                    bytes = packed.len() * size_of::<F128>()
-                )
-                .in_scope(|| upload(ctx, self.static_operands, &packed))
-            }
+            )
+        } else {
+            let packed = pack();
+            tracing::info_span!(
+                "cuda.source.static.upload",
+                bytes = packed.len() * size_of::<F128>()
+            )
+            .in_scope(|| upload(ctx, self.static_operands, &packed))
         }
         .map_err(device_error)?;
         let map = self.inc_map(ctx, r_bit)?;
