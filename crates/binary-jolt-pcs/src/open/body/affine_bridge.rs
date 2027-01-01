@@ -4,6 +4,7 @@
 //! bind, avoiding the unfolded `FoldedBridge.message` copy and halving live
 //! message storage before handing later rounds to [`AffineLevel`].
 
+mod suffix;
 use super::*;
 use crate::bridge::{PhiTables, DIRECT_PHI_ROWS};
 use crate::parallel::{par_init_chunks_exact_with_init, par_init_zip_chunks_exact, SliceWriter};
@@ -14,6 +15,7 @@ use binary_jolt_verifier::whir::projection::{Gather, Projection};
 use jolt_field::{Accumulator, WithAccumulator, F128};
 use rayon::prelude::*;
 use std::sync::Mutex;
+use suffix::Suffix;
 
 type ProductAccumulator = <F128 as WithAccumulator>::Accumulator;
 
@@ -132,6 +134,7 @@ fn add_products<const N: usize>(base: F128, terms: [[F128; 2]; N]) -> F128 {
 /// Level-0 bridge state for an affine first round: holds round 0's record and
 /// combined weights while deferring message materialization until round 0 folds.
 pub(super) struct FirstAffine {
+    suffix: Option<Box<Suffix>>,
     record: [F128; 4],
     weight: Vec<F128>,
     projection: Projection<F128>,
@@ -356,6 +359,7 @@ impl FirstAffine {
             .unwrap_or_else(|e| e.into_inner())
             .map(Accumulator::reduce);
         Ok(Self {
+            suffix: None,
             record,
             weight: weight.into_flattened(),
             projection,
@@ -413,6 +417,8 @@ impl FirstAffine {
                 part: WhirPart::Overflow,
             })?;
 
+        let suffix = Suffix::plan(rows, phi, low, high, samples, k)?.map(Box::new);
+        let kept = suffix.as_ref().map_or(rows.len(), |s| s.pairs);
         let sample_tables: [Option<(&[F128], &[F128])>; 2] = [
             samples.first().map(SampleWeight::tables),
             samples.get(1).map(SampleWeight::tables),
@@ -425,7 +431,7 @@ impl FirstAffine {
         let min_slabs = (MIN_TASK / slab_rows).max(1);
         let weight = par_init_chunks_exact_with_init::<[F128; 2], _>(
             WhirPart::CyclePoint,
-            rows.len(),
+            kept,
             slab_rows,
             min_slabs,
             || AffineSums {
@@ -454,6 +460,14 @@ impl FirstAffine {
                     for (lo, hi) in sample_tables.into_iter().flatten() {
                         Factor::new(hi[s_hi_idx])
                             .mul_add_slice(pairs[..slab_rows].as_flattened_mut(), lo);
+                    }
+                    if slab_base + slab_rows == kept {
+                        if let Some(t) = &suffix {
+                            let last = &mut pairs[slab_rows - half..slab_rows];
+                            for (dst, &w) in last.as_flattened_mut().iter_mut().zip(&t.extra) {
+                                *dst += w;
+                            }
+                        }
                     }
                     pairs
                 };
@@ -517,6 +531,7 @@ impl FirstAffine {
             .unwrap_or_else(|e| e.into_inner())
             .map(Accumulator::reduce);
         Ok(Some(Self {
+            suffix,
             record,
             weight: weight.into_flattened(),
             projection,
@@ -617,6 +632,7 @@ impl FirstAffine {
                 weight: self.weight,
             },
             OverflowCarry {
+                suffix: None,
                 projection: self.projection,
                 values: overflow,
                 spare: Vec::new(),
@@ -680,11 +696,14 @@ impl FirstAffine {
             level.set_edges(edges);
         }
 
+        if let Some(t) = &mut self.suffix {
+            t.point.push(a);
+        }
         let level_ref = &level;
         let (folded_message, sums) =
             par_init_zip_chunks_exact::<F128, F128, [ProductAccumulator; 4]>(
                 WhirPart::Rows,
-                expected_rows,
+                self.weight.len() / 2,
                 block_len,
                 &mut self.weight,
                 2 * block_len,
@@ -715,6 +734,7 @@ impl FirstAffine {
                 weight: self.weight,
             },
             OverflowCarry {
+                suffix: self.suffix,
                 projection: self.projection,
                 values: overflow,
                 spare: Vec::new(),
@@ -759,6 +779,7 @@ fn fold_weight_in_place(weight: &mut Vec<F128>, a: F128) {
 /// By linearity of `fold_overflow`, adding this to `AffineLevel`'s overflow
 /// from rounds `1..k` reproduces the exact full-level overflow.
 pub(super) struct OverflowCarry {
+    suffix: Option<Box<Suffix>>,
     projection: Projection<F128>,
     values: Vec<F128>,
     spare: Vec<F128>,
@@ -767,6 +788,9 @@ pub(super) struct OverflowCarry {
 
 impl OverflowCarry {
     pub(super) fn fold(&mut self, [a, b]: [F128; 2]) -> Result<(), WhirError> {
+        if let Some(t) = &mut self.suffix {
+            t.point.push(a);
+        }
         let lanes = self.lanes;
         let half = lanes / 2;
         let held = self.values.len() / lanes;
@@ -810,11 +834,18 @@ impl OverflowCarry {
         Ok(())
     }
 
-    pub(super) fn combine(mut self, affine_overflow: Vec<F128>) -> Vec<F128> {
+    pub(super) fn combine(
+        mut self,
+        affine_overflow: Vec<F128>,
+        state: &mut RoundState,
+    ) -> Result<Vec<F128>, WhirError> {
+        if let Some(t) = self.suffix {
+            t.restore(state)?;
+        }
         for (dst, src) in self.values.iter_mut().zip(affine_overflow) {
             *dst += src;
         }
-        self.values
+        Ok(self.values)
     }
 
     pub(super) fn into_vec(self) -> Vec<F128> {
@@ -833,17 +864,28 @@ mod tests {
     #[test]
     fn fused_affine_bridge_matches_dense_and_affine_level() {
         let mut rng = Words(0x7c1f_3a91_5e2b_8d47);
-        for (c, k, shared, sample_count) in [
-            (6, 1, false, 0),
-            (5, 2, false, 2),
-            (3, 4, false, 1),
-            (4, 3, true, 2),
-            (13, 4, false, 2),
+        for (c, k, shared, sample_count, prefix) in [
+            (6, 1, false, 0, None),
+            (5, 2, false, 2, None),
+            (3, 4, false, 1, None),
+            (4, 3, true, 2, None),
+            (13, 4, false, 2, None),
+            (17, 2, false, 0, Some(0)),
+            (14, 5, false, 2, Some(131_079)),
+            (11, 8, false, 1, Some(195_923)),
         ] {
             let total_symbols = 1usize << (c + k);
             let dim = c + k;
-            let rows = rng.rows(dim - 1);
-            let point_left = rng.elements(dim);
+            let mut rows = rng.rows(dim - 1).to_vec();
+            let mut point_left = rng.elements(dim);
+            if let Some(len) = prefix {
+                let last = rows[len];
+                rows[len..].fill(last);
+                if sample_count == 1 {
+                    point_left[4] = F128::from_raw(0);
+                    point_left[12] = F128::from_raw(1);
+                }
+            }
             let point_right = rng.elements(dim);
             let alpha_left = rng.element();
             let alpha_right = rng.element();
@@ -887,6 +929,7 @@ mod tests {
                 let t = BridgeTables::new(&point_left, alpha_left).unwrap();
                 FirstAffine::from_bridge(t, &rows, &samples, c, k, total_symbols).unwrap()
             };
+            assert_eq!(first.suffix.is_some(), prefix.is_some());
             let mut fused_records = vec![first.record()];
             let (fused_state, fused_overflow) = if k == 1 {
                 let (folded, carry) = first.fold(&rows, [responses[0].a, responses[0].b]).unwrap();
@@ -896,7 +939,7 @@ mod tests {
                 )
             } else {
                 let (mut fused_state, mut carry, mut level, rec) = first
-                    .fold_into_level(&rows, [responses[0].a, responses[0].b], false)
+                    .fold_into_level(&rows, [responses[0].a, responses[0].b], sample_count == 2)
                     .unwrap();
                 let mut cur = Some(rec);
                 for resp in &responses[1..] {
@@ -906,12 +949,13 @@ mod tests {
                 }
                 assert!(cur.is_none());
                 let (aff_overflow, _) = level.finish(&mut fused_state);
-                (fused_state, carry.combine(aff_overflow))
+                let overflow = carry.combine(aff_overflow, &mut fused_state).unwrap();
+                (fused_state, overflow)
             };
 
             assert_eq!(fused_records, ref_records);
-            assert_eq!(fused_state.message, ref_state.message);
-            assert_eq!(fused_state.weight, ref_state.weight);
+            assert!(fused_state.message == ref_state.message, "message k={k}");
+            assert!(fused_state.weight == ref_state.weight, "weights k={k}");
             assert_eq!(fused_overflow, ref_overflow);
         }
     }

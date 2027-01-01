@@ -8,11 +8,11 @@ use rayon::prelude::*;
 
 #[path = "affine.rs"]
 mod affine;
-pub(crate) use affine::level_block_len;
 pub(crate) use affine::AffineLevel;
 pub use affine::AffineResponse;
 #[cfg(feature = "test-utils")]
 pub use affine::{affine_level, AffineFolds};
+pub(crate) use affine::{level_block_len, BLOCK_LEN as MAX_AFFINE_BLOCK_LEN};
 
 type ProductAccumulator<F> = <F as WithAccumulator>::Accumulator;
 type FoldBuffers<F> = (Vec<F>, Vec<F>);

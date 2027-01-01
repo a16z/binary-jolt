@@ -428,7 +428,7 @@ impl<'a> Body<'a> {
             Fold::Affine(fold) => {
                 let (mut overflow, buffers) = fold.finish(&mut numeric.dense);
                 if let Some(carry) = self.carry_overflow.take() {
-                    overflow = carry.combine(overflow);
+                    overflow = carry.combine(overflow, &mut numeric.dense)?;
                 }
                 self.overflow = overflow;
                 buffers
