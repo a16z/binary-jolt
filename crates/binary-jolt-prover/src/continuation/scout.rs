@@ -964,7 +964,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         }
         let classes = budget.classes();
         let (chunk_slab_tx, chunk_slab_rx) = sync_channel::<SegmentData>(2);
-        let mut next_prefetch = 0;
+        let mut prefetch_successor = warm;
         let (offsets_tx, offsets_rx) = sync_channel::<Vec<u64>>(2);
         let cut_state_started = Instant::now();
         let start_checkpoint = scout.cut_state().checkpoint;
@@ -1028,25 +1028,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            // One slab can be in replay while a second is queued and a third is
-            // being written. Only fault a successor when no reader has returned one.
-            if warm
-                && next_prefetch < 2
-                && self.cutter.index == next_prefetch
-                && self.cutter.row_count() >= (1 << 24)
+            // Only cut zero has no predecessor to recycle. If the reader is still
+            // holding its slab at a later boundary, reserve_on sizes the next one.
+            if prefetch_successor && self.cutter.index == 0 && self.cutter.row_count() >= (1 << 24)
             {
-                next_prefetch += 1;
+                prefetch_successor = false;
                 if let Some(tx) = plan.slab_recycle.clone() {
-                    match chunk_slab_rx.try_recv() {
-                        Ok(slab) => {
-                            let _ = tx.try_send(slab);
-                        }
-                        Err(_) => {
-                            let _ = Builder::new().spawn_scoped(scope, move || {
-                                let _ = tx.try_send(initial.prefault());
-                            });
-                        }
-                    }
+                    let _ = Builder::new().spawn_scoped(scope, move || {
+                        let _ = tx.try_send(initial.prefault());
+                    });
                 }
             }
             let batch_cap = if probe_pool.is_some()
@@ -1433,8 +1423,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 let (tail, remainder, remaining_records) = {
                     let publish_started = Instant::now();
-                    let (mut data, mut versions) =
-                        scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+                    let spare = chunk_slab_rx.try_recv().ok();
+                    info_span!(
+                        "continuation.scout.boundary_slab",
+                        chunk = self.cutter.index,
+                        spare_bytes = spare.as_ref().map_or(0, SegmentData::heap_bytes),
+                        active_bytes = scout.data().heap_bytes()
+                    )
+                    .in_scope(|| {});
+                    let (mut data, mut versions) = scout.take_boundary_data_reusing(spare);
                     chunk_slab.add(&data);
                     let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
                     let first_cut = tail.checkpoints.len() as u64;
