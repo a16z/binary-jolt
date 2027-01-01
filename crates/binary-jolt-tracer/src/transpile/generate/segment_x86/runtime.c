@@ -198,26 +198,27 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
         const unsigned rs1 = (inst.meta >> 12) & 31U;
         const unsigned rs2 = (inst.meta >> 17) & 31U;
         const unsigned domain = (inst.meta >> 22) & 511U;
-        const unsigned end_or_repeat = inst.meta >> 31;
+        const unsigned repeats = inst.meta >> 31;
+        const uint32_t site_idx = inst.site_and_end & UINT32_C(0x7FFFFFFF);
+        const int is_last = (int)(inst.site_and_end >> 31);
         const uint64_t imm = (uint64_t)(int64_t)inst.imm;
         const uint64_t a = rs1 ? s->x[rs1] : UINT64_C(0);
         const uint64_t fallthrough = ip + 4;
 
         if (op >= STEP_ACCESS) {
-            const uint32_t site_idx = STEP_SITE(pos);
             const unsigned flags = op - STEP_ACCESS;
             const int is_store = (flags & STEP_STORE) != 0;
             const uint64_t value = is_store && rd ? s->x[rd] : UINT64_C(0);
             const uint64_t meta = ((uint64_t)rs2 << 32) | domain;
-            const uint64_t site = site_idx | ((uint64_t)flags << 32);
+            const uint64_t row = base->source_row - rem;
             uint64_t loaded = 0;
             int error;
-            if (__builtin_expect((flags & 7) == 3 && !((a + imm) & 7), 1)) {
-                error = jolt_base_access_inline(mem, site, a, value, imm,
-                                                base->source_row - rem, meta, &loaded);
+            if (__builtin_expect((flags & 7) == 3, 1)) {
+                const uint64_t site = site_idx | ((uint64_t)(3 | (flags & STEP_STORE)) << 32);
+                error = jolt_base_access_inline(mem, site, a, value, imm, row, meta, &loaded);
             } else {
-                const X86AccessDesc desc = {.site = site, .meta = meta, .pc = ip, .imm = inst.imm};
-                error = jolt_x86_access_c(mem, &desc, a, value, rem, &loaded);
+                const uint64_t site = site_idx | ((uint64_t)flags << 32);
+                error = jolt_base_access_inline(mem, site, a, value, imm, row, meta, &loaded);
             }
             if (__builtin_expect(error != 0, 0)) {
                 s->pc = ip;
@@ -229,7 +230,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             }
             --rem;
             ip = fallthrough;
-            if (end_or_repeat) {
+            if (is_last) {
                 return step_finish(s, rem_ptr, base, seg, ip, rem);
             }
             ++pos;
@@ -248,7 +249,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             case 60: taken = (a >= b); break;
             }
             const uint64_t target = ip + imm;
-            if (taken && end_or_repeat && target == ip) {
+            if (taken && repeats && target == ip) {
                 s->pc = ip;
                 *rem_ptr = rem;
                 return 6;
@@ -260,7 +261,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
 
         if (op == 61) {
             const uint64_t target = ip + imm;
-            if (end_or_repeat && target == ip) {
+            if (repeats && target == ip) {
                 s->pc = ip;
                 *rem_ptr = rem;
                 return 6;
@@ -273,7 +274,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
 
         if (op == 62) {
             const uint64_t next = (a + imm) & ~UINT64_C(1);
-            if (end_or_repeat && next == ip) {
+            if (repeats && next == ip) {
                 s->pc = ip;
                 *rem_ptr = rem;
                 return 6;
@@ -309,7 +310,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             segment_count(seg, domain);
             --rem;
             ip = fallthrough;
-            if (end_or_repeat) {
+            if (is_last) {
                 return step_finish(s, rem_ptr, base, seg, ip, rem);
             }
             ++pos;
@@ -370,7 +371,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
         segment_count(seg, domain);
         --rem;
         ip = fallthrough;
-        if (end_or_repeat) {
+        if (is_last) {
             return step_finish(s, rem_ptr, base, seg, ip, rem);
         }
         ++pos;
