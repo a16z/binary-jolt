@@ -933,6 +933,62 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         })
     }
 
+    fn try_plan_reserved_batch(
+        &mut self,
+        segments: &[Segment],
+        data: &SegmentData,
+        plan: &mut ExecutionPlan,
+        totals: &mut [u64],
+    ) -> Result<bool, ChunkingError> {
+        // The expander needs prefix counts at each task start.
+        if segments.len() > SEGMENTS_PER_TASK - plan.fragments.len() % SEGMENTS_PER_TASK {
+            return Ok(false);
+        }
+        let count = totals.len();
+        let records = |segment: &Segment| {
+            let start = usize::try_from(segment.census.record_start).ok()?;
+            data.record_counts.get(start..)?.get(..count)
+        };
+        totals.fill(0);
+        let mut rows = 0_usize;
+        let mut highest = 0;
+        for segment in segments {
+            let census = &segment.census;
+            let n = usize::try_from(census.rows).map_err(|_| ChunkingError::Dimension)?;
+            rows = rows.checked_add(n).ok_or(ChunkingError::Dimension)?;
+            highest = highest.max(census.highest_word);
+            let added = records(segment).ok_or(ChunkingError::Dimension)?;
+            for (total, &delta) in totals.iter_mut().zip(added) {
+                // Saturation exceeds every u32 reservation and forces individual checks.
+                *total = total.saturating_add(delta);
+            }
+        }
+        if rows > self.cutter.cycles - self.cutter.row_count() {
+            return Ok(false);
+        }
+        let (Some(budget), Some(joint)) = (&mut self.cutter.budget, &mut self.cutter.joint) else {
+            return Ok(false);
+        };
+        if !budget.try_accept_reserved_batch(segments, totals, joint) {
+            return Ok(false);
+        }
+        self.cutter.fold_aligned(rows, highest.saturating_add(1));
+        for segment in segments {
+            if let Some(caps) = &mut self.cutter.caps {
+                caps.accept_segment(
+                    &segment.census,
+                    records(segment).ok_or(ChunkingError::Dimension)?,
+                );
+            }
+            let entry_row = data.checkpoints[segment.entry as usize].row;
+            plan.add_fragment(segment, entry_row, None, None)?;
+        }
+        for (total, &delta) in plan.counts.iter_mut().zip(totals.iter()) {
+            *total += delta;
+        }
+        Ok(true)
+    }
+
     fn plan_execution_cached<'scope, E>(
         mut self,
         scope: &'scope Scope<'scope, '_>,
@@ -1024,6 +1080,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let mut chunk_span =
             Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
         let mut batch_segments = vec![Segment::default(); SCOUT_BATCH_SIZE];
+        let mut batch_counts = vec![0; count];
         // Resolve earlier speculative cuts before reporting a later segment error.
         let segment_result = loop {
             if self
@@ -1077,6 +1134,44 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 Ok(batch) => batch,
                 Err(error) => break Err(error),
             };
+            if let (Some(pool), Some(start)) = (probe_pool.as_mut(), base_start) {
+                // Only the deferred path requests more than one segment.
+                if produced > 1
+                    && scout.pending_refusal().is_none()
+                    && pending_batch.as_ref().is_none_or(|batch| {
+                        batch.segments.len() + produced <= MAX_PENDING_SEGMENTS && !pool.has_ready()
+                    })
+                {
+                    let segments = &batch_segments[..produced];
+                    let started = Instant::now();
+                    let accepted = self.try_plan_reserved_batch(
+                        segments,
+                        scout.data(),
+                        &mut plan,
+                        &mut batch_counts,
+                    )?;
+                    if accepted {
+                        timings.segments += produced;
+                        for (i, segment) in segments.iter().enumerate() {
+                            straddles += segment.census.straddles;
+                            if let Some(batch) = &mut pending_batch {
+                                batch.segments.push((
+                                    *segment,
+                                    SegmentStart {
+                                        entry: start.entry + i as u64,
+                                        ..start
+                                    },
+                                ));
+                            }
+                        }
+                    }
+                    timings.try_seg_ms += started.elapsed().as_secs_f64() * 1e3;
+                    if accepted {
+                        pool.finish_batch(produced);
+                        continue;
+                    }
+                }
+            }
             for i in 0..produced {
                 let segment = batch_segments[i];
                 let seg_start = base_start.map(|start| SegmentStart {
