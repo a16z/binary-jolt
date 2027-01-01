@@ -5,6 +5,7 @@ use super::{
 };
 use crate::residency::CpuResidency;
 use crate::source::layout::TraceLayout;
+use crate::source::ValidatedTrace;
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, KindSelector, Layout, LoweringInstruction, Mode,
     Variant,
@@ -753,4 +754,28 @@ fn literal_digits<D: DigitWord>() {
 fn trace_view_serves_literal_digits_at_both_widths() {
     literal_digits::<u64>();
     literal_digits::<u128>();
+}
+
+// keep: (c) repeated packed digits can precede a later change to a word read by just one router
+#[test]
+fn router_suffix_checks_the_selected_words_after_the_digit_boundary() {
+    let layout = Layout::new(1, 1, 0).unwrap();
+    let cycles = 1 << 15;
+    let boundary = 8191;
+    for marker in [256, 8190, 8191, 8192, 16_384, cycles - 65, cycles - 64] {
+        let mut host = columns::<u64>(cycles);
+        host.digits[boundary..].fill(1);
+        host.words[0][marker] = 29;
+        let t = Arc::new(build(&layout, host, view(&layout)).unwrap());
+        let trace = ValidatedTrace::new(t).unwrap();
+        let cut = if marker + 1 > cycles - 64 {
+            cycles
+        } else {
+            marker + 1
+        };
+        let columns = trace.source().digit_columns();
+        assert_eq!(trace.router_suffix(&[0], columns, true), cut.max(boundary));
+        assert_eq!(trace.router_suffix(&[0], 0, false), cut);
+        assert_eq!(trace.router_suffix(&[1], columns, true), boundary);
+    }
 }
