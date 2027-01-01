@@ -12,8 +12,8 @@
 //   mirror:   E3 sum_c mu_c C_c F_c
 // with the batching coefficients folded into A3, A5, Wb, Wr and mu at round 0.
 // Bits projects both linear forms and the packed address sequences at R0.
-// Identical sequences share products for the first three rounds. R3 decodes
-// in cycle order and writes the first bank for the remaining folds.
+// R0 and R3 group identical address sequences. R5 gathers the compact
+// endpoints in original order while binding the preceding challenge.
 
 #include "ram/wire.cuh"
 
@@ -213,15 +213,16 @@ __device__ __forceinline__ void put_pair(const Args& a, unsigned f, uint64_t i, 
   }
 }
 
+__device__ __forceinline__ F128 bind_pair(F128 x, F128 y, F128 r, F128Mul mul) {
+  const F128 d = f128_add(x, y);
+  return nonzero(d) ? f128_add(x, mul(r, d)) : x;
+}
+
 __device__ __forceinline__ void fold_four(const F128* src, uint64_t stride, uint64_t i, F128 r,
                                           F128Mul mul, F128& v0, F128& v1) {
   const uint64_t base = 4 * i;
-  v0 = src[bank_index(base, stride)];
-  v1 = src[bank_index(base + 2, stride)];
-  const F128 d0 = f128_add(v0, src[bank_index(base + 1, stride)]);
-  const F128 d1 = f128_add(v1, src[bank_index(base + 3, stride)]);
-  if (nonzero(d0)) v0 = f128_add(v0, mul(r, d0));
-  if (nonzero(d1)) v1 = f128_add(v1, mul(r, d1));
+  v0 = bind_pair(src[bank_index(base, stride)], src[bank_index(base + 1, stride)], r, mul);
+  v1 = bind_pair(src[bank_index(base + 2, stride)], src[bank_index(base + 3, stride)], r, mul);
 }
 
 __device__ __forceinline__ void fold_pair(const Args& a, unsigned f, uint64_t i, F128 r,
@@ -229,21 +230,16 @@ __device__ __forceinline__ void fold_pair(const Args& a, unsigned f, uint64_t i,
   fold_four(a.src + f * a.src_stride, a.src_stride, i, r, mul, v0, v1);
 }
 
-template <int Decoded>
 __device__ __forceinline__ void read_equality(const Args& a, unsigned f, uint64_t i, F128 r,
                                               F128Mul mul, F128& v0, F128& v1) {
   const unsigned slot = kLeading + chunk_tables(a) + f / 2 + (f == 5);
-  if constexpr (Decoded < 0) {
-    if (a.round >= kAnalyticRounds) {
-      fold_pair(a, slot, i, r, mul, v0, v1);
-      put_pair(a, slot, i, v0, v1);
-      return;
-    }
+  if (a.round >= kAnalyticRounds) {
+    fold_pair(a, slot, i, r, mul, v0, v1);
+    put_pair(a, slot, i, v0, v1);
+    return;
   }
   equality_pair(a, f, i, mul, v0, v1);
-  if constexpr (Decoded < 0) {
-    if (a.round + 1 == kAnalyticRounds) put_pair(a, slot, i, v0, v1);
-  }
+  if (a.round + 1 == kAnalyticRounds) put_pair(a, slot, i, v0, v1);
 }
 
 #include "reduce/native_coefficients.cuh"
@@ -378,17 +374,17 @@ extern "C" int bjg_natives_group(const Args* args, void* stream) {
 
 template <int N>
 int launch_native_round(const Args& a, cudaStream_t stream) {
+  using natives::RoundKind;
+  using natives::round_kernel;
   const dim3 blocks = a.blocks;
-  if (!a.decoded)
-    natives::round_kernel<-1, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 0)
-    natives::round_kernel<0, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 1)
-    natives::round_kernel<1, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if (a.round == 2)
-    natives::round_kernel<2, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  if (a.decoded)
+    round_kernel<RoundKind::Decode, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  else if (a.round == 4 && a.lo_bits >= 5)
+    round_kernel<RoundKind::Compact, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+  else if (a.round == 5 && a.lo_bits >= 5)
+    round_kernel<RoundKind::Gather, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
   else
-    natives::round_kernel<3, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
+    round_kernel<RoundKind::Dense, N><<<blocks, kBlockThreads, 0, stream>>>(a, multiplier());
   return cudaGetLastError();
 }
 
@@ -400,6 +396,8 @@ extern "C" int bjg_natives_bits(const Args* args, void* stream) {
     natives::bits_kernel<1><<<args->blocks, kBlockThreads, 0, s>>>(*args, multiplier());
   else if (args->round == 2)
     natives::bits_kernel<2><<<args->blocks, kBlockThreads, 0, s>>>(*args, multiplier());
+  else if (args->round == 4)
+    natives::bits_kernel<4><<<args->blocks, kBlockThreads, 0, s>>>(*args, multiplier());
   else
     natives::bits_kernel<3><<<args->blocks, kBlockThreads, 0, s>>>(*args, multiplier());
   return cudaGetLastError();
