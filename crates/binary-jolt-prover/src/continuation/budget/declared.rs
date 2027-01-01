@@ -3,7 +3,7 @@
 
 use super::{
     check_family_rows, reservation::rounded, ChunkCensus, DynamicRam, JointBudget, JointRam,
-    RecordBudget, RecordUpdates,
+    RecordBudget,
 };
 use binary_jolt_arith::{
     family::capacity::{CapacityError, RecordEntries},
@@ -165,7 +165,7 @@ impl ChunkCensus {
 /// Outcome of classifying one segment for off-thread joint admission verification.
 pub(in crate::continuation) enum DeferredSegment {
     /// Segment stayed inside already-checked buckets and RAM exponent, and is committed.
-    FastAccepted { updates: RecordUpdates },
+    FastAccepted { any_added: bool },
     /// Segment requires checking these exact `(census, ram_bits)` probes off-thread.
     NeedProbes {
         joint: Box<JointBudget>,
@@ -352,8 +352,8 @@ impl RecordBudget {
         if added.len() != self.counts.len() {
             return DeferredSegment::SyncRequired;
         }
-        if let Some(updates) = self.try_fast_accept_segment(census, added, joint) {
-            return DeferredSegment::FastAccepted { updates };
+        if let Some(any_added) = self.try_fast_accept_segment(census, added, joint) {
+            return DeferredSegment::FastAccepted { any_added };
         }
         if joint.checked && self.reservation.is_none() {
             if let Some(m_added) = self.check_added(added, true) {
@@ -365,9 +365,7 @@ impl RecordBudget {
                 };
                 if ram_ok {
                     self.add_counts(added, m_added);
-                    return DeferredSegment::FastAccepted {
-                        updates: RecordUpdates::all(added),
-                    };
+                    return DeferredSegment::FastAccepted { any_added: true };
                 }
             }
         }
@@ -395,9 +393,7 @@ impl RecordBudget {
                 ram.access = ram.access.max(DynamicRam::word_bits(census.highest_word));
             }
             self.add_counts(added, m_added);
-            return DeferredSegment::FastAccepted {
-                updates: RecordUpdates::all(added),
-            };
+            return DeferredSegment::FastAccepted { any_added: true };
         }
         if transitions > 1 {
             if let Some(probes) = self.collect_domain_ladder(added, joint, ram_after) {

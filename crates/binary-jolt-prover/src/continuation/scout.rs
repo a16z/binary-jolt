@@ -1147,15 +1147,19 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 return Err(ChunkingError::Dimension.into());
                             };
                             match self.cutter.classify_deferred_segment(census, added) {
-                                DeferredSegment::FastAccepted { updates } => {
+                                DeferredSegment::FastAccepted { any_added } => {
                                     if let Some(batch) = pending_batch.as_mut() {
                                         let Some(start) = seg_start else {
                                             return Err(ChunkingError::Dimension.into());
                                         };
                                         batch.segments.push((segment, start));
                                     }
-                                    plan.add_fragment(&segment, entry_row, None, None)?;
-                                    updates.apply(&mut plan.counts, added);
+                                    plan.add_fragment(
+                                        &segment,
+                                        entry_row,
+                                        None,
+                                        any_added.then_some(added),
+                                    )?;
                                     if pending_batch.is_some() && pool.has_ready() {
                                         pool.poll_nonblocking();
                                         if pool.worker_failed || pool.rejected {
@@ -2496,8 +2500,17 @@ impl ExecutionPlan {
             output_offset,
         });
         if let Some(counts) = counts {
-            for (total, &delta) in self.counts.iter_mut().zip(counts) {
-                *total += delta;
+            let (total_chunks, total_tail) = self.counts.as_chunks_mut::<8>();
+            let (seg_chunks, seg_tail) = counts.as_chunks::<8>();
+            for (tc, sc) in total_chunks.iter_mut().zip(seg_chunks) {
+                if sc.iter().fold(0_u64, |acc, &v| acc | v) != 0 {
+                    for (t, &s) in tc.iter_mut().zip(sc) {
+                        *t += s;
+                    }
+                }
+            }
+            for (t, &s) in total_tail.iter_mut().zip(seg_tail) {
+                *t += s;
             }
         }
         Ok(())
