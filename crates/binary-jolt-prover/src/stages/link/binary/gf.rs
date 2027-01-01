@@ -373,11 +373,11 @@ pub fn member(
     };
     let committed = || {
         let end = pointer_end(pointers, live, &zero_columns);
-        let high_end = high.bits[live..]
-            .par_iter()
+        let high_end = (live..high.bits.len())
+            .into_par_iter()
             .with_min_len(4096)
-            .rposition(|&word| word != 0)
-            .map_or(live, |last| live + last + 1);
+            .find_last(|&rank| high.bits[rank] != 0)
+            .map_or(live, |last| last + 1);
         reduction
             .reads()
             .par_iter()
