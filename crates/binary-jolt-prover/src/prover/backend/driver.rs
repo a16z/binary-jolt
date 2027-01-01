@@ -5,9 +5,9 @@ use crate::commitment::driver::Commitment;
 use crate::plane::TraceRef;
 
 pub(crate) struct TraceSource<'a, D: DigitWord> {
-    pub rows: &'a Arc<[BitsRow]>,
     pub trace: TraceRef<'a, D>,
-    pub rects: &'a [Rect],
+    pub proof: ProofScope,
+    pub family: Option<&'a FamilyWitness>,
     pub defer: bool,
 }
 
@@ -57,7 +57,10 @@ impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<
         source: TraceSource<'_, D>,
         transcript: &mut T,
     ) -> Result<(Commitment<S>, Self::Oracle), PcsDispatchError> {
-        let (commitment, state) = S::commit_trace(commit, source.rows, transcript)?;
+        let rows = source.trace.plane_view().bits.host().map_err(|error| {
+            PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
+        })?;
+        let (commitment, state) = S::commit_trace(commit, rows, transcript)?;
         let state = if source.defer {
             S::defer_trace(state)
         } else {
@@ -102,10 +105,9 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
             TraceCommitInput {
                 checked,
                 commit,
-                rows: source.rows,
-                compact: source.trace.compact_ingress_inputs(source.rows),
-                rects: source.rects,
-                reader: source.trace.try_reader(),
+                trace: source.trace,
+                proof: source.proof,
+                family: source.family,
                 defer: source.defer,
             },
             transcript,

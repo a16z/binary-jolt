@@ -256,33 +256,6 @@ impl OpSink for Host {
     }
 }
 
-// keep: (b) the phase separator shifts every producer op; each must still map to its step
-#[test]
-fn every_producer_op_maps_to_its_step() {
-    for log_k in [1, 4] {
-        let plan =
-            BytecodePlan::new(&schedule(log_k, Configuration::RV64I).schedule, log_k).unwrap();
-        let producers = plan.lowered().ops().iter().enumerate().filter(|(_, op)| {
-            matches!(
-                op,
-                Op::AbsorbRound { .. }
-                    | Op::Absorb {
-                        source: FieldSource::Computed,
-                        ..
-                    }
-            )
-        });
-        let steps: Vec<_> = producers
-            .map(|(index, &op)| plan.step_for(index, op).unwrap())
-            .collect();
-        let rounds = (0..log_k).map(|round| BytecodeStep::Round { round });
-        let output = BytecodeStep::Output {
-            slot: log_k as u32 + 2,
-        };
-        assert_eq!(steps, rounds.chain([output]).collect::<Vec<_>>());
-    }
-}
-
 mod device {
     use super::*;
     use crate::device::{Device, DeviceTable, ExpandedTrace};

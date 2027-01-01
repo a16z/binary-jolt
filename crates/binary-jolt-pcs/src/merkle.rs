@@ -219,7 +219,7 @@ impl MerkleBuilder {
 }
 
 /// Hashes the leaves of `leaf_bytes` bytes each in `bytes` into `outputs`.
-fn hash_leaves(
+pub(crate) fn hash_leaves(
     suite: HashSuite,
     bytes: &[u8],
     leaf_bytes: usize,
@@ -367,64 +367,6 @@ impl MerkleTree {
             })?;
             return builder.finish(suite);
         }
-        Self::hash_subtrees(
-            suite,
-            num_leaves,
-            |_| (),
-            |(), first, outputs| {
-                let input = &data[first * leaf_bytes..(first + outputs.len()) * leaf_bytes];
-                hash_leaves(suite, input, leaf_bytes, outputs)
-            },
-        )
-    }
-
-    /// Build from `num_leaves` leaves of `leaf_bytes` bytes each, which
-    /// `write(index, bytes)` serializes. Batches of leaves hash in parallel
-    /// from per-thread buffers, without a copy of the whole input. The buffers
-    /// are reused, so `write` must overwrite every byte of `bytes`.
-    /// `num_leaves` must be a positive power of two and `leaf_bytes` nonzero.
-    pub fn from_leaf_bytes(
-        suite: HashSuite,
-        num_leaves: usize,
-        leaf_bytes: usize,
-        write: impl Fn(usize, &mut [u8]) + Sync,
-    ) -> Result<Self, WhirError> {
-        if leaf_bytes == 0 {
-            return Err(WhirError::Shape {
-                part: WhirPart::Leaves,
-                expected: 1,
-                actual: 0,
-            });
-        }
-        Self::hash_subtrees(
-            suite,
-            num_leaves,
-            |group| {
-                try_vec(
-                    WhirPart::Leaves,
-                    checked_product(WhirPart::Leaves, &[group, leaf_bytes])?,
-                )
-            },
-            |bytes, first, outputs| {
-                let bytes = bytes.as_mut().map_err(|error| error.clone())?;
-                bytes.resize(outputs.len() * leaf_bytes, 0);
-                for (i, leaf) in bytes.chunks_exact_mut(leaf_bytes).enumerate() {
-                    write(first + i, leaf);
-                }
-                hash_leaves(suite, bytes, leaf_bytes, outputs)
-            },
-        )
-    }
-
-    /// Builds the tree over `num_leaves` leaves in parallel groups of at most
-    /// 1024, where `leaves(state, first, outputs)` hashes the group from leaf
-    /// `first` with a per-thread `init(group size)`.
-    fn hash_subtrees<S>(
-        suite: HashSuite,
-        num_leaves: usize,
-        init: impl Fn(usize) -> S + Sync + Send,
-        leaves: impl Fn(&mut S, usize, &mut SliceWriter<'_, Digest>) -> Result<(), WhirError> + Sync,
-    ) -> Result<Self, WhirError> {
         let mut builder = MerkleBuilder::new(num_leaves)?;
         #[cfg(feature = "test-utils")]
         let work_capture = work::capture();
@@ -432,11 +374,13 @@ impl MerkleTree {
         builder.fill_subtrees(subtree_log, |subtrees| {
             subtrees.fill_next_par_with_init(
                 num_leaves >> subtree_log,
-                || init(1 << subtree_log),
-                |state, group, outputs| {
+                || (),
+                |(), group, outputs| {
                     #[cfg(feature = "test-utils")]
                     let _work_guard = work_capture.enter();
-                    leaves(state, group << subtree_log, outputs)
+                    let first = group << subtree_log;
+                    let input = &data[first * leaf_bytes..(first + outputs.len()) * leaf_bytes];
+                    hash_leaves(suite, input, leaf_bytes, outputs)
                 },
                 |layer, out| {
                     #[cfg(feature = "test-utils")]
@@ -953,25 +897,6 @@ mod tests {
         assert!(MerkleTree::build(suite, &data, 0).is_err());
         assert!(MerkleTree::build(suite, &data, 15).is_err());
         assert!(MerkleTree::build(suite, &data[..48], 16).is_err());
-        assert!(matches!(
-            MerkleTree::from_leaf_bytes(suite, 1, 0, |_, _| {}),
-            Err(WhirError::Shape {
-                part: WhirPart::Leaves,
-                ..
-            })
-        ));
-        assert!(matches!(
-            MerkleTree::from_leaf_bytes(suite, 1, usize::MAX, |_, _| {}),
-            Err(WhirError::Allocation {
-                part: WhirPart::Leaves
-            })
-        ));
-        assert!(matches!(
-            MerkleTree::from_leaf_bytes(suite, 1usize << (usize::BITS - 1), 32, |_, _| {}),
-            Err(WhirError::LengthOverflow {
-                part: WhirPart::Digests
-            })
-        ));
     }
 
     // keep: (d) Merkle proof reproducibility across thread counts

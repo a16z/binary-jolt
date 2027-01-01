@@ -1,19 +1,25 @@
 //! Dispatch each proof stage through its bound CUDA session.
 
-use super::pcs::CompactCommitInput;
 use super::*;
+use crate::bitz::pack::x_ingress::scatter_bigint_bands_on_device;
 use crate::device::schedule::preparation_pool;
+use crate::device::schedule::router_slots::device_gather::crossing_bit_sums;
 use crate::device::whir::FoldedAuxiliaryOracle;
+use crate::device::DeviceTable;
 use binary_jolt_arith::linear::{EquationError, Unsupported};
+use binary_jolt_prover::family::DeviceBigintClaim;
 use binary_jolt_prover::prover::backend::{
-    KeccakNativeProof, KeccakProverError, PortPartition, RoutedClaims,
+    KeccakNativeProof, KeccakProverError, RoutedClaims, ShardPartition,
 };
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
+use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
+use binary_jolt_verifier::continuation::Continuation;
+use jolt_field::F128;
 
 impl CudaSession<'_> {
     fn device_shards_stream<T: PreparedTranscript>(
         &self,
-        partitions: &[PortPartition<'_>],
+        partitions: &[ShardPartition<'_>],
         events: &RamPortEvents,
         (transcript, vectors): (&mut T, &mut VectorProver),
         wire: &mut WireOutput,
@@ -62,7 +68,7 @@ impl CudaSession<'_> {
         let admitted = AdmittedArithmetic::from_checked(checked).map_err(device)?;
         let strict = self.is_strict();
         let joint = admitted.is_bigint_route();
-        let bigint_input = matches!(&input, BitzInput::Bigint { .. });
+        let bigint_input = matches!(&input, BitzInput::Bigint { .. } | BitzInput::Device);
         let placed_layout = self.shape.bitz_layouts_for(checked.families());
         // `prove_strict_bigint_with_keccak` records the stage for live shared ticks.
         let tracked_by_ticks = admitted.has_live_arithmetic()
@@ -159,6 +165,14 @@ impl ProvingBackend for CudaSession<'_> {
                 strict_release_configuration_capability(configuration).map_err(device)?;
                 Ok(QueryOut::Unit)
             }
+            BackendQuery::CrossingBitSums {
+                checked,
+                proof,
+                slot,
+                tiles,
+            } => self
+                .crossing_bit_sums(checked, proof, slot, tiles)
+                .map(QueryOut::CrossingBitSums),
             BackendQuery::HasResidentPorts { checked, proof } => {
                 Ok(QueryOut::Bool(self.has_resident_ports_for(checked, proof)))
             }
@@ -193,17 +207,10 @@ impl ProvingBackend for CudaSession<'_> {
         input: TraceCommitInput<'_, '_, S, D>,
         transcript: &mut T,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-        self.ingress_and_commit_compact_stream(
-            input.checked,
-            input.commit,
-            CompactCommitInput {
-                rows: input.rows,
-                compact: input.compact,
-                rects: input.rects,
-                reader: input.reader,
-            },
-            transcript,
-        )
+        let rows = self
+            .prepare_batch_replay(input.checked, input.proof, input.witness(), input.family)
+            .map_err(scheme)?;
+        self.commit_resident_trace_impl(input.commit, rows, transcript)
     }
 
     fn open_trace<S: BitsCommitmentProver, T: PreparedTranscript>(
@@ -297,35 +304,18 @@ impl ProvingBackend for CudaSession<'_> {
         op: FrontOp<'_, '_, '_, S, T, D, Self::Sink>,
     ) -> Result<FrontOut, BinaryJoltProverError> {
         match op {
-            FrontOp::PrepareIntegerTrace { kernels, witness } => {
+            FrontOp::PrepareIntegerTrace {
+                kernels,
+                witness: _,
+            } => {
                 if self.is_strict() && self.shape.has_bitz_layouts() {
-                    let native = witness.bits().map_err(device)?;
-                    let proof = self.scoped(|binding| {
-                        binding
-                            .rows
-                            .as_ref()
-                            .and_then(Weak::upgrade)
-                            .is_some_and(|rows| ptr::eq(rows.as_ptr(), native.as_ptr()))
-                    })?;
-                    proof.track(Stage::Expand, || {
-                        proof.bind_scope(kernels.session().proof_scope())?;
-                        let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-                        drop(slot.take());
-                        let missing = || {
-                            device(CudaError::Stage {
-                                stage: "trace.expand",
-                            })
-                        };
-                        let staged = self.rows_for_expansion(native).ok_or_else(missing)?;
-                        let expanded = self
-                            .measure(4, || {
-                                proof.expand_trace(kernels, witness, native, staged, None)
-                            })?
-                            .ok_or_else(missing)?;
-                        *slot = Some(expanded);
-                        self.record(4);
-                        Ok::<(), BinaryJoltProverError>(())
-                    })?;
+                    let scope = kernels.session().proof_scope();
+                    if !self
+                        .with_expanded_trace(|trace| trace.belongs_to_proof(scope))
+                        .unwrap_or(false)
+                    {
+                        return Err(self.fail_device_stage("trace.expand"));
+                    }
                 }
                 Ok(FrontOut::Unit)
             }
@@ -426,8 +416,8 @@ impl ProvingBackend for CudaSession<'_> {
 
     fn with_outer_preparation<S: BitsCommitmentScheme, R>(
         &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
+        _checked: &CheckedInputs<'_, S>,
+        _proof: ProofScope,
         witness: BinaryWitnessView<'_>,
         prove: impl FnOnce() -> Result<R, BinaryJoltProverError>,
     ) -> Result<R, BinaryJoltProverError> {
@@ -437,40 +427,12 @@ impl ProvingBackend for CudaSession<'_> {
         let pool = preparation_pool().map_err(device)?;
         let layout = witness.layout();
         let rows = witness.bytecode().rows();
-        let ports = witness.ram_port_events();
-        let upload = self
-            .shape
-            .router_layouts_for(checked.families())
-            .crossings
-            .as_ref()
-            .filter(|_| {
-                layout.configuration().zicclsm() && self.crossing_maps_for(proof).is_none()
-            });
-        let mut crossings = None;
-        let run = pool.in_place_scope(|tasks| {
+        pool.in_place_scope(|tasks| {
             if let Some(cache) = self.stream.as_deref() {
                 tasks.spawn(move |_| outer::prepare_descriptor(cache, layout, rows));
             }
-            if let Some(upload) = upload {
-                let output = &mut crossings;
-                tasks.spawn(move |_| {
-                    let _span = tracing::info_span!("cuda.outer.crossing_input").entered();
-                    *output = upload.prepare_input(ports).ok();
-                });
-            }
             prove()
-        })?;
-        if let Some(input) = crossings {
-            let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(trace) = slot.as_mut().filter(|trace| trace.belongs_to_proof(proof)) {
-                let slot = trace
-                    .crossing_input
-                    .get_mut()
-                    .unwrap_or_else(PoisonError::into_inner);
-                *slot = Some(input);
-            }
-        }
-        Ok(run)
+        })
     }
 
     fn prove_batch<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
@@ -490,53 +452,24 @@ impl ProvingBackend for CudaSession<'_> {
                 let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
                 let proof = self.for_proof(checked)?;
                 proof.bind_scope(kernels.session().proof_scope())?;
-                let early = self.is_strict()
-                    && checked.families().has_integer_records()
-                    && self.shape.bitz_layouts_for(checked.families()).is_some();
-                let expanded = if early {
-                    slot.take_if(|trace| trace.belongs_to_proof(kernels.session().proof_scope()))
-                } else {
-                    drop(slot.take());
-                    let native = witness.bits().ok();
-                    let staged = native.and_then(|native| self.rows_for_expansion(native));
-                    proof.track(Stage::Expand, || {
-                        let expanded = self.measure(4, || match (native, staged) {
-                            (Some(native), Some(staged)) => proof.expand_trace(
-                                kernels,
-                                witness,
-                                native,
-                                staged,
-                                Some(checked.families()),
-                            ),
-                            _ => Ok(None),
-                        })?;
-                        if expanded.is_none() {
-                            return Err(self.fail_device_stage("trace.expand"));
-                        }
-                        Ok::<_, BinaryJoltProverError>(expanded)
-                    })?
-                };
+                let expanded = slot
+                    .take_if(|trace| trace.belongs_to_proof(kernels.session().proof_scope()))
+                    .ok_or_else(|| self.fail_device_stage("trace.expand"))?;
                 let proved = proof.track(Stage::Outer, || {
                     self.measure(3, || {
-                        if early && expanded.is_none() {
-                            return Err(self.fail_device_stage("trace.expand"));
-                        }
                         proof.prove_outer(
                             checked,
                             kernels,
                             witness,
                             transcript,
                             vectors,
-                            expanded.as_ref(),
+                            Some(&expanded),
                             wire,
                             sends,
                         )
                     })
                 })?;
-                if expanded.is_some() && !early {
-                    self.record(4);
-                }
-                *slot = expanded;
+                *slot = Some(expanded);
                 Ok(BatchOut::Outer(Box::new(proved)))
             }
             BatchOp::RouterSlots {
@@ -692,18 +625,6 @@ impl ProvingBackend for CudaSession<'_> {
                         sends,
                     )
                 });
-                if let Some(gate) = self
-                    .reduce_gate
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take()
-                {
-                    if result.is_ok() && self.context.record_after_reduce().is_ok() {
-                        gate.signal_ready();
-                    } else {
-                        gate.cancel();
-                    }
-                }
                 if result.is_err() {
                     self.invalidate_strict_bigint();
                 }
@@ -734,61 +655,353 @@ impl ProvingBackend for CudaSession<'_> {
 }
 
 impl CudaSession<'_> {
-    pub(super) fn checked_ingress<S: BitsCommitmentScheme>(
+    fn crossing_bit_sums<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
-        stage: impl FnOnce() -> Result<CudaResidentRows, BinaryJoltProverError>,
-    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
-        let digest = *checked.preprocessing().program().binding_digest();
-        self.track_ingress(checked, || {
-            let _hosted_ports = self
-                .shape
-                .memory_layouts_for(checked.families())
-                .check_hosted_port_capability(checked)
-                .inspect_err(|_| telemetry::decline("ingress.capability", true))
-                .map_err(device)?;
-            let configuration = checked.layout().configuration();
-            strict_release_configuration_capability(configuration)
-                .inspect_err(|_| telemetry::decline("ingress.capability", true))
-                .map_err(device)?;
-            if self.shape.outer_products_for(checked.families()).is_none() {
-                virtual_operand_capability(checked.families())
-                    .inspect_err(|_| telemetry::decline("ingress.capability", true))
-                    .map_err(device)?;
-            }
-            self.shape
-                .check_binding(checked)
-                .inspect_err(|_| telemetry::decline("ingress.binding", true))
-                .map_err(device)?;
-            if configuration.zbc()
-                && !self
-                    .shape
-                    .router_layouts_for(checked.families())
-                    .covers_binary(checked.layout(), !checked.families().binary().is_empty())
-            {
-                telemetry::decline("ingress.capability", true);
-                return Err(device(CudaError::Configuration { configuration }));
-            }
-            if self
-                .proofs
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .program
-                .is_some_and(|prior| prior != digest)
-            {
-                telemetry::decline("ingress.program", true);
-                return Err(device(CudaError::Continuation));
-            }
-            if self.shape.requires_device() {
-                self.bind_whir_program(checked)?;
-            }
-            if self.shape.is_strict_release() {
-                let _ = self.begin_strict_release_cut(checked.families().clone())?;
-            }
-            let _span = tracing::info_span!("cuda.ingress").entered();
-            self.release_retired_front();
-            self.measure(0, stage)
+        proof: ProofScope,
+        slot: usize,
+        tiles: &[OmegaTensor],
+    ) -> Result<Vec<F128>, BinaryJoltProverError> {
+        let session = self.for_proof(checked)?;
+        session.bind_scope(proof)?;
+        let layout = session
+            .shape
+            .router_layouts_for(checked.families())
+            .crossing_prefix
+            .get(slot)
+            .copied()
+            .flatten()
+            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+        session.with_router_trace(proof, |trace| {
+            crossing_bit_sums(&session.context, trace, slot, tiles, layout)
         })
+    }
+
+    pub(super) fn require_exec_rows(
+        &self,
+        exec_id: Option<DeviceExecId>,
+    ) -> Result<DeviceExecId, BinaryJoltProverError> {
+        exec_id.ok_or_else(|| self.fail_device_stage("ingress"))
+    }
+
+    fn prepare_batch_replay<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+        proof: ProofScope,
+        witness: BinaryWitnessView<'_>,
+        family: Option<&FamilyWitness>,
+    ) -> Result<CudaResidentRows, BinaryJoltProverError> {
+        let exec_id = self.require_exec_rows(witness.device_exec_id())?;
+        let mut pending = self
+            .staged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pending_device_exec
+            .take()
+            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+        #[cfg(any(test, feature = "test-utils"))]
+        let diag = self.diagnostic();
+        #[cfg(not(any(test, feature = "test-utils")))]
+        let diag = false;
+        let digest = *checked.preprocessing().program().binding_digest();
+        let (result, ingress_events) = run_observed(diag, || {
+            observe_batch(Stage::Ingress, || {
+                self.admit_ingress_checked(checked)?;
+                let expected_cycles = 1_usize
+                    .checked_shl(
+                        u32::try_from(checked.log_T())
+                            .map_err(|_| device(FoldedWhirError::Geometry))?,
+                    )
+                    .ok_or_else(|| device(FoldedWhirError::Geometry))?;
+                let expected_native = expected_cycles
+                    .checked_mul(1_usize << checked.layout().log_sheets())
+                    .ok_or_else(|| device(FoldedWhirError::Geometry))?;
+                let expected_total = 1_usize
+                    .checked_shl(
+                        u32::try_from(checked.families().placement().log_rows())
+                            .map_err(|_| device(FoldedWhirError::Geometry))?,
+                    )
+                    .ok_or_else(|| device(FoldedWhirError::Geometry))?;
+                let expected_cut = checked.continuation().map_or(0, Continuation::index);
+                if exec_id != pending.exec_id
+                    || pending.exec_id.program != digest
+                    || pending.exec_id.cut != expected_cut
+                    || pending.exec_id.arena_generation != pending.claimed.generation()
+                    || pending.cycles != expected_cycles
+                    || pending.native_rows != expected_native
+                    || pending.total_rows != expected_total
+                    || witness.cycle_count() != expected_cycles
+                    || !pending.claimed.belongs_to(self.context.whir_workspace())
+                {
+                    return Err(device(FoldedWhirError::Binding));
+                }
+                self.measure(0, || {
+                    let _span = tracing::info_span!("cuda.ingress.overlay").entered();
+                    #[cfg(feature = "test-utils")]
+                    crate::device::mark_vram(
+                        "ingress",
+                        self.context.device().copy.addr(),
+                        self.context.scratch().addr(),
+                        pending.claimed.generation(),
+                    );
+                    let has_bigint = checked.families().has_bigint_records();
+                    self.place_replay(
+                        checked,
+                        proof,
+                        witness,
+                        family,
+                        (&mut pending.arena, &mut pending.expanded),
+                        (pending.rows_offset, pending.native_rows, pending.total_rows),
+                    )?;
+                    let scratch = pending.arena.into_scratch();
+                    let bigint_claim = if has_bigint {
+                        let placement = checked
+                            .families()
+                            .bigint_placement()
+                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        let resident = self
+                            .resident_bigint_session(proof)
+                            .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                        let views = resident.views();
+                        if let Err(err) = scatter_bigint_bands_on_device(
+                            &self.context,
+                            pending.rows_offset,
+                            pending.total_rows,
+                            placement,
+                            &views,
+                            &scratch,
+                        ) {
+                            self.clear_attached_bigint(Some(proof));
+                            return Err(device(err));
+                        }
+                        Some(DeviceBigintClaim::new(pending.exec_id, *placement.counts()))
+                    } else {
+                        None
+                    };
+                    if let Some(fam) = family {
+                        fam.validate_device_placement(
+                            checked.families(),
+                            pending.exec_id,
+                            bigint_claim.as_ref(),
+                        )?;
+                    }
+                    telemetry::attribute_local_h2d(pending.exec_h2d_bytes);
+                    pending.claimed.mark_staged();
+                    Ok::<(), BinaryJoltProverError>(())
+                })
+            })
+        });
+        let mut history = self.proofs.lock().unwrap_or_else(PoisonError::into_inner);
+        let proof_id = history.proofs.len();
+        let mut events = ingress_events;
+        if result.is_ok() {
+            events.extend(pending.exec_events);
+        }
+        history.proofs.push(ProofExecution {
+            #[cfg(any(test, feature = "test-utils"))]
+            session: self.session_id(),
+            proof: proof_id,
+            cut: checked.continuation().map(|header| header.index()),
+            scope: result.is_ok().then_some(proof),
+            integer: checked.families().has_integer_records()
+                || checked.families().has_bigint_records(),
+            image: checked.preprocessing().key().is_some() && !checked.role().has_input(),
+            #[cfg(any(test, feature = "test-utils"))]
+            diagnostic: diag,
+            events,
+        });
+        result?;
+        if self.stream.is_some() {
+            history.program = Some(digest);
+        }
+        history
+            .pending
+            .retain(|entry| entry.admission.strong_count() != 0 && entry.is_live());
+        history.pending.push(ProofBinding {
+            ram_ports: Default::default(),
+            compact_ports: Default::default(),
+            rows: None,
+            device_only: true,
+            admission: Arc::downgrade(checked.shared_io()),
+            proof: proof_id,
+            #[cfg(any(test, feature = "test-utils"))]
+            diagnostic: diag,
+            thread: std::thread::current().id(),
+            history: Arc::downgrade(&self.proofs),
+        });
+        drop(history);
+        let existing = self.reserved_replay_invocation(proof);
+        self.clear_proof_router_state();
+        let invocation = match existing {
+            Some(invocation) => invocation,
+            None => crate::device::schedule::ram::ports::next_invocation().map_err(device)?,
+        };
+        self.reserve_replay_invocation(proof, invocation);
+        *self.expanded.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(pending.expanded.bind_proof(proof));
+        self.record(0);
+        Ok(CudaResidentRows {
+            proof: Some(proof_id),
+            claimed: pending.claimed,
+            host: None,
+            row_count: pending.total_rows,
+        })
+    }
+
+    pub(super) fn place_replay<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+        proof: ProofScope,
+        witness: BinaryWitnessView<'_>,
+        family: Option<&FamilyWitness>,
+        (arena, expanded): (&mut ExecSidecarArena, &mut ExpandedTrace),
+        (rows_offset, native_rows, total_rows): (u64, usize, usize),
+    ) -> Result<(), BinaryJoltProverError> {
+        let needs_tail_zero = total_rows > native_rows;
+        if needs_tail_zero {
+            whir::zero_committed_tail(&self.context, rows_offset, native_rows, total_rows)
+                .map_err(device)?;
+        }
+        self.shape
+            .memory_layouts_for(checked.families())
+            .reserve_exec_history(&self.context, arena, witness)
+            .map_err(device)?;
+        if checked.families().has_bigint_records() {
+            self.bind_exec_bigint(checked, proof, arena)?;
+        }
+        let routers = self.shape.router_layouts_for(checked.families());
+        let crossings = routers.crossings.as_ref();
+        if let Some(id) = routers.integer_cycles {
+            let placement = checked
+                .families()
+                .integer_placement()
+                .ok_or_else(|| device(FoldedWhirError::Binding))?;
+            arena.integer_cycles = Some(
+                self.context
+                    .reserve(id, placement.live() as usize)
+                    .map_err(device)?,
+            );
+        }
+        for (slot, prefix) in routers.crossing_prefix.iter().enumerate() {
+            if let Some(prefix) = prefix {
+                let (_, n) = routers.crossing_cycles[slot]
+                    .ok_or_else(|| device(FoldedWhirError::Binding))?;
+                let words = self
+                    .context
+                    .reserve(prefix.words, n * (3 + 2 * slot))
+                    .map_err(device)?;
+                self.context.zero_table(&words).map_err(device)?;
+                arena.crossing_words[slot] = Some(words);
+                let calls = self
+                    .context
+                    .reserve(prefix.calls, 2 * n.next_multiple_of(4))
+                    .map_err(device)?;
+                self.context.zero_table(&calls).map_err(device)?;
+                arena.crossing_calls[slot] = Some(calls);
+            }
+        }
+        for (out, entry) in arena
+            .crossing_cycles
+            .iter_mut()
+            .zip(routers.crossing_cycles)
+        {
+            if let Some((id, n)) = entry {
+                let table = self.context.reserve(id, n).map_err(device)?;
+                self.context
+                    .fill_table_byte(&table, u8::MAX)
+                    .map_err(device)?;
+                *out = Some(table);
+            }
+        }
+        let masks = crossings
+            .map(|layout| {
+                layout.reserve_masks(&self.context, checked.families().straddle_records())
+            })
+            .transpose()
+            .map_err(device)?
+            .unwrap_or_default();
+        let counts = arena
+            .place_records(checked.families(), family, rows_offset, total_rows, &masks)
+            .map_err(device)?;
+        if let Some(layout) = crossings {
+            *expanded
+                .crossing_input
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) =
+                Some(layout.placed(witness.ram_port_events(), masks, counts));
+        }
+        let maps = expanded
+            .rank_maps
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        maps.integer = arena.integer_cycles.take().map(DeviceTable::into_read_only);
+        maps.crossing_calls =
+            std::mem::take(&mut arena.crossing_calls).map(|t| t.map(DeviceTable::into_read_only));
+        maps.crossing_words =
+            std::mem::take(&mut arena.crossing_words).map(|t| t.map(DeviceTable::into_read_only));
+        maps.crossings =
+            std::mem::take(&mut arena.crossing_cycles).map(|t| t.map(DeviceTable::into_read_only));
+        if let Some(mut history) = arena.history.take() {
+            history.crossings = counts;
+            *expanded
+                .exec_history
+                .get_mut()
+                .unwrap_or_else(PoisonError::into_inner) = Some(history);
+        }
+        Ok(())
+    }
+
+    fn admit_ingress_checked<S: BitsCommitmentScheme>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+    ) -> Result<(), BinaryJoltProverError> {
+        let digest = *checked.preprocessing().program().binding_digest();
+        let _hosted_ports = self
+            .shape
+            .memory_layouts_for(checked.families())
+            .check_hosted_port_capability(checked)
+            .inspect_err(|_| telemetry::decline("ingress.capability", true))
+            .map_err(device)?;
+        let configuration = checked.layout().configuration();
+        strict_release_configuration_capability(configuration)
+            .inspect_err(|_| telemetry::decline("ingress.capability", true))
+            .map_err(device)?;
+        if self.shape.outer_products_for(checked.families()).is_none() {
+            virtual_operand_capability(checked.families())
+                .inspect_err(|_| telemetry::decline("ingress.capability", true))
+                .map_err(device)?;
+        }
+        self.shape
+            .check_binding(checked)
+            .inspect_err(|_| telemetry::decline("ingress.binding", true))
+            .map_err(device)?;
+        if configuration.zbc()
+            && !self
+                .shape
+                .router_layouts_for(checked.families())
+                .covers_binary(checked.layout(), !checked.families().binary().is_empty())
+        {
+            telemetry::decline("ingress.capability", true);
+            return Err(device(CudaError::Configuration { configuration }));
+        }
+        if self
+            .proofs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .program
+            .is_some_and(|prior| prior != digest)
+        {
+            telemetry::decline("ingress.program", true);
+            return Err(device(CudaError::Continuation));
+        }
+        if self.shape.requires_device() {
+            self.bind_whir_program(checked)?;
+        }
+        if self.shape.is_strict_release() {
+            let _ = self.begin_strict_release_cut(checked.families().clone())?;
+        }
+        self.release_retired_front();
+        Ok(())
     }
 
     fn open_auxiliary_checked<R>(

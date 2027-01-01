@@ -1,6 +1,6 @@
 use jolt_field::F128;
 
-use super::{Shape, BITZ_FRONT, REDUCE_CYCLES};
+use super::{Shape, EXPAND, REDUCE_CYCLES};
 use crate::backend::{ImageLayout, MemoryLayouts};
 use crate::device::plan::{PlanError, TableId};
 use crate::device::schedule::ScheduleError;
@@ -55,9 +55,8 @@ impl Shape {
             return Ok(id);
         }
         let cycles = 1_usize.checked_shl(self.log_t).ok_or(PlanError::Overflow)?;
-        // Expansion holds the RAM trace through the front. A strict stream
-        // declares this shared table before it declares any cut's BitZ layout.
-        let id = self.table(cycles / 2, BITZ_FRONT..=REDUCE_CYCLES)?;
+        // Expansion and device segment execution hold the RAM trace from EXPAND through REDUCE_CYCLES.
+        let id = self.table(cycles / 2, EXPAND..=REDUCE_CYCLES)?;
         self.memory_trace = Some(id);
         Ok(id)
     }

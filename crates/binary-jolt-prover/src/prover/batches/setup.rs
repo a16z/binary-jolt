@@ -72,7 +72,7 @@ pub(in crate::prover) fn prove_batches<
     drop(setup);
     #[cfg(not(target_os = "zkvm"))]
     let mut keccak_chain = {
-        use crate::prover::backend::PortPartition;
+        use crate::prover::backend::ShardPartition;
 
         let tables = checked.families().keccak_ports();
         if tables.is_empty() {
@@ -89,9 +89,9 @@ pub(in crate::prover) fn prove_batches<
                     let shape = &table.shape;
                     let records = input
                         .witness
-                        .keccak_port_records(shape.partition())
+                        .keccak_rows(shape.partition())
                         .ok_or_else(missing)?;
-                    Ok::<_, BinaryJoltVerifierError>(PortPartition {
+                    Ok::<_, BinaryJoltVerifierError>(ShardPartition {
                         shape,
                         geometry,
                         records,

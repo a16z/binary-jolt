@@ -11,7 +11,6 @@ use crate::bitz::front::{shape, IntegerRun, OuterMembers};
 use crate::stages::hosted::{gf as gf_product, HostedProver};
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
-use crate::stages::link::ports::straddle::live_reads;
 use crate::state::MemberGroup;
 #[cfg(not(target_os = "zkvm"))]
 use crate::state::{PortReplayState, SetPortReplay};
@@ -261,9 +260,21 @@ fn prove_from_outer<
         kernels.apply_state(members);
     }
     #[cfg(not(target_os = "zkvm"))]
+    let proof_scope = kernels.session().proof_scope();
+    #[cfg(not(target_os = "zkvm"))]
     let mut scalar = StraddleRun::queue(
         checked,
-        resident,
+        (resident, |slot, tiles| {
+            match proving.query(BackendQuery::CrossingBitSums {
+                checked,
+                proof: proof_scope,
+                slot,
+                tiles,
+            })? {
+                QueryOut::CrossingBitSums(sums) => Ok(sums),
+                _ => Err(shape()),
+            }
+        }),
         family.as_ref().map(|f| f.witness),
         kernels,
         &mut transcript,
@@ -370,17 +381,20 @@ fn prove_from_outer<
                 records: port_records.take().unwrap_or_default(),
                 advice: advice_cycles,
                 straddles,
-                straddle_order: family.as_ref().map_or_else(Default::default, |input| {
-                    input.witness.straddle_reads.each_ref().map(|reads| {
-                        let mut ranks = vec![0; live_reads(reads)];
-                        for (rank, read) in reads.iter().enumerate() {
-                            if let Some(ordinal) = read.ordinal {
-                                ranks[ordinal] = rank;
+                straddle_order: family
+                    .as_ref()
+                    .filter(|input| !input.witness.has_placed_crossings())
+                    .map_or_else(Default::default, |input| {
+                        input.witness.straddles.each_ref().map(|rows| {
+                            let mut ranks = vec![0; rows.live()];
+                            for rank in 0..rows.len() {
+                                if let Some(ordinal) = rows.ordinal(rank) {
+                                    ranks[ordinal] = rank;
+                                }
                             }
-                        }
-                        ranks
-                    })
-                }),
+                            ranks
+                        })
+                    }),
             };
             let stage = proving
                 .prove_batch(BatchOp::RouterCycles {
@@ -680,23 +694,14 @@ fn prove_from_outer<
                     for word in &port_nonces.0 {
                         _wire.append("memory.bytecode.ports", "nonce", &word.to_le_bytes());
                     }
-                    let keccak_draws = keccak_chain
-                        .as_ref()
-                        .map_or_else(Vec::new, KeccakChain::bound_draws);
-                    let keccak_headers = keccak_chain
-                        .as_ref()
-                        .map_or_else(Vec::new, KeccakChain::bound_headers);
-                    kernels.apply_state(SetPortReplay(
-                        PortReplayState::new(
-                            combined_prefix.take(),
-                            router_cycles.ports.clone(),
-                            keccak_addresses,
-                            port_nonces,
-                            port_plan,
-                            &port_transcript_before,
-                        )
-                        .with_peer_draws(keccak_draws, keccak_headers),
-                    ));
+                    kernels.apply_state(SetPortReplay(PortReplayState::new(
+                        combined_prefix.take(),
+                        router_cycles.ports.clone(),
+                        keccak_addresses,
+                        port_nonces,
+                        port_plan,
+                        &port_transcript_before,
+                    )));
                     prepared_ports = Some((prepared.members.len(), prepared.endpoints));
                     kernels.apply_state(HostMembers {
                         group: MemberGroup::Ports,

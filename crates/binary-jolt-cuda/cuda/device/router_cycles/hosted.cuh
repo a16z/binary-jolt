@@ -1401,7 +1401,7 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
   const uint32_t width = 1u << a.bound;
   const uint64_t descriptors = load(a.input, 0).lo;
   const uint64_t ep_base = load(a.input, 1).lo;
-  const uint32_t wire_fields = uint32_t(load(a.input, 2).lo);
+  const uint32_t projection_fields = uint32_t(load(a.input, 2).lo);
 
   uint64_t next_rank = 0;
   if constexpr (Scatter) {
@@ -1409,7 +1409,7 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
     rc_hosted_round_equality_fill(a, width, equality, mul);
     __syncthreads();
 
-    for (uint32_t ep = 0; ep < wire_fields; ++ep) {
+    for (uint32_t ep = 0; ep < projection_fields; ++ep) {
       const F128 desc = load(a.input, ep_base + ep);
       const auto kind = static_cast<HostedProjection>(desc.lo & 255);
       if (kind != HostedProjection::ProjectedGather && kind != HostedProjection::SoleGather) continue;
@@ -1434,7 +1434,9 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
              r < max_end; r += uint64_t(gridDim.x) * kRcThreads) {
           const F128 w = rc_rank_weight(a, first_rank + (r - min_start), uint32_t(r), alpha,
                                         tile_n, s_start, s_end, s_folded, s_eq, s_coeff, mul);
-          if (!is_zero(w)) rc_projected_scatter_cell(a, col, cycles_ptr[r], w, equality, width, mul);
+          const uint32_t cycle = cycles_ptr[r];
+          if (!is_zero(w) && cycle != UINT32_MAX)
+            rc_projected_scatter_cell(a, col, cycle, w, equality, width, mul);
         }
         __syncthreads();
       }
@@ -1491,7 +1493,7 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
     const uint64_t total_warps = uint64_t(gridDim.x) * kRcWarps;
     RcProjectedGrid grid = {};
 
-    for (uint32_t ep = 0; ep < wire_fields; ++ep) {
+    for (uint32_t ep = 0; ep < projection_fields; ++ep) {
       const F128 desc = load(a.input, ep_base + ep);
       const auto kind = static_cast<HostedProjection>(desc.lo & 255);
       if (kind != HostedProjection::ProjectedGather && kind != HostedProjection::SoleGather) continue;
@@ -1521,7 +1523,9 @@ rc_hosted_projected_kernel(const __grid_constant__ RcHostedRound a, F128Mul mul)
                                tile_n, s_start, s_end, s_folded, s_eq, s_coeff, mul)
               : F128{};
           const uint32_t cycle = is_zero(w) ? 0 : cycles_ptr[r];
-          rc_projected_accum_warp(a, src_desc, equality, w, cycle, grid, mul, nibble, s_trace);
+          const bool active = cycle != UINT32_MAX;
+          rc_projected_accum_warp(a, src_desc, equality, active ? w : F128{}, active ? cycle : 0,
+                                  grid, mul, nibble, s_trace);
         }
         __syncthreads();
       }
@@ -1717,7 +1721,8 @@ rc_hosted_endpoint_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mu
           const F128 w = rc_projected_term_weight(a.input, folded_packed, eq_packed, coeff,
                                                   uint32_t(local), mul);
           if (is_zero(w)) continue;
-          const uint64_t cycle = cycles_ptr[start + local];
+          const uint32_t cycle = cycles_ptr[start + local];
+          if (cycle == UINT32_MAX) continue;
           const F128 eq_c =
               mul(load(equality, cycle & (split - 1)), load(equality, split + (cycle >> lo)));
           sum = f128_add(sum, mul(w, eq_c));

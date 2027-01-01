@@ -6,7 +6,7 @@ use binary_jolt_arith::{BitLinearMap, BytecodeRow, LOG_T_MAX, ROW_WORDS, SHEET_C
 use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
 use binary_jolt_prover::stages::hosted::device::{
     CycleColumnSpec, CycleProjectionSpec, CycleTermsSpec, DeviceCompletion, DeviceMemberTerminal,
-    NativeCyclesSpec,
+    NativeCyclesSpec, ProjectionCycles, StraddleMap,
 };
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId, SourceShape};
@@ -19,7 +19,9 @@ use super::{RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::schedule::outer::equality;
 use crate::device::schedule::{ProducerStep, ScheduleError};
-use crate::device::{DeviceTable, ProofContext, Shape, StaticInput, StreamInputs, TableId};
+use crate::device::{
+    DeviceTable, ProofContext, RankMaps, Shape, StaticInput, StreamInputs, TableId,
+};
 
 const THREADS: usize = 128;
 const ROUND_BLOCKS: usize = 4096;
@@ -307,13 +309,26 @@ impl<'a> HostedCyclesProgram<'a> {
             };
             let mut maps = Vec::new();
             if let Some(spec) = regs.get(index).copied().flatten() {
-                if spec.gathers.len() != spec.alphas.len()
-                    || spec.gathers.len() != group.pushed_reads.len()
+                if spec.gathers.len() != group.weight_count
+                    || spec.alphas.len() != group.weight_count
                     || !group.straddles.is_empty()
                 {
                     return Err(shape_error());
                 }
-                let map = CycleMap::Shared(spec.record_cycles);
+                let map = match spec.record_cycles {
+                    ProjectionCycles::Host(rows)
+                        if spec.gathers.len() == group.pushed_reads.len() =>
+                    {
+                        CycleMap::Shared(rows)
+                    }
+                    ProjectionCycles::Integer(n)
+                        if group.pushed_reads.is_empty()
+                            && group.cached_coverage_cycles.is_none() =>
+                    {
+                        CycleMap::Integer(n)
+                    }
+                    _ => return Err(shape_error()),
+                };
                 let compiled = spec
                     .gathers
                     .iter()
@@ -326,7 +341,10 @@ impl<'a> HostedCyclesProgram<'a> {
                     return Err(shape_error());
                 }
                 for projection in group.straddles {
-                    let map = CycleMap::Straddle(&projection.records);
+                    let map = match &projection.records {
+                        StraddleMap::Host(rows) => CycleMap::Straddle(rows),
+                        StraddleMap::Placed { slot, ranks } => CycleMap::Crossing(*slot, *ranks),
+                    };
                     maps.push((
                         map,
                         vec![compile(&projection.gather, projection.alpha, map)?],
@@ -370,6 +388,9 @@ impl<'a> HostedCyclesProgram<'a> {
             } else {
                 for (map, compiled_gathers) in compiled_reg {
                     let cycles_off = image.cycle_map(map)?;
+                    if let CycleMap::Integer(n) = map {
+                        cached.push(Builder::integer_coverage(cycles_off, n)?);
+                    }
                     for compiled in compiled_gathers {
                         let sole = compiled.column().is_some_and(|col| {
                             contributors[col] == 1 && col_sparse[col].is_empty()
@@ -549,6 +570,7 @@ impl HostedCyclesLayout {
         ctx: &ProofContext,
         program: &HostedCyclesProgram<'_>,
         stream: Option<&StreamInputs>,
+        maps: &RankMaps,
     ) -> Result<HostedCycles, ScheduleError> {
         let _span = tracing::info_span!("cuda.router_cycles.hosted_upload").entered();
         if !self.accepts(program) {
@@ -573,9 +595,7 @@ impl HostedCyclesLayout {
         };
         let bank = |id, stride: usize| ctx.reserve(id, (geometry.projections() * stride).max(1));
         let input = ctx.reserve(self.input, image.len())?;
-        ctx.stage_with(&input, image.len(), |first, fields: &mut [F128]| {
-            image.fill(first, fields)
-        })?;
+        image.upload(ctx, &input, maps)?;
         let [a, b] = bank_fields(self.log_t);
         let banks = [bank(self.banks[0], a)?, bank(self.banks[1], b)?];
         let work = ctx.reserve(self.work, work_fields(geometry.wire_fields)?)?;

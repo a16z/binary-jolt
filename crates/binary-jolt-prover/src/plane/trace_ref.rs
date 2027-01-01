@@ -1,8 +1,10 @@
 //! The typed handle from which proof state and standalone adapter runs are built.
 
+#[cfg(feature = "test-utils")]
+use super::CycleReader;
 use super::{
-    BinaryJoltWitness, BinaryWitnessView, CommittedBits, CycleReader, DigitWord, NativePrefix,
-    ReplayInput, Witness, WitnessBits, WitnessTrace,
+    BinaryJoltWitness, BinaryWitnessView, CommittedBits, DeviceChunkWitness, DigitWord,
+    NativePrefix, ReplayInput, Witness, WitnessBits, WitnessTrace,
 };
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::{BitsRow, Chunk, Layout, LayoutError, FIXED_COLUMNS, MAX_CHUNKS};
@@ -14,25 +16,7 @@ use binary_jolt_tracer::segment::copy_zeroed_bits;
 use jolt_field::F128;
 use jolt_kernels::KernelError;
 use rayon::prelude::*;
-use std::ptr;
 use std::sync::Arc;
-
-/// Compact canonical native trace inputs (`inc`, packed 64-bit `digits`, and
-/// field shifts) from which a backend can expand native `BitsRow`s on device
-/// during ingress instead of uploading the expanded 32-byte native rows.
-#[derive(Clone, Copy, Debug)]
-pub struct CompactIngressInputs<'a> {
-    pub layout: &'a Layout,
-    pub inc: &'a [u64],
-    pub digits: &'a [u64],
-    pub bytecode_shift: u8,
-    pub ram_shift: u8,
-    pub pos_shift: u8,
-    pub keys_differ_shift: u8,
-    pub should_branch_shift: u8,
-    pub jalr_low_bit_shift: u8,
-    pub constant_tail: Option<usize>,
-}
 
 /// Common proof inputs paired with host replay or device geometry at its digit width.
 #[derive(Clone, Copy)]
@@ -44,6 +28,7 @@ pub struct TraceRef<'a, D: DigitWord> {
 #[derive(Clone, Copy)]
 enum TraceInputRef<'a, D: DigitWord> {
     Host(&'a Witness<D>),
+    DeviceOnly(&'a DeviceChunkWitness),
 }
 
 /// The host trace recoded at a family descriptor's read-address layout.
@@ -332,6 +317,13 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
                 ..common
             },
             input: TraceInputRef::Host(witness),
+        }
+    }
+
+    pub(crate) fn device_only(device: &'a DeviceChunkWitness) -> Self {
+        Self {
+            common: device.view(),
+            input: TraceInputRef::DeviceOnly(device),
         }
     }
 
@@ -645,9 +637,25 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
                 replay_constant_tail: self.common.replay_constant_tail,
                 integer_records: match self.input {
                     TraceInputRef::Host(witness) => witness.integer_records.clone(),
+                    TraceInputRef::DeviceOnly(_) => {
+                        return Err(BinaryJoltProverError::Prover(
+                            KernelError::InvariantViolation {
+                                reason: "device-only trace has no host trace columns",
+                            }
+                            .into(),
+                        ));
+                    }
                 },
                 precompile_cycles: match self.input {
                     TraceInputRef::Host(witness) => witness.precompile_cycles.clone(),
+                    TraceInputRef::DeviceOnly(_) => {
+                        return Err(BinaryJoltProverError::Prover(
+                            KernelError::InvariantViolation {
+                                reason: "device-only trace has no host trace columns",
+                            }
+                            .into(),
+                        ));
+                    }
                 },
             },
         }))
@@ -656,77 +664,26 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
     pub(crate) fn replay(self) -> ReplayInput<D> {
         match self.input {
             TraceInputRef::Host(witness) => ReplayInput::Host(Arc::clone(&witness.trace)),
+            TraceInputRef::DeviceOnly(device) => ReplayInput::DeviceOnly {
+                layout: Arc::clone(&device.trace_layout),
+                bytecode: Arc::clone(&device.bytecode_view),
+                cycles: device.cycles,
+                decode_plan: device.decode_plan.clone(),
+            },
         }
     }
     pub(crate) fn host_trace(self) -> Result<&'a Arc<TraceView<D>>, KernelError<F128>> {
         match self.input {
             TraceInputRef::Host(witness) => Ok(&witness.trace),
+            TraceInputRef::DeviceOnly(_) => Err(KernelError::InvariantViolation {
+                reason: "device-only trace has no host trace columns",
+            }),
         }
-    }
-
-    pub(crate) fn try_reader(self) -> Option<CycleReader<'a, D>> {
-        self.host_trace()
-            .ok()
-            .map(|trace| CycleReader::new(self.common, trace))
     }
 
     /// The width-independent view kernel preparers borrow.
     pub fn plane_view(self) -> BinaryWitnessView<'a> {
         self.common
-    }
-
-    /// Returns compact canonical native inputs when `rows` begins with this
-    /// trace's unmodified canonical native sheets and digits fit in `u64`.
-    pub fn compact_ingress_inputs(self, rows: &[BitsRow]) -> Option<CompactIngressInputs<'a>> {
-        if !self.common.canonical_rows {
-            return None;
-        }
-        let native = self.common.bits.host_rows().ok()?;
-        let cycles = self.common.cycle_count;
-        let native_sheets = 1_usize.checked_shl(self.common.layout.log_sheets() as u32)?;
-        let expected_native = cycles.checked_mul(native_sheets)?;
-        if !ptr::eq(native.as_ptr(), rows.as_ptr())
-            || native.len() != expected_native
-            || rows.len() < expected_native
-            || !rows.len().is_multiple_of(cycles)
-        {
-            return None;
-        }
-        let TraceInputRef::Host(witness) = self.input;
-        let source = witness.trace.as_slice();
-        let digits = D::as_u64_slice(source.digits())?;
-        let inc = source.word_column(TraceLayout::inc_word());
-        if inc.len() != cycles || digits.len() != cycles {
-            return None;
-        }
-        let fields = source.fields().fields();
-        let _ = fields.packed::<u64>().ok()?;
-        let bytecode = fields.bytecode_index();
-        let ram = fields.ram_index();
-        if bytecode.bits() != self.common.layout.log_K_bytecode()
-            || ram.bits() != self.common.layout.log_K_ram()
-        {
-            return None;
-        }
-        let constant_tail = self
-            .common
-            .replay_constant_tail
-            .into_iter()
-            .chain(witness.trace.constant_tail())
-            .min()
-            .filter(|&start| start < cycles);
-        Some(CompactIngressInputs {
-            layout: self.common.layout,
-            inc,
-            digits,
-            bytecode_shift: u8::try_from(bytecode.shift()).ok()?,
-            ram_shift: u8::try_from(ram.shift()).ok()?,
-            pos_shift: u8::try_from(fields.position().shift()).ok()?,
-            keys_differ_shift: u8::try_from(fields.keys_differ().shift()).ok()?,
-            should_branch_shift: u8::try_from(fields.should_branch().shift()).ok()?,
-            jalr_low_bit_shift: u8::try_from(fields.jalr_low_bit().shift()).ok()?,
-            constant_tail,
-        })
     }
 }
 
