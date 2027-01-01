@@ -97,7 +97,7 @@ pub(super) fn compute_base_child_advice(
     request_bytes: &[u8],
     base_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
-    let _span = tracing::info_span!("recursion.advice.base", bytes = request_bytes.len()).entered();
+    let _span = tracing::info_span!("recursion.child_advice", kind = "base").entered();
     if base_admission.policy().continuation == ContinuationPolicy::RequireCertified {
         return Err(ADMISSION);
     }
@@ -137,8 +137,7 @@ fn compute_recursive_child_advice(
     frame_bytes: &[u8],
     node_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
-    let _span =
-        tracing::info_span!("recursion.advice.recursive", bytes = frame_bytes.len()).entered();
+    let _span = tracing::info_span!("recursion.child_advice", kind = "recursive").entered();
     let child = Child::parse(frame_bytes)?;
     let mut obs = None;
     let ((), advice) = record_verifier_advice(ChildKind::Recursive, FRAME, || {
@@ -751,21 +750,37 @@ fn pack_input<I>(
     attempt.group = Some(NodeChildren::new(ChildKind::Recursive, len)?);
     let mut entries = Vec::with_capacity(len);
     for (i, child) in nodes.iter_mut().enumerate() {
-        entries.push(resolve_advice(
-            child.resolve_advice(),
-            shared.base_advice,
-            || compute_recursive_child_advice(&child.proof.frame, shared.node_admission),
-        )?);
+        let cached = tracing::info_span!(
+            "recursion.node.input.receive",
+            start = child.proof.interval.start,
+            end = child.proof.interval.end,
+            frame_bytes = child.proof.frame.len(),
+            queued = child.advice.is_some()
+        )
+        .in_scope(|| child.resolve_advice());
+        entries.push(resolve_advice(cached, shared.base_advice, || {
+            compute_recursive_child_advice(&child.proof.frame, shared.node_admission)
+        })?);
         bodies[i] = child.proof.frame.as_slice();
         attempt.child_intervals[i] = [child.proof.interval.start, child.proof.interval.end];
     }
-    frame_cached_advice(
-        ChildKind::Recursive,
-        &bodies[..len],
-        &entries,
-        shared.context,
-        attempt,
+    tracing::info_span!(
+        "recursion.node.input.frame",
+        children = len,
+        advice_bytes = entries
+            .iter()
+            .map(|entry| entry.verifier_advice.len())
+            .sum::<usize>()
     )
+    .in_scope(|| {
+        frame_cached_advice(
+            ChildKind::Recursive,
+            &bodies[..len],
+            &entries,
+            shared.context,
+            attempt,
+        )
+    })
 }
 
 fn prepare_with_span<P: NodeProver>(
