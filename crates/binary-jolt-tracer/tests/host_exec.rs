@@ -113,6 +113,15 @@ impl Fixture {
             immediate(0x03, 6, 24, 21, 6),
             ld(0, 21, 7),
             ld(25, 21, 15), // The last advice word has only one initialized byte.
+            0x0040_006f,
+            ld(15, 21, 8),
+            ld(17, 21, 0),
+            addi(26, 21, 9),
+            ld(27, 26, -8),
+            ld(28, 26, -8),
+            addi(26, 21, 1),
+            ld(27, 26, 0),
+            ld(26, 26, 8), // Finish in the zero-padded word.
             sd(4, 20, 0),
             addi(30, 0, SEGMENT_ROWS as i32 / 2),
             addi(30, 30, -1),

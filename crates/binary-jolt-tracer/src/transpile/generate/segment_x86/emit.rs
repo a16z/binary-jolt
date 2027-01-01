@@ -1966,6 +1966,7 @@ fn emit_ld_run(
     max_imm: i64,
     segment: &SegmentCodegen,
     regmap: &RegMap,
+    allow_misaligned: bool,
 ) {
     let first_id = run[0].0;
     let span_words = ((max_imm - min_imm) / 8) as u64;
@@ -1993,7 +1994,11 @@ fn emit_ld_run(
         )
         .unwrap();
     }
-    writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
+    writeln!(
+        out,
+        ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]\n.L_rld_body_{first_id}:"
+    )
+    .unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -2032,6 +2037,52 @@ fn emit_ld_run(
         mem64(OFF_MAX_REL),
     )
     .unwrap();
+    // All offsets are multiples of eight, so a crossing run shares one
+    // byte offset. Loads to x0 can select a different straddle domain.
+    let class = |inst: &Instruction| {
+        let rd = inst.source_instruction().row().operands.rd.unwrap_or(0);
+        segment.access_metadata(inst.address(), Kind::LD, rd) >> 32
+    };
+    let selector = class(run[0].1);
+    if allow_misaligned && run.iter().all(|&(_, inst)| class(inst) == selector) {
+        emit_ea(cold, rs1, min_imm, 0);
+        writeln!(
+            cold,
+            "mov edx,{span_words}\ncall jolt_x86_ld_window\njc .L_rld_scalar_{first_id}\n\
+             test ecx,ecx\njz .L_rld_body_{first_id}"
+        )
+        .unwrap();
+        for (m, &(_, inst)) in run.iter().enumerate() {
+            let o = inst.source_instruction().row().operands;
+            let offset = o.imm as i64 - min_imm;
+            writeln!(
+                cold,
+                "movdqu xmm0,[rax+{offset}]\nmovdqu [r13+{}],xmm0",
+                m * 16
+            )
+            .unwrap();
+            let rd = regmap.loc(o.rd.unwrap_or(0));
+            if !matches!(rd, RegLoc::Zero) {
+                writeln!(cold, "mov rdx,[rax+rcx+{offset}]").unwrap();
+                emit_store_reg(cold, rd, "rdx");
+            }
+        }
+        let count = run.len();
+        writeln!(
+            cold,
+            "add r13,{}\nmov rdx,{}\nmov rdx,[rdx+{OFF_SEG_CENSUS}]\n\
+             add qword ptr [rdx+{OFF_CENSUS_STRADDLES}],{count}\n\
+             lea rax,[rip+jolt_x86_straddle_domains]\nmovzx edx,word ptr [rax+rcx*2+{}]\n\
+             cmp edx,{NO_DOMAIN_U32}\njae .L_rld_done_{first_id}\n\
+             mov rax,{}\nadd qword ptr [rax+rdx*8],{count}\njmp .L_rld_done_{first_id}\n\
+             .L_rld_scalar_{first_id}:",
+            count * 16,
+            mem64(OFF_SEG),
+            selector * 16,
+            mem64(OFF_COUNTS),
+        )
+        .unwrap();
+    }
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rd_u8 = o.rd.unwrap_or(0);
@@ -2337,6 +2388,7 @@ pub(super) fn emit_asm_shards(
                                 max_imm,
                                 segment,
                                 regmap,
+                                allow_misaligned,
                             );
                         } else {
                             emit_sd_run(
@@ -2953,6 +3005,30 @@ fn emit_dispatch_asm(
          pclmulqdq xmm3,xmm5,0x01\npxor xmm2,xmm3\n\
          movdqa xmm0,xmm2\nret\n",
     );
+
+    if allow_misaligned {
+        // rax is the lowest guest address and rdx the span in words. Return
+        // the first complete word and byte offset, or carry before any update.
+        writeln!(
+            s,
+            ".globl jolt_x86_ld_window\n.hidden jolt_x86_ld_window\njolt_x86_ld_window:\n\
+             mov ecx,eax\nand ecx,7\nsub rax,{0}\njb .L_ld_window_io\n\
+             test ecx,ecx\njz .L_ld_window_miss\nshr rax,3\nlea rdx,[rax+rdx+1]\n\
+             cmp rdx,{1}\njae .L_ld_window_miss\ncmp rdx,{2}\njle 1f\nmov {2},rdx\n\
+             1:\nlea rax,[r14+rax*8]\nclc\nret\n\
+             .L_ld_window_io:\nadd rax,{0}\nsub rax,{3}\njb .L_ld_window_miss\n\
+             lea rdx,[rdx*8+7]\nadd rdx,rax\njc .L_ld_window_miss\n\
+             cmp rdx,{4}\njae .L_ld_window_miss\ncmp {2},0\njl .L_ld_window_miss\n\
+             and rax,-8\nadd rax,{5}\nclc\nret\n.L_ld_window_miss:\nstc\nret",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_LOAD_WORDS),
+            mem64(OFF_MAX_REL),
+            mem64(OFF_IO0_LO),
+            mem64(OFF_IO0_SPAN),
+            mem64(OFF_IO0_PTR),
+        )
+        .unwrap();
+    }
 
     // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
     // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
