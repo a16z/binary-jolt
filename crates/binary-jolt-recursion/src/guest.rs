@@ -1,6 +1,6 @@
 //! Build the recursion node image for a selected arity.
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Arc};
 
 use binary_jolt_arith::family::capacity::RecordEntries;
 use binary_jolt_verifier::verifier::VerifiedChunk;
@@ -49,7 +49,7 @@ impl AcceptedChunk {
 
 pub struct ChunkRequest {
     pub(crate) context: Vec<u8>,
-    pub(crate) request: Vec<u8>,
+    pub(crate) request: Arc<Vec<u8>>,
 }
 
 impl ChunkRequest {
@@ -57,7 +57,7 @@ impl ChunkRequest {
         let chunk = directory.join(chunk_directory(index));
         Ok(Self {
             context: fs::read(chunk.join("context.bin"))?,
-            request: fs::read(chunk.join("accepted.bin"))?,
+            request: Arc::new(fs::read(chunk.join("accepted.bin"))?),
         })
     }
 
