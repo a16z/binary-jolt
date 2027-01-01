@@ -133,12 +133,22 @@ pub fn reserve_scout_chunk(scout: &mut Scout, cycles: usize, domains: usize) {
 }
 
 impl SlabCounts {
+    fn port_floors(checkpoints: usize) -> (usize, usize) {
+        (
+            checkpoints.saturating_mul(6).min(524_288),
+            checkpoints.saturating_mul(48).min(4_194_304),
+        )
+    }
+
     fn initial(segments: usize, domains: usize) -> Self {
+        // The peak used for the next slab includes the entry and the lookahead exit.
+        let checkpoints = segments + 2;
+        let (ports, post_words) = Self::port_floors(checkpoints);
         Self {
             tape: segments.saturating_mul(600).min(42_000_000) + BATCH_TAPE_HEADROOM,
-            checkpoints: segments + SCOUT_BATCH_SIZE,
-            ports: segments.saturating_mul(6).min(524_288) + BATCH_PORTS_HEADROOM,
-            post_words: segments.saturating_mul(48).min(4_194_304) + BATCH_POST_HEADROOM,
+            checkpoints: checkpoints + SCOUT_BATCH_SIZE,
+            ports: ports + BATCH_PORTS_HEADROOM,
+            post_words: post_words + BATCH_POST_HEADROOM,
             record_counts: (segments + 64).saturating_mul(domains),
         }
     }
@@ -227,8 +237,7 @@ impl SlabCounts {
                 peak.saturating_add(peak / 4).saturating_add(extra)
             }
         };
-        let ports_floor = self.checkpoints.saturating_mul(6).min(524_288);
-        let post_floor = self.checkpoints.saturating_mul(48).min(4_194_304);
+        let (ports_floor, post_floor) = Self::port_floors(self.checkpoints);
         scout.reserve_slab(
             target(self.tape, data.tape.capacity(), BATCH_TAPE_HEADROOM),
             self.checkpoints
@@ -968,12 +977,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault()));
         let domains = self.record_domains()?;
         let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
-        if let Some(Ok(handle)) = first_slab {
-            let _wait = info_span!("trace.scout.slab_wait").entered();
-            if let Ok(slab) = handle.join() {
-                scout.install_recycled_slab(slab);
-            }
-        }
         if self.cutter.has_run_profile() {
             return self.forward(scout, check_halt, consume, count);
         }
@@ -1001,10 +1004,10 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             offsets_recycle: Some(offsets_tx),
         };
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
-        if self.cutter.cycles >= (1 << 22) {
+        let reserve = self.cutter.cycles >= (1 << 22);
+        if reserve {
             peak_fragments = segments + 16;
             peak_offsets = segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count);
-            initial.reserve(&mut scout);
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }
@@ -1019,6 +1022,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             #[cfg(test)]
             self.probe_test_hook.as_ref(),
         );
+        if let Some(Ok(handle)) = first_slab {
+            let _wait = info_span!("trace.scout.slab_wait").entered();
+            if let Ok(slab) = handle.join() {
+                scout.install_recycled_slab(slab);
+            }
+        }
+        if reserve {
+            initial.reserve(&mut scout);
+        }
         let mut probe_error: Option<ChunkingError> = None;
         let mut pending_batch: Option<PendingBatch> = None;
         let mut spare_batch: Option<PendingBatch> = None;
@@ -3675,8 +3687,22 @@ mod tests {
     use jolt_riscv::JOLT_SUCCESS_WORD;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{ChunkBuilder, ChunkingError, ProverPreprocessing};
+    use super::{
+        ChunkBuilder, ChunkingError, ProverPreprocessing, SlabCounts, BATCH_PORTS_HEADROOM,
+        BATCH_POST_HEADROOM, SCOUT_BATCH_SIZE, SEGMENT_ROWS,
+    };
     use crate::witness_fixtures::asm;
+
+    // keep: (b) A full cut must not grow its prefaulted successor for the lookahead.
+    #[test]
+    fn full_cut_fits_prefaulted_slab() {
+        let segments = (1 << 26) / SEGMENT_ROWS;
+        let slab = SlabCounts::initial(segments, 69);
+        let (ports, post_words) = SlabCounts::port_floors(segments + 2);
+        assert!(slab.checkpoints >= segments + 2 + SCOUT_BATCH_SIZE);
+        assert!(slab.ports >= ports + BATCH_PORTS_HEADROOM);
+        assert!(slab.post_words >= post_words + BATCH_POST_HEADROOM);
+    }
 
     // keep: (b) A probe worker panic with 1 or 2 workers must not hang and must surface an error.
     #[test]
