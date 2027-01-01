@@ -84,13 +84,13 @@ pub struct BuildNodeGuestArgs {
 #[derive(Parser)]
 #[command(
     about = "Prove a jeth block or an indexed chunk export and verify the recursion root",
-    override_usage = "prove_block [OPTIONS] --node-guest DIR ELF INPUT EXPECTED OUTPUT\n       prove_block [OPTIONS] --node-guest DIR --export DIR OUTPUT\n       prove_block build-node-guest [OPTIONS] OUTPUT"
+    override_usage = "prove_block [OPTIONS] --node-guest DIR ELF INPUT EXPECTED OUTPUT\n       prove_block [OPTIONS] --node-guest DIR --export DIR OUTPUT\n       prove_block build-node-guest [OPTIONS] OUTPUT\n       prove_block build-node-scout NODE_GUEST_DIR CHUNK_CAP"
 )]
 pub struct Args {
     /// Directory of prebuilt recursion node guest files written by `prove_block build-node-guest`.
     #[arg(long, value_name = "DIR")]
     pub node_guest: PathBuf,
-    /// Prove base chunks and recursion nodes sequentially on CUDA.
+    /// Prove on CUDA using the prebuilt scout in NODE_GUEST_DIR/scout.
     #[arg(long)]
     pub cuda: bool,
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=i64::from(LOG_T_MAX)))]

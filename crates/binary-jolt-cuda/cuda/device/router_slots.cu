@@ -26,7 +26,7 @@ constexpr unsigned kFactors = 3;
 constexpr unsigned kPasses = 6;
 constexpr unsigned kShapes = 5;
 constexpr unsigned kTraceWords = 8;
-constexpr unsigned kHotWords = 4;
+using bjg::router_selector::kHotWords;
 constexpr unsigned kFoldThreads = 256;
 constexpr unsigned kSegmentThreads = 512;
 constexpr unsigned kSegmentWarps = kSegmentThreads / 32;
@@ -203,7 +203,7 @@ __device__ __forceinline__ uint64_t pack_digits(const RouterFoldArgs& a, const u
   return packed;
 }
 
-// The hot rows are followed by one PC per row, then one exit byte per row.
+// The hot rows are followed by one PC per row, then one flag byte per row.
 __device__ __forceinline__ const uint64_t* pcs(const RouterFoldArgs& a) {
   return a.program + a.bytecode_rows * kHotWords;
 }
@@ -480,8 +480,9 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
     }
     const uint64_t* row = index < a.bytecode_rows ? a.program + index * kHotWords : nullptr;
     const uint64_t row_digits = row != nullptr ? row[3] : 0;
-    const auto* exits = reinterpret_cast<const uint8_t*>(pcs(a) + a.bytecode_rows);
-    const uint64_t flags = Statics && row != nullptr ? exits[index] : 0;
+    const uint64_t flags = Statics && row != nullptr
+                               ? bjg::router_selector::row_flags(a.program, a.bytecode_rows, index)
+                               : 0;
     const bool valid = (live >> lane) & 1;
     PackedDigits<Groups> digits{row_digits, 0, {}};
     if constexpr (!Statics) {

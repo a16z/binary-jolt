@@ -7,7 +7,7 @@ use crate::bitz::bridge::bigint::port_weight_tables;
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use crate::family::{BigintRecordSource, FamilyWitness};
-use crate::plane::BinaryWitnessView;
+use crate::plane::{BinaryWitnessView, WitnessBits};
 use crate::prover::bigint::ports::port_classes;
 use crate::stages::hosted::device::PortReplaySpec;
 use crate::stages::link::keccak::port_record::port_records;
@@ -283,7 +283,7 @@ fn family_records_inner<S: BitsCommitmentScheme>(
                     .zip(&witness.straddles)
                     .find_map(|(kind, records)| (kind == family).then_some(records))
                     .ok_or_else(shape)?;
-                FamilyPortRecords::Host(Arc::clone(records))
+                FamilyPortRecords::Host(records.port_records().ok_or_else(shape)?)
             }
         };
         records.push(family_records);
@@ -307,16 +307,32 @@ pub(in crate::prover) fn link_records<'a, S: BitsCommitmentScheme>(
     for link in &links.flags {
         let family = family.map(|input| input.witness).ok_or_else(shape)?;
         let partition = keccak_partition(link.family)?;
-        let keccak = family.keccak_port_records(partition).ok_or_else(shape)?;
-        records.push(PortLinkRecords::Host(
-            keccak
-                .iter()
-                .map(|record| PortLinkRecord {
+        let keccak = family.keccak_rows(partition).ok_or_else(shape)?;
+        let live = keccak.live();
+        let mut rows = (0..live)
+            .map(|index| {
+                let record = keccak.header(index);
+                PortLinkRecord {
                     flavour: record.flags.iter().position(|&flag| flag),
                     cycle: record.cycle,
-                })
-                .collect(),
-        ));
+                }
+            })
+            .collect::<Vec<_>>();
+        let capacity = checked
+            .families()
+            .keccak_ports()
+            .iter()
+            .find(|family| family.shape.partition() == partition)
+            .ok_or_else(shape)?
+            .shape
+            .capacity();
+        rows.resize_with(usize::try_from(capacity).map_err(|_| shape())?, || {
+            PortLinkRecord {
+                flavour: None,
+                cycle: 0,
+            }
+        });
+        records.push(PortLinkRecords::Host(rows));
     }
     if !links.classes.is_empty() {
         let family_input = family.ok_or_else(shape)?;
@@ -351,7 +367,9 @@ pub(in crate::prover) fn link_records<'a, S: BitsCommitmentScheme>(
             }
         }
     }
-    let advice = if links.flags.is_empty() {
+    // Device flag groups read the native Fetched::Advice column.
+    let advice = if links.flags.is_empty() || matches!(witness.bits, WitnessBits::DeviceOnly { .. })
+    {
         &[]
     } else {
         witness.precompile_cycles().ok_or_else(shape)?.advice()

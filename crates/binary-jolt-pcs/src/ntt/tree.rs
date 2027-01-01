@@ -2,13 +2,12 @@
 
 use super::{CodeSymbol, Encoder, EncodingWindow, HASH_WINDOW_LOG};
 use crate::commit::CommitMessage;
-use crate::merkle::{MerkleBuilder, MerkleTree};
+use crate::merkle::MerkleBuilder;
 use crate::parallel::{par_init_chunks_exact_reuse, SliceWriter, MAX_SUBTREE_LOG};
-use binary_jolt_verifier::whir::error::{checked_product, try_vec, WhirError, WhirPart};
+use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::{pack, OpeningField};
 use binary_jolt_verifier::whir::merkle::Digest;
 use jolt_field::{Zero, F128};
-use std::any::TypeId;
 use std::ops::Range;
 
 impl<F: OpeningField> Encoder<'_, F> {
@@ -54,17 +53,29 @@ impl<F: OpeningField> Encoder<'_, F> {
             }
             _ => {
                 drop(top);
-                let mut data = self.replicate_slice(reuse, message)?;
-                let top = tracing::info_span!("ntt.top_layers").entered();
-                for pass in &passes {
-                    self.fused_layers(&mut data, self.lanes(), pass.clone());
-                }
-                drop(top);
-                return self.finish_local_with_tree(data, local_layers, builder);
+                let data = self.replicate_slice(reuse, message)?;
+                return self.forward_with_tree(data, local_layers, builder);
             }
         };
         for pass in rest {
             self.fused_layers(&mut data, self.lanes(), pass.clone());
+        }
+        drop(top);
+        self.finish_local_with_tree(data, local_layers, builder)
+    }
+
+    /// Transforms `data`, every coset's copy of the message, in fused top
+    /// passes and then cache-resident windows that hash the leaves and the
+    /// bottom subtrees into `builder`.
+    fn forward_with_tree(
+        &self,
+        mut data: Vec<F>,
+        local_layers: usize,
+        builder: &mut MerkleBuilder,
+    ) -> Result<Vec<F>, WhirError> {
+        let top = tracing::info_span!("ntt.top_layers").entered();
+        for pass in Self::fused_passes(local_layers..self.geometry.transform_log()) {
+            self.fused_layers(&mut data, self.lanes(), pass);
         }
         drop(top);
         self.finish_local_with_tree(data, local_layers, builder)
@@ -133,33 +144,10 @@ impl<F: OpeningField> Encoder<'_, F> {
         skip_layers: usize,
         low_delta: F,
     ) -> Result<(), WhirError> {
-        let is_f128 = cfg!(feature = "arch") && TypeId::of::<F>() == TypeId::of::<F128>();
-        let mut bytes = if is_f128 {
-            Vec::new()
-        } else {
-            let bytes_len = checked_product(WhirPart::Leaves, &[16, self.lanes(), F::NUM_BYTES])?;
-            let mut bytes = try_vec(WhirPart::Leaves, bytes_len)?;
-            bytes.resize(bytes_len, 0);
-            bytes
-        };
-        let mut complete = |data: &[F], outputs: &mut SliceWriter<'_, Digest>| {
+        let mut bytes = Vec::new();
+        let mut complete = |first, data: &[F], outputs: &mut SliceWriter<'_, Digest>| {
             MerkleBuilder::fold_pruned_leaves(self.suite, skip_layers, outputs, |leaf_out| {
-                #[cfg(feature = "arch")]
-                if let Some(f128_data) = crate::arch::as_f128_slice(data) {
-                    return crate::arch::hash_f128_leaves(
-                        self.suite,
-                        f128_data,
-                        self.lanes(),
-                        leaf_out,
-                    );
-                }
-                MerkleTree::hash_canonical_into(
-                    self.suite,
-                    data,
-                    self.lanes(),
-                    leaf_out,
-                    &mut bytes,
-                )
+                self.hash_positions(first, data, leaf_out, &mut bytes)
             })
         };
         if local_layers <= HASH_WINDOW_LOG {
@@ -168,7 +156,7 @@ impl<F: OpeningField> Encoder<'_, F> {
                 self.local_layers(block, self.lanes(), base, local_layers, low_delta);
             }
             if skip_layers == 0 {
-                complete(data, outputs)
+                complete(base_pos, data, outputs)
             } else {
                 let full_positions = data.len() / self.lanes();
                 let batch_pos = (1usize << HASH_WINDOW_LOG).min(full_positions);
@@ -176,7 +164,7 @@ impl<F: OpeningField> Encoder<'_, F> {
                     data,
                     batch_pos * self.lanes(),
                     batch_pos >> skip_layers,
-                    |_, chunk, out| complete(chunk, out),
+                    |batch, chunk, out| complete(base_pos + batch * batch_pos, chunk, out),
                 )
             }
         } else {
@@ -244,6 +232,11 @@ impl Encoder<'_, F128> {
             return Ok((data, builder));
         }
         let mut data = self.gather(message, extras)?;
+        let local_layers = self.local_layers_for(self.lanes(), self.geometry.transform_log());
+        if self.code_len() > F128::SERIAL_ELEMENTS && local_layers <= MAX_SUBTREE_LOG {
+            let data = self.forward_with_tree(data, local_layers, &mut builder)?;
+            return Ok((data, builder));
+        }
         builder.fill_leaves(|leaves| {
             self.forward(
                 &mut data,
@@ -255,8 +248,7 @@ impl Encoder<'_, F128> {
         Ok((data, builder))
     }
 
-    /// The codeword of [`Self::encode_with_tree`] without its tree, for a
-    /// caller that hashes the leaves itself.
+    /// The codeword of [`Self::encode_with_tree`] without its tree.
     pub(crate) fn encode_padded(
         &self,
         message: CommitMessage<'_>,
@@ -316,13 +308,8 @@ impl Encoder<'_, F128> {
             }
             _ => {
                 drop(top);
-                let mut data = self.replicate_rows(rows)?;
-                let top = tracing::info_span!("ntt.top_layers").entered();
-                for pass in &passes {
-                    self.fused_layers(&mut data, self.lanes(), pass.clone());
-                }
-                drop(top);
-                return self.finish_local_with_tree(data, local_layers, builder);
+                let data = self.replicate_rows(rows)?;
+                return self.forward_with_tree(data, local_layers, builder);
             }
         };
         for pass in rest {

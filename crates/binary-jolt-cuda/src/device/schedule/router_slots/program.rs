@@ -1,5 +1,5 @@
 //! The host tables the device fold reads: each bytecode row's four words, its
-//! row-determined digits and its `exit` flag; the readers of the `Bits`
+//! row-determined digits and its instruction flags; the readers of the `Bits`
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
-use binary_jolt_arith::KindSelector;
+use binary_jolt_arith::{KindSelector, Variant};
 use binary_jolt_kernels::router::shape::{BitEntry, RouterShape, WordSource};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::source::trace::exit_code;
@@ -165,6 +165,15 @@ pub struct FoldProgram {
     crossing_src: [u32; 2],
 }
 
+// The fold reads the exit bit. Prefix gathers use the same row for validity,
+// branch, advice and the immediate, even on a zero-weight record.
+fn instruction_flags(row: &BytecodeRow) -> u8 {
+    exit_code(row)
+        | (u8::from(row.variant.is_some()) << 1)
+        | (u8::from(row.variant.is_some_and(|v| v.branch().is_some())) << 2)
+        | (u8::from(row.variant == Some(Variant::ADVICE)) << 3)
+}
+
 impl FoldProgram {
     /// Describes the folds of `shapes` (in `ROUTERS` order) over a trace of
     /// `layout` whose bytecode table is `bytecode`; `source` serves the
@@ -225,8 +234,8 @@ impl FoldProgram {
         let indices = luts + builder.luts.len();
         let words = indices + builder.indices.len().div_ceil(2);
         let mut fields = Vec::with_capacity(words.div_ceil(2) + RouteWeights::fields(shapes));
-        // Write the aligned row sectors directly. Collect PCs and exit bytes
-        // during the same walk, with the LUTs following the last exit word.
+        // Write the aligned row sectors directly. Collect PCs and flags
+        // during the same walk, with the LUTs following the last flag word.
         let mut tail = Vec::with_capacity(words - 4 * rows);
         tail.resize(luts - 4 * rows, 0_u64);
         let pair = |lo: u64, hi: u64| F128::from_raw(u128::from(lo) | u128::from(hi) << 64);
@@ -246,7 +255,7 @@ impl FoldProgram {
             fields.push(pair(imm, fall_through));
             fields.push(pair(target, digits));
             tail[index] = pc;
-            tail[rows + index / 8] |= u64::from(exit_code(row)) << (8 * (index % 8));
+            tail[rows + index / 8] |= u64::from(instruction_flags(row)) << (8 * (index % 8));
         }
         tail.extend(&builder.luts);
         tail.extend(builder.indices.chunks(2).map(|chunk| {
@@ -342,7 +351,7 @@ impl FoldProgram {
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// Each row has four hot words, one PC and one exit byte. Exclude
+    /// Each row has four hot words, one PC and one flag byte. Exclude
     /// the route suffix before bounding the number of row buckets per shard.
     pub(super) fn max_rows(program_fields: usize, route_fields: usize) -> Option<usize> {
         let fields = program_fields.checked_sub(route_fields)?;

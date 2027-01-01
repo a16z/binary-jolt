@@ -206,7 +206,7 @@ mod device {
 
     use super::super::program::MAX_TRACE_WORDS;
     use super::*;
-    use crate::device::expand::{ExpandCapacity, ExpandSource};
+    use crate::device::expand::{ExpandCapacity, ExpandedTrace, TraceOrigin, TraceRows};
     use crate::device::schedule::TailMode;
     use crate::CudaBackend;
 
@@ -326,18 +326,23 @@ mod device {
         let claimed = whir::stage_rows(ctx, offset, rows.len(), &case.device.rows).unwrap();
         let claim = claimed.share();
         drop(claimed);
-        let words = &case.device.words;
-        let source = ExpandSource {
-            layout: &case.device.layout,
-            bytecode: &case.device.bytecode,
-            rows,
+        let rows_info = TraceRows {
+            stream: None,
+            native: rows.len(),
+            origin: TraceOrigin::new(&case.device.layout, &case.device.bytecode),
             claim,
-            cycles,
-            ram_trace: None,
-            truth: &|cycle: usize| Some(std::array::from_fn(|word| words[word][cycle])),
-            suffix: None,
         };
-        session.publish_expansion(source).unwrap();
+        let expand_layout = shape.expand_layout().unwrap();
+        let expanded = ExpandedTrace::from_host_slices(
+            ctx,
+            expand_layout,
+            &case.device.words,
+            &case.device.index,
+            rows_info,
+            None,
+        )
+        .unwrap();
+        session.install_test_expanded(expanded);
         let start = EndState::capture(&tape()).unwrap();
         [TailMode::Auto, TailMode::PerRound].map(|mode| {
             let run = job

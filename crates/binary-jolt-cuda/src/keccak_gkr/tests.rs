@@ -1,10 +1,12 @@
 #![expect(clippy::unwrap_used, reason = "tests")]
 
+use binary_jolt_arith::BitLinearMap;
 use binary_jolt_keccak::Shape;
 use binary_jolt_keccak::{
     prove, prove_with_backend, OutputClaim, PermutationStatement, ProverBackend, Witness,
 };
 use binary_jolt_transcript::LaneKeccak;
+use binary_jolt_verifier::points::equality_table;
 use jolt_field::F128;
 use jolt_transcript::{prover_transcript, FieldTranscript, ProverState};
 
@@ -65,7 +67,7 @@ fn shared_output_lanes_match_padded_corners() {
         let slot = plan.table::<u8>(bytes, BITZ_FRONT..=BITZ_FRONT).unwrap();
         let device = Device::new(0, &plan).unwrap();
         let arena = device.begin().unwrap().reserve(slot, bytes).unwrap();
-        let (backend, lanes) =
+        let (mut backend, lanes) =
             KeccakGkrBackend::shared(shape, &[&dense, &[second]], &low, arena).unwrap();
         dense.resize(shape.n() / 2, [0; 25]);
         dense.push(second);
@@ -76,6 +78,33 @@ fn shared_output_lanes_match_padded_corners() {
                 value,
                 OutputClaim::of_inputs(shape, &dense, point).unwrap().lanes
             );
+        }
+        if log <= 11 {
+            let cpu = Witness::generate(shape, &dense).unwrap();
+            let queries: [_; 4] = std::array::from_fn(|q| {
+                let mut instance = low.clone();
+                instance.push(F128::from_raw((q % 2) as u128));
+                let bits = std::array::from_fn(|i| F128::from_raw((13 * i + q + 1) as u128));
+                (instance, bits)
+            });
+            let request = queries.each_ref().map(|(p, bits)| (p.as_slice(), bits));
+            let openings = backend.weighted_words(&request).unwrap();
+            assert_eq!(openings.len(), queries.len());
+            for ((point, bits), opened) in queries.iter().zip(openings) {
+                let lift = BitLinearMap::new(bits);
+                let weights = equality_table(point).unwrap();
+                let mut words = cpu.committed();
+                for value in opened {
+                    let expected: F128 = words
+                        .by_ref()
+                        .take(shape.n())
+                        .zip(&weights)
+                        .map(|(word, &w)| w * lift.evaluate(word))
+                        .sum();
+                    assert_eq!(value, expected);
+                }
+                assert_eq!(words.len(), 0);
+            }
         }
         if log == 19 {
             assert_eq!(backend.geometry.extent.groups.stored, 3);

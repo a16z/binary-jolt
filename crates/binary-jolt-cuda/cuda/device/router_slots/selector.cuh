@@ -4,6 +4,13 @@
 
 namespace bjg::router_selector {
 
+// FoldProgram packs four words per row, then the PCs, then one flag byte per row.
+constexpr unsigned kHotWords = 4;
+
+__device__ __forceinline__ uint8_t row_flags(const uint64_t* program, uint64_t rows, uint64_t idx) {
+  return reinterpret_cast<const uint8_t*>(program + rows * (kHotWords + 1))[idx];
+}
+
 constexpr unsigned kSheetColumns = 256;
 constexpr unsigned kRowDigit = 0, kChunk = 1, kFlag = 2;
 

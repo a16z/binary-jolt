@@ -70,7 +70,7 @@ use crate::device::schedule::{
     router_slots::TraceOrigin,
     ProducerStep, ScheduleError, TailMode,
 };
-use crate::device::{DeviceTable, StreamArtifacts};
+use crate::device::{DeviceTable, RankMaps, StreamArtifacts};
 use crate::{CudaSession, Shape};
 
 use terminals::NativeTerminals;
@@ -858,6 +858,7 @@ impl CyclesLayout {
     fn prepare_hosted(
         session: &CudaSession<'_>,
         programs: &[AdmittedCycleMember<'_>],
+        maps: RankMaps,
         resident: Option<Vec<ResidentCycleAttachment>>,
     ) -> Result<Vec<CycleProducer>, ScheduleError> {
         let stream = session.stream.as_deref();
@@ -881,7 +882,7 @@ impl CyclesLayout {
         for member in programs {
             match member {
                 AdmittedCycleMember::Native(program, arena) => {
-                    let hosted = arena.prepare(session.context(), program, stream)?;
+                    let hosted = arena.prepare(session.context(), program, stream, &maps)?;
                     out.push(CycleProducer::Hosted(Box::new(hosted)));
                 }
                 AdmittedCycleMember::Resident(expected_kind, expected_fields) => {
@@ -903,7 +904,7 @@ impl CyclesLayout {
                     expected_fields,
                     hosted_before,
                 ) => {
-                    let hosted = arena.prepare(session.context(), program, stream)?;
+                    let hosted = arena.prepare(session.context(), program, stream, &maps)?;
                     let attachment = staged.next().ok_or(ScheduleError::Unsupported {
                         op_index: 0,
                         op: "missing staged resident router.cycles producer",

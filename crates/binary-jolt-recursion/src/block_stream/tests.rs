@@ -962,6 +962,45 @@ fn streaming_release_survives_delayed_first_cut_plan() -> PipelineResult<()> {
     check_streaming_seam(super::cuda::check_seam_with_late_plan)
 }
 
+// keep: (d) device-executed mask-63 seam matches CPU bytes across Xbigint, Keccak, Zbc, Xgf128, straddles, and M-only tail
+#[cfg(all(feature = "test-utils", feature = "cuda"))]
+#[test]
+fn streaming_release_mixed_families_match_cpu_across_seam() -> PipelineResult<()> {
+    let configuration = RV64IM_ALL_XBIGINT;
+    let row = rows::scoped_eth_block_for(configuration, HashSuite::Sha3_256)?;
+    let admission = Admission::admit(DescriptorPolicy::release(), &row.encode())?;
+    let advice = 6_u64.to_le_bytes();
+    let mut guest = BlockGuest::new();
+    let layout = MemoryLayout::try_new(&guest.memory)?;
+    guest.address(10, layout.untrusted_advice_start);
+    guest.words.push(asm::ld(6, 10, 0));
+    guest.address(10, RAM_START_ADDRESS + 0x10000);
+    guest.words.extend([
+        asm::addi(11, 10, 64),
+        asm::addi(12, 10, 128),
+        asm::addi(5, 0, 19),
+        asm::sd(10, 5, 0),
+        asm::sd(11, 6, 0),
+        BigintFlavour::from_slot(0, false).unwrap().word(),
+        KeccakCall::Sha3_256_64.word(),
+        0x0262_83b3, // mul x7, x5, x6
+        0x0263_d4b3, // divu x9, x7, x6
+        0x0a62_9833, // clmul x16, x5, x6
+        0xc062_090b, // fmul128 x18, x4, x6
+        asm::sd(10, 7, 263),
+        asm::ld(21, 10, 263),
+    ]);
+    guest.pad_to(4096);
+    guest.words.extend([
+        0x0263_03b3, // mul x7, x6, x6 (M-only in chunk 1)
+        asm::sd(10, 7, 271),
+        asm::ld(22, 10, 271),
+    ]);
+    guest.observe_register(22, 36);
+    let request = guest.request(configuration, 12, &advice);
+    super::cuda::check_seam(request, &admission)
+}
+
 // keep: (e) prebuilt native scout matches interpreter proof bytes and fails closed on missing or tampered objects
 #[cfg(all(
     feature = "test-utils",
