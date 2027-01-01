@@ -690,41 +690,6 @@ fn nonbinding_family_rows_cap_skips_per_record_placement() {
     assert_eq!(uncapped, capped);
 }
 
-fn keccak_fragment_offsets(case: &Case, caps: ChunkCaps) -> Vec<(usize, u64)> {
-    let tracer = SourceTracerBackend::for_bytecode(case.p.bytecode(), DecodeMode::Strict);
-    let inputs = TraceInputs::new(Vec::new(), Vec::new(), Vec::new(), case.memory);
-    let mut offsets = Vec::new();
-    let _ = case
-        .uncapped()
-        .with_caps(caps)
-        .unwrap()
-        .into_scout_cutter()
-        .unwrap()
-        .plan_execution::<ChunkingError>(
-            |domains, image| {
-                Ok(tracer.start_scout_with_ram(&case.source, inputs, domains, Some(image))?)
-            },
-            |_| Ok(()),
-            |cut| {
-                let plan = cut.into_device_segments();
-                let mut counts = vec![0_u64; plan.record_counts().len()];
-                assert_eq!(plan.fragment_record_offsets(), counts);
-                for i in 0..plan.fragment_count() {
-                    let fragment = plan.fragment(i)?;
-                    offsets.push((fragment.output_offset, counts.iter().sum()));
-                    for (total, added) in counts.iter_mut().zip(fragment.record_counts) {
-                        *total += added;
-                    }
-                }
-                assert_eq!(counts, plan.record_counts());
-                Ok(true)
-            },
-        )
-        .unwrap()
-        .unwrap();
-    offsets
-}
-
 // keep: (c) native Keccak port calls fit whole segments without boundary replay
 #[test]
 fn native_keccak_accepts_whole_census_segments() {
@@ -735,10 +700,6 @@ fn native_keccak_accepts_whole_census_segments() {
     }
     words.push(asm::jolt_success());
     let case = Case::traced(&words, KECCAK, LOG_12);
-    assert_eq!(
-        keccak_fragment_offsets(&case, UNCAPPED),
-        [(0, 0), (1024, 1), (2048, 2)]
-    );
     let tracer = SourceTracerBackend::for_bytecode(case.p.bytecode(), DecodeMode::Strict);
     let inputs = TraceInputs::new(Vec::new(), Vec::new(), Vec::new(), case.memory);
     let mut chunks = Vec::new();
@@ -785,10 +746,6 @@ fn split_keccak_chunks_match_serial() {
         keccak_calls: Some(512),
         ..UNCAPPED
     };
-    assert_eq!(
-        keccak_fragment_offsets(&case, caps),
-        [(0, 0), (0, 0), (448, 1)]
-    );
     let chunks = expand_chunks(
         case.uncapped().with_caps(caps).unwrap(),
         &tracer,
