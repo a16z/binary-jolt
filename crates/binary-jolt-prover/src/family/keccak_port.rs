@@ -158,7 +158,7 @@ pub(super) fn collect_jobs<'a>(
     Ok(())
 }
 
-fn validate_records(
+pub(super) fn validate_records(
     shape: &KeccakPortShape,
     records: &[KeccakPortRecord],
 ) -> Result<(), WriteError> {

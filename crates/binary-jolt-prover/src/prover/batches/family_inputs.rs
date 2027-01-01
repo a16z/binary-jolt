@@ -76,10 +76,11 @@ impl<'a> FamilyInput<'a> {
         };
         let tables = match rows {
             Some(rows) => FamilyTables::Host(rows),
-            None if matches!(
-                witness.bigint_source(),
-                Some(BigintRecordSource::Resident(_))
-            ) =>
+            None if witness.is_device_only()
+                || matches!(
+                    witness.bigint_source(),
+                    Some(BigintRecordSource::Resident(_))
+                ) =>
             {
                 FamilyTables::Resident(ResidentFamilyHandle::new(()))
             }
@@ -162,10 +163,13 @@ impl FamilyTables<'_> {
         }
     }
 
-    fn integer_rows(&self) -> CommittedRecordRows<'_> {
+    fn integer_rows(&self, families: &FamilyDescriptor) -> CommittedRecordRows<'_> {
         match self {
             Self::Host(rows) => CommittedRecordRows::Host(rows),
-            Self::Resident(_) => CommittedRecordRows::Resident,
+            Self::Resident(_) => CommittedRecordRows::Resident {
+                row_count: (1_usize << families.log_T())
+                    << families.placement().log_committed_sheets(),
+            },
         }
     }
 }
@@ -186,7 +190,7 @@ impl G2Run {
             .is_some_and(|placement| placement.pointer().is_none());
         let empty_rows;
         let rows = match tables {
-            Some(tables) => tables.integer_rows(),
+            Some(tables) => tables.integer_rows(families),
             None if no_records => {
                 empty_rows = Arc::from([]);
                 CommittedRecordRows::Host(&empty_rows)

@@ -3,6 +3,7 @@
 use super::super::native::RecordEvaluations;
 use super::super::{failure, KeccakProverError};
 use crate::error::BinaryJoltProverError;
+use crate::family::KeccakRows;
 use binary_jolt_arith::{keccak::KeccakPartition, records::KeccakRecord};
 use binary_jolt_keccak::{
     BackendError, BackendProofError, BoundaryView, Claims, CpuBackend, Error as ReductionError,
@@ -14,6 +15,7 @@ use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::{Output, Stage, Target};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
+use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::link::keccak::{
     BoundaryTargets, Proof, RoutedClaims, Routing, SplitTargets,
 };
@@ -25,10 +27,32 @@ use std::ops::Range;
 
 /// The checked geometry and record data for one present partition.
 #[derive(Clone, Copy)]
-pub struct PortPartition<'a> {
+pub struct ShardPartition<'a, R = KeccakRows<'a>> {
     pub shape: &'a KeccakPortShape,
     pub geometry: &'a LinkGeometry,
-    pub records: &'a [KeccakPortRecord],
+    pub records: R,
+}
+
+pub type PortPartition<'a> = ShardPartition<'a, &'a [KeccakPortRecord]>;
+
+impl<'a, R: Into<KeccakRows<'a>>> ShardPartition<'a, R> {
+    pub(crate) fn view(self) -> ShardPartition<'a> {
+        ShardPartition {
+            shape: self.shape,
+            geometry: self.geometry,
+            records: self.records.into(),
+        }
+    }
+}
+
+impl<'a> ShardPartition<'a> {
+    pub(crate) fn host(self) -> Result<PortPartition<'a>, BinaryJoltProverError> {
+        Ok(PortPartition {
+            shape: self.shape,
+            geometry: self.geometry,
+            records: self.records.host()?,
+        })
+    }
 }
 
 pub(crate) type CpuClaim<'a, 'b, 'c> = ProvingClaim<'a, CpuBackend<'b, RecordBoundary<'c>>>;
@@ -124,7 +148,11 @@ where
     T: ProverTranscript + FieldTranscript<F128>,
 {
     prove_shards(
-        partitions,
+        &partitions
+            .iter()
+            .copied()
+            .map(PortPartition::view)
+            .collect::<Vec<_>>(),
         events,
         (transcript, ShardDraws::Component(vectors)),
         CpuShards,
@@ -142,7 +170,11 @@ where
     T: ProverTranscript + FieldTranscript<F128>,
 {
     prove_shards(
-        partitions,
+        &partitions
+            .iter()
+            .copied()
+            .map(PortPartition::view)
+            .collect::<Vec<_>>(),
         events,
         (
             transcript,
@@ -154,20 +186,20 @@ where
 
 /// Run the ordinary native reduction with the same device kernels as the ticked envelope.
 pub fn prove_device_shards<T, B>(
-    partitions: &[PortPartition<'_>],
+    partitions: &[ShardPartition<'_>],
     events: &RamPortEvents,
     channels: (&mut T, ShardDraws<'_, impl VectorChallenges<T>>),
     seed: impl FnOnce(Shape, &[&[[u64; 25]]], &[F128]) -> Result<(B, Vec<Lanes>), BinaryJoltProverError>,
 ) -> Result<(Proof, RoutedClaims), KeccakProverError>
 where
     T: ProverTranscript + FieldTranscript<F128>,
-    B: ProverBackend<Error = ProveError>,
+    B: DeviceBoundary,
 {
     prove_shards(partitions, events, channels, DeviceShards(seed))
 }
 
 fn prove_shards<T>(
-    partitions: &[PortPartition<'_>],
+    partitions: &[ShardPartition<'_>],
     events: &RamPortEvents,
     channels: (&mut T, ShardDraws<'_, impl VectorChallenges<T>>),
     shards: impl ShardBackend,
@@ -207,12 +239,28 @@ pub enum ShardDraws<'a, V> {
 
 type Lanes = [F128; 25];
 
+/// Open the S0 and S12 bit planes of the finished reduction at both split points.
+pub trait DeviceBoundary: ProverBackend<Error = ProveError> {
+    fn boundary_words(
+        &mut self,
+        queries: &[(&[F128], &[F128; 64])],
+    ) -> Result<Vec<Vec<F128>>, ProveError>;
+}
+
 pub(crate) trait ShardBackend {
     type Kernel<'a>: ProverBackend<Error = ProveError>;
 
+    fn boundaries(
+        kernel: &mut Self::Kernel<'_>,
+        routing: &Routing,
+        evaluations: &[RecordEvaluations<'_>],
+        points: [&[F128]; 2],
+    ) -> Result<Vec<[F128; 2]>, KeccakProverError>;
+
     fn prepare<'a>(
         self,
-        witness: &'a Witness<RecordBoundary<'a>>,
+        shape: Shape,
+        witness: Option<&'a Witness<RecordBoundary<'a>>>,
         evaluations: &[RecordEvaluations<'_>],
         point: &[F128],
     ) -> Result<(Self::Kernel<'a>, Vec<Lanes>), KeccakProverError>;
@@ -223,12 +271,29 @@ pub(crate) struct CpuShards;
 impl ShardBackend for CpuShards {
     type Kernel<'a> = CpuBackend<'a, RecordBoundary<'a>>;
 
+    fn boundaries(
+        _: &mut Self::Kernel<'_>,
+        routing: &Routing,
+        evaluations: &[RecordEvaluations<'_>],
+        points: [&[F128]; 2],
+    ) -> Result<Vec<[F128; 2]>, KeccakProverError> {
+        let mut values = Vec::with_capacity(2 * evaluations.len());
+        for point in points {
+            for (eval, shape) in evaluations.iter().zip(routing.records()) {
+                values.push(eval.boundary(shape, &routing.partition_point(shape, point)?)?);
+            }
+        }
+        Ok(values)
+    }
+
     fn prepare<'a>(
         self,
-        witness: &'a Witness<RecordBoundary<'a>>,
+        _: Shape,
+        witness: Option<&'a Witness<RecordBoundary<'a>>>,
         evaluations: &[RecordEvaluations<'_>],
         point: &[F128],
     ) -> Result<(Self::Kernel<'a>, Vec<Lanes>), KeccakProverError> {
+        let witness = witness.ok_or_else(|| failure("CPU shard needs host checkpoint words"))?;
         let backend = witness.cpu_backend().map_err(ReductionError::Prove)?;
         let local_size = 1 << point.len();
         let outputs = evaluations
@@ -253,14 +318,69 @@ pub(crate) struct DeviceShards<F>(pub F);
 
 impl<B, F> ShardBackend for DeviceShards<F>
 where
-    B: ProverBackend<Error = ProveError>,
+    B: DeviceBoundary,
     F: FnOnce(Shape, &[&[[u64; 25]]], &[F128]) -> Result<(B, Vec<Lanes>), BinaryJoltProverError>,
 {
     type Kernel<'a> = B;
 
+    fn boundaries(
+        kernel: &mut B,
+        routing: &Routing,
+        evaluations: &[RecordEvaluations<'_>],
+        points: [&[F128]; 2],
+    ) -> Result<Vec<[F128; 2]>, KeccakProverError> {
+        let n = kernel.shape().n_log();
+        let paired = evaluations.len() == 2;
+        let mut queries = Vec::with_capacity(2 * evaluations.len());
+        for point in points {
+            for (corner, shape) in routing.records().enumerate() {
+                let local = routing.partition_point(shape, point)?;
+                let (coords, _) = shape.permute_boundary(&local).map_err(failure)?;
+                let bits: [F128; 64] = equality_table(&coords[..6])?
+                    .try_into()
+                    .map_err(|_| failure("Keccak bit dimension"))?;
+                let lanes = equality_table(&coords[6..11])?;
+                let mut instance = coords[11..].to_vec();
+                if instance.len() + usize::from(paired) > n {
+                    return Err(failure("Keccak partition outside joint domain").into());
+                }
+                // A smaller partition occupies the low prefix of its own corner.
+                instance.resize(n - usize::from(paired), F128::zero());
+                if paired {
+                    instance.push(F128::from_raw(corner as u128));
+                }
+                queries.push((instance, bits, lanes));
+            }
+        }
+        let inputs = queries
+            .iter()
+            .map(|(instance, bits, _)| (instance.as_slice(), bits))
+            .collect::<Vec<_>>();
+        let words = kernel
+            .boundary_words(&inputs)
+            .map_err(ReductionError::Prove)?;
+        if words.len() != queries.len() || words.iter().any(|slots| slots.len() != 64) {
+            return Err(failure("Keccak split opening width").into());
+        }
+        Ok(words
+            .iter()
+            .zip(queries)
+            .map(|(slots, (_, _, lanes))| {
+                std::array::from_fn(|segment| {
+                    lanes
+                        .iter()
+                        .zip(&slots[32 * segment..])
+                        .map(|(&w, &word)| w * word)
+                        .sum()
+                })
+            })
+            .collect())
+    }
+
     fn prepare<'a>(
         self,
-        witness: &'a Witness<RecordBoundary<'a>>,
+        shape: Shape,
+        _: Option<&'a Witness<RecordBoundary<'a>>>,
         evaluations: &[RecordEvaluations<'_>],
         point: &[F128],
     ) -> Result<(B, Vec<Lanes>), KeccakProverError> {
@@ -268,8 +388,8 @@ where
             .iter()
             .map(|e| e.inputs.as_slice())
             .collect::<Vec<_>>();
-        let (backend, mut outputs) = (self.0)(witness.shape(), &inputs, point)?;
-        if outputs.len() != inputs.len() || backend.shape() != witness.shape() {
+        let (backend, mut outputs) = (self.0)(shape, &inputs, point)?;
+        if outputs.len() != inputs.len() || backend.shape() != shape {
             return Err(failure("device Keccak shard shape mismatch").into());
         }
         for (lanes, evaluation) in outputs.iter_mut().zip(evaluations) {
@@ -280,7 +400,7 @@ where
 }
 
 pub(crate) fn prove_link_shards_with<T, R, B: ShardBackend>(
-    partitions: &[PortPartition<'_>],
+    partitions: &[ShardPartition<'_>],
     events: &RamPortEvents,
     (transcript, mut draws): (&mut T, ShardDraws<'_, impl VectorChallenges<T>>),
     shards: B,
@@ -322,17 +442,32 @@ where
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let boundary = RecordBoundary::new(
-        evaluations
+    let witness = if matches!(first.records, KeccakRows::Host(_)) {
+        let tables = evaluations
             .iter()
             .zip(partitions)
-            .map(|(evaluation, partition)| (partition.records, evaluation.inputs.as_slice())),
-        first.shape.dead(),
-        point.len(),
-    );
-    let witness =
-        Witness::from_boundary(routing.native_shape(), boundary).map_err(ReductionError::Prove)?;
-    let (mut backend, output_lanes) = shards.prepare(&witness, &evaluations, &point)?;
+            .map(|(eval, partition)| Ok((partition.records.host()?, eval.inputs.as_slice())))
+            .collect::<Result<Vec<_>, BinaryJoltProverError>>()?;
+        let boundary = RecordBoundary::new(tables, first.shape.dead(), point.len());
+        Some(
+            Witness::from_boundary(routing.native_shape(), boundary)
+                .map_err(ReductionError::Prove)?,
+        )
+    } else {
+        if partitions
+            .iter()
+            .any(|p| matches!(p.records, KeccakRows::Host(_)))
+        {
+            return Err(failure("mixed checkpoint ownership").into());
+        }
+        None
+    };
+    let (mut backend, output_lanes) = shards.prepare(
+        routing.native_shape(),
+        witness.as_ref(),
+        &evaluations,
+        &point,
+    )?;
     let output_flags = partitions
         .iter()
         .zip(&evaluations)
@@ -371,25 +506,33 @@ where
         None => Box::new(()),
     };
     let (reduction, claims, result) = prove(transcript, &statement, &mut backend, target)?;
-    drop(backend);
     let middle = claims
         .middle
         .as_ref()
         .ok_or_else(|| failure("depth-12 Keccak needs its middle obligation"))?;
-    let evaluate = |point: &[F128]| {
+    let values = B::boundaries(
+        &mut backend,
+        &routing,
+        &evaluations,
+        [&middle.point, &claims.inputs.point],
+    )?;
+    drop(backend);
+    if values.len() != 2 * partitions.len() {
+        return Err(failure("Keccak split partition count").into());
+    }
+    let (middle_values, input_values) = values.split_at(partitions.len());
+    let evaluate = |point: &[F128], values: &[[F128; 2]]| {
         let mut input = F128::zero();
         let mut checkpoints = Vec::with_capacity(partitions.len());
-        for (corner, (eval, shape)) in evaluations.iter().zip(routing.records()).enumerate() {
-            let local = routing.partition_point(shape, point)?;
-            let [first, checkpoint] = eval.boundary(shape, &local)?;
+        for (corner, &[first, checkpoint]) in values.iter().enumerate() {
             input += routing.input_factor(corner, point)? * first;
             checkpoints.push(checkpoint);
         }
         Ok::<_, KeccakProverError>(BoundaryTargets { input, checkpoints })
     };
     let split = SplitTargets {
-        middle: evaluate(&middle.point)?,
-        inputs: evaluate(&claims.inputs.point)?,
+        middle: evaluate(&middle.point, middle_values)?,
+        inputs: evaluate(&claims.inputs.point, input_values)?,
         input_short_flags: partitions
             .iter()
             .zip(&evaluations)
@@ -470,7 +613,7 @@ mod tests {
         let input = KeccakRecord::input_from_ports(KeccakCall::Keccak256_64, &call.ports);
         let records = shape.records(&[call], &layout).unwrap();
         let point = [F128::from_raw(17); 9];
-        let empty = RecordEvaluations::new(&[], Vec::new(), &point).unwrap();
+        let empty = RecordEvaluations::new(KeccakRows::Host(&[]), Vec::new(), &point).unwrap();
         assert_eq!(empty.flags(&point).unwrap(), [F128::zero(); 2]);
         assert_eq!(
             empty.output_lanes(|_| None).unwrap(),

@@ -6,6 +6,7 @@ use super::sources::{
 use crate::error::BinaryJoltProverError;
 use crate::plane::{BinaryJoltWitness, PrecompileCycles, WitnessTrace};
 use crate::public_tables::fetched_branch;
+use binary_jolt_arith::Layout;
 use binary_jolt_isa::GfPairWords;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::bridge::gather::SourceIndex;
@@ -32,6 +33,13 @@ impl ReflectedPairs {
         }
         .as_ref()
         .ok_or_else(shape)?;
+        Self::from_precompile_cycles(Arc::clone(replay), cycles)
+    }
+
+    pub(crate) fn from_precompile_cycles(
+        replay: Arc<PrecompileCycles>,
+        cycles: usize,
+    ) -> Result<Self, BinaryJoltProverError> {
         let mut blocks = HashMap::new();
         let mut previous = None;
         for (rank, pair) in replay.gf_pairs().iter().enumerate() {
@@ -44,7 +52,7 @@ impl ReflectedPairs {
             *mask |= 1 << (cycle % 64);
         }
         Ok(Self {
-            replay: Arc::clone(replay),
+            replay,
             blocks,
             cycles,
         })
@@ -103,6 +111,108 @@ pub(crate) struct NativeColumns {
 }
 
 impl NativeColumns {
+    pub(crate) fn device(
+        layout: &Layout,
+        log_T: usize,
+        sources: &[SourceId],
+        reads: &[Read],
+    ) -> Result<Self, BinaryJoltProverError> {
+        Self::device_with_reflected(layout, log_T, sources, reads, None)
+    }
+
+    pub(crate) fn device_with_reflected(
+        layout: &Layout,
+        log_T: usize,
+        sources: &[SourceId],
+        reads: &[Read],
+        precompile_cycles: Option<&Arc<PrecompileCycles>>,
+    ) -> Result<Self, BinaryJoltProverError> {
+        let mut out = Self {
+            sources: Vec::with_capacity(sources.len()),
+            reads: ReadColumns::default(),
+            record_cycles: Vec::new(),
+        };
+        if sources.is_empty() && reads.is_empty() {
+            return Ok(out);
+        }
+        let cycles = 1_usize << log_T;
+        let mut slots = SourceIndex::default();
+        let mut read_sources = HashMap::new();
+        let mut reflected = None;
+        for &source in sources {
+            let first = slots
+                .intern(source, out.sources.len())
+                .map_err(BinaryJoltVerifierError::from)?;
+            if let Some(column) = out.sources.get(first) {
+                out.sources.push(column.clone());
+                continue;
+            }
+            if let Some(field) = source.reflected([0, 1, 2]) {
+                let pairs = if let Some(pairs) = &reflected {
+                    pairs
+                } else {
+                    let replay = precompile_cycles.ok_or_else(shape)?;
+                    reflected.insert(Arc::new(ReflectedPairs::from_precompile_cycles(
+                        Arc::clone(replay),
+                        cycles,
+                    )?))
+                };
+                out.sources.push(SourceColumn {
+                    source,
+                    values: ColumnValues::from_pairs(pairs, field),
+                });
+                continue;
+            }
+            let kind = match source {
+                SourceId::Rs1Value | SourceId::Rs2Value | SourceId::RdPreValue => {
+                    NativeKind::Word(NativeKind::source_word(source).ok_or_else(shape)?)
+                }
+                SourceId::RdOut => NativeKind::affine(source).ok_or_else(shape)?,
+                SourceId::ShouldBranch => NativeKind::read(Read::Column(layout.should_branch())),
+                SourceId::JalrLowBit => NativeKind::read(Read::Column(layout.jalr_low_bit())),
+                SourceId::KeysDiffer => NativeKind::read(Read::Column(layout.keys_differ())),
+                SourceId::Position(u) | SourceId::PositionOneHot(u) => {
+                    let chunk = layout.pos_ra().get(u.get()).copied().ok_or_else(shape)?;
+                    NativeKind::Position {
+                        chunk,
+                        one_hot: matches!(source, SourceId::PositionOneHot(_)),
+                    }
+                }
+                SourceId::Branch => NativeKind::Fetched(Fetched::Branch),
+                SourceId::Advice => NativeKind::Fetched(Fetched::Advice),
+                SourceId::Imm => NativeKind::Fetched(Fetched::Imm),
+                SourceId::Rs1Hi
+                | SourceId::Rs2Hi
+                | SourceId::RdPreHi
+                | SourceId::RamPre
+                | SourceId::RamPost
+                | SourceId::GlobalTag
+                | SourceId::BigintLane => return Err(shape()),
+            };
+            if let NativeKind::Read(read) = kind {
+                let _ = read_sources.insert(read, first);
+            }
+            out.sources.push(SourceColumn {
+                source,
+                values: ColumnValues::device_native(cycles, kind),
+            });
+        }
+        let mut read_slots = HashMap::new();
+        for &read in reads {
+            let key = NativeRead::new(read);
+            let index = *read_slots.entry(key).or_insert_with(|| {
+                let values = match read_sources.get(&key) {
+                    Some(&slot) => out.sources[slot].values.clone(),
+                    None => ColumnValues::device_native(cycles, NativeKind::Read(key)),
+                };
+                out.reads.columns.push(ReadColumn { read, values });
+                out.reads.columns.len() - 1
+            });
+            out.reads.order.push(index);
+        }
+        Ok(out)
+    }
+
     /// Shares replayed words and committed rows; record gathers decode only their requested cycles.
     #[tracing::instrument(skip_all, name = "bitz.native_columns")]
     pub fn new(

@@ -2,10 +2,12 @@
 use super::bitz::{
     finish_strict_bigint_slot, invalidate_strict_bigint_slot, BitzError, StrictBigintState,
 };
-use super::{device, scheme, CudaOracle, CudaResidentRows, CudaSession, History, ProofBinding};
-use crate::device::telemetry::{
-    self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
-};
+#[cfg(test)]
+use super::CudaResidentRows;
+use super::{device, scheme, CudaOracle, CudaSession, History, ProofBinding};
+#[cfg(any(test, feature = "test-utils"))]
+use crate::device::telemetry::ProofExecution;
+use crate::device::telemetry::{self, Execution, Observation, Outcome, Producer, Stage};
 use crate::device::whir::FoldedWhirError;
 use crate::{CudaError, DeviceTelemetry};
 use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};
@@ -40,6 +42,7 @@ impl History {
         Ok(binding)
     }
 
+    #[cfg(test)]
     pub(super) fn commit(
         &mut self,
         resident: &CudaResidentRows,
@@ -61,9 +64,29 @@ impl History {
         self.bindings.push(Arc::downgrade(&binding));
         Ok(Some(binding))
     }
+
+    pub(super) fn commit_proof(
+        &mut self,
+        proof: usize,
+    ) -> Result<Option<Arc<ProofBinding>>, PcsDispatchError> {
+        let thread = thread::current().id();
+        let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
+            entry.thread == thread && entry.proof == proof && entry.device_only
+        });
+        let Some((index, _)) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(scheme(FoldedWhirError::Binding));
+        }
+        let binding = Arc::new(self.pending.remove(index));
+        self.bindings.retain(|weak| weak.strong_count() != 0);
+        self.bindings.push(Arc::downgrade(&binding));
+        Ok(Some(binding))
+    }
 }
 
-fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
+pub(super) fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
     #[cfg(any(test, feature = "test-utils"))]
     return telemetry::with_diagnostic(diag, body);
     #[cfg(not(any(test, feature = "test-utils")))]
@@ -194,6 +217,7 @@ impl CudaSession<'_> {
         result
     }
 
+    #[cfg(test)]
     pub(super) fn track_ingress<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -221,23 +245,19 @@ impl CudaSession<'_> {
         });
         if let Ok(resident) = &mut result {
             resident.proof = Some(proof);
-            history.pending.retain(|entry| {
-                entry.admission.strong_count() != 0
-                    && entry
-                        .rows
-                        .as_ref()
-                        .is_some_and(|rows| rows.strong_count() != 0)
-            });
+            history
+                .pending
+                .retain(|entry| entry.admission.strong_count() != 0 && entry.is_live());
             history.pending.push(ProofBinding {
                 ram_ports: Default::default(),
                 compact_ports: Default::default(),
-                rows: Some(Arc::downgrade(&resident.host)),
+                rows: resident.host.as_ref().map(Arc::downgrade),
+                device_only: resident.host.is_none(),
                 admission: Arc::downgrade(checked.shared_io()),
                 proof,
                 #[cfg(any(test, feature = "test-utils"))]
                 diagnostic: diag,
                 thread: thread::current().id(),
-                program: *checked.preprocessing().program().binding_digest(),
                 history: Arc::downgrade(&self.proofs),
             });
         }

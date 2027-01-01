@@ -15,8 +15,8 @@ use binary_jolt_prover::prover::bigint::{
     BigintRegistrationProvenance, ResidentBigintBridge, ResidentBigintFinished, ResidentBigintRun,
 };
 use binary_jolt_prover::stages::hosted::device::{
-    BridgeGatherSpec, HostedDeviceSpec, ResidentBigintCycleSpec, ResidentBigintPrefixSpec,
-    ResidentBigintRecordSpec,
+    BridgeGatherSpec, DevicePrefixGatherSpec, HostedDeviceSpec, ResidentBigintCycleSpec,
+    ResidentBigintPrefixSpec, ResidentBigintRecordSpec,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::cycles::PreparedRouterCycles;
@@ -72,6 +72,9 @@ use super::{
 use crate::backend::{ResidentCycleAttachment, ResidentCycleKind};
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::schedule::ram::ports::Prefix;
+use crate::device::schedule::router_slots::device_gather::{
+    launch_device_gathers, plan_device_gather, DeviceGatherContext, PlannedDeviceGather,
+};
 use crate::device::schedule::router_slots::{validate_gather, ResidentPrefixTables};
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
@@ -336,7 +339,7 @@ impl ClassLinkScratchLayout {
 
 /// Declared device arena slots for staging one ported Xbigint class's
 /// `FamilyHistory::Bigint` (`headers`, `old`, `deltas`, `fault`) into a
-/// [`ResidentBigintPortView`] when promoting a host witness onto a strict session.
+/// [`ResidentBigintPortView`] from the executor’s resident port records.
 #[derive(Clone, Copy, Debug)]
 pub struct StagedBigintViewSlots {
     pub ordinal: usize,
@@ -372,10 +375,12 @@ impl BigintPortLayout {
 }
 
 /// One member in a mixed `router.slots` prefix batch combining resident Xbigint
-/// prefix gathers with host-provided `BridgeGatherSpec` (Keccak / integer M) gathers.
+/// prefix gathers with host-provided `BridgeGatherSpec` (Keccak) and
+/// device-native `DevicePrefixGatherSpec` (integer M) gathers.
 pub enum MixedSlotMember<'a> {
     ResidentBigint { gather_index: usize },
     HostGather(BridgeGatherSpec<'a>),
+    DeviceGather(DevicePrefixGatherSpec<'a>),
 }
 
 impl MixedSlotMember<'_> {
@@ -398,6 +403,9 @@ impl MixedSlotMember<'_> {
                             "mixed prefix gather cannot publish host outputs",
                         ));
                     }
+                }
+                Self::DeviceGather(spec) => {
+                    let _ = plan_device_gather(spec)?;
                 }
             }
         }
@@ -586,6 +594,19 @@ impl ResidentBigintSession {
         members: &[MixedSlotMember<'_>],
         expected_shares: usize,
     ) -> Result<(), BigintScheduleError> {
+        self.stage_slots_mixed_with_device_gather(session, layout, members, expected_shares, None)
+    }
+
+    /// Stages a mixed `router.slots` prefix batch that may also include
+    /// device-native M prefix gathers accumulated directly into `fields_dev`.
+    pub(crate) fn stage_slots_mixed_with_device_gather(
+        &self,
+        session: &CudaSession<'_>,
+        layout: &BigintPortLayout,
+        members: &[MixedSlotMember<'_>],
+        expected_shares: usize,
+        device_gather: Option<&DeviceGatherContext<'_>>,
+    ) -> Result<(), BigintScheduleError> {
         let gathers = self
             .gathers
             .lock()
@@ -643,6 +664,8 @@ impl ResidentBigintSession {
         let mut all_pairs: Vec<(usize, PrefixPair)> = Vec::new();
         let mut member_ranges: Vec<(usize, usize)> = Vec::with_capacity(expected_members);
         let mut member_shares: Vec<Vec<(usize, usize)>> = Vec::with_capacity(expected_members);
+        let mut device_gathers: Vec<(usize, &DevicePrefixGatherSpec<'_>, PlannedDeviceGather<'_>)> =
+            Vec::new();
         let mut weight_groups: Vec<WeightGroup<'_>> = Vec::new();
         let mut prefixes: Vec<(&[F128], usize)> = Vec::new();
         let mut bound_views = vec![false; views.len()];
@@ -903,6 +926,19 @@ impl ResidentBigintSession {
                     member_ranges.push((start, end));
                     member_shares.push(shares);
                 }
+                MixedSlotMember::DeviceGather(spec) => {
+                    let planned = plan_device_gather(spec)?;
+                    for &left in &planned.pairs {
+                        all_pairs.push((
+                            member_idx,
+                            (F128::one(), left, [F128::zero(); PREFIX_BIT_SUMS_LEN]),
+                        ));
+                    }
+                    let end = all_pairs.len();
+                    member_ranges.push((start, end));
+                    member_shares.push(Vec::new());
+                    device_gathers.push((start, spec, planned));
+                }
             }
         }
         if member_shares
@@ -1009,6 +1045,19 @@ impl ResidentBigintSession {
             return Err(BigintScheduleError::Shape("prefix field count mismatch"));
         }
         ctx.write_host(&fields_dev, &fields)?;
+        if !device_gathers.is_empty() {
+            let gather_ctx = device_gather.ok_or(BigintScheduleError::Shape(
+                "missing device gather context for mixed router.slots prefix",
+            ))?;
+            launch_device_gathers(
+                ctx,
+                gather_ctx,
+                &fields_dev,
+                header_fields,
+                pair_stride,
+                &device_gathers,
+            )?;
+        }
         let mut weights: Vec<F128> = Vec::new();
         let mut batch_jobs: Vec<BigintPrefixBitSumsJob> = Vec::new();
         for group in weight_groups {
