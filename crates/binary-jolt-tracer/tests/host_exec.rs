@@ -253,6 +253,14 @@ fn native_segment_load_window_matches_interpreter() {
         ld(5, 10, 512),
     ];
     let counted_load = RAM_START_ADDRESS + 4 * (words.len() as u64 - 1);
+    // Overlap in both directions, then force a crossing load in the same shape.
+    for (src, dst, reverse) in [(0, 8, false), (8, 0, true), (1, 0, false)] {
+        words.extend([addi(11, 10, src), addi(12, 10, dst)]);
+        for i in 0..8 {
+            let offset = if reverse { 7 - i } else { i } * 8;
+            words.extend([ld(7, 11, offset), sd(7, 12, offset as u32)]);
+        }
+    }
     words.resize(SEGMENT_ROWS, addi(0, 0, 0));
     words.extend([
         ld(6, 10, 8),

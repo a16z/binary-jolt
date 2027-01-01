@@ -1635,8 +1635,13 @@ fn emit_load(
 // CF from cmp(word, 1) is [word == 0]. Accumulate old_zero - new_zero
 // in rcx across a whole run. Keep each tape write before its possibly aliased SD.
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
+fn emit_sd_preimage(out: &mut String, slot: &str, dst: &str) {
     writeln!(out, "mov rdx,{slot}\nmov {dst},rdx\ncmp rdx,1").unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
+    emit_sd_preimage(out, slot, dst);
     let value = match src {
         RegLoc::Zero => {
             writeln!(out, "mov qword ptr {slot},0\nadc rcx,-1").unwrap();
@@ -1648,6 +1653,11 @@ fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
             "rdx"
         }
     };
+    emit_sd_update(out, slot, value);
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_sd_update(out: &mut String, slot: &str, value: &str) {
     writeln!(
         out,
         "mov {slot},{value}\nadc rcx,0\ncmp {value},1\nsbb rcx,0"
@@ -1803,6 +1813,145 @@ fn emit_store(
     .unwrap();
 }
 
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_run_bounds(
+    out: &mut String,
+    base: RegLoc,
+    min: i64,
+    span: u64,
+    lo: i32,
+    words: i32,
+    miss: &str,
+) {
+    emit_ea(out, base, min, 0);
+    writeln!(
+        out,
+        "sub rax,{}\nror rax,3\ncmp rax,{}\njae {miss}",
+        mem64(lo),
+        mem64(words)
+    )
+    .unwrap();
+    if span != 0 {
+        writeln!(
+            out,
+            "lea rcx,[rax+{span}]\ncmp rcx,{}\njae {miss}",
+            mem64(words)
+        )
+        .unwrap();
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_store_bounds(out: &mut String, base: RegLoc, min: i64, span: u64, miss: &str) {
+    emit_run_bounds(
+        out,
+        base,
+        min,
+        span,
+        OFF_STORE_LO_FAST,
+        OFF_STORE_WORDS_FAST,
+        miss,
+    );
+    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+    if span != 0 {
+        writeln!(
+            out,
+            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span}]\n\
+             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne {miss}",
+            mem64(OFF_REL_WORD_BIAS),
+        )
+        .unwrap();
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_copy_run(
+    out: &mut String,
+    tail: &[(usize, &Instruction)],
+    segment: &SegmentCodegen,
+    regmap: &RegMap,
+) -> usize {
+    if tail.len() < 6 {
+        return 0;
+    }
+    let (id, first) = tail[0];
+    let load = first.source_instruction().row().operands;
+    let store = tail[1].1.source_instruction().row().operands;
+    let tmp = load.rd.unwrap_or(0);
+    if tmp == 0 || load.rs1 == Some(tmp) || store.rs1 == Some(tmp) {
+        return 0;
+    }
+    let mut min = load.imm as i64;
+    let mut max = min;
+    let mut len = 0;
+    for pair in tail.chunks_exact(2) {
+        let ld = pair[0].1;
+        let sd = pair[1].1;
+        let l = ld.source_instruction().row().operands;
+        let s = sd.source_instruction().row().operands;
+        let offset = l.imm as i64;
+        if ld.source_instruction().kind() != Kind::LD
+            || sd.source_instruction().kind() != Kind::SD
+            || is_native_call(ld)
+            || is_native_call(sd)
+            || segment.domain(ld.address()).is_some()
+            || segment.domain(sd.address()).is_some()
+            || l.rd != Some(tmp)
+            || s.rs2 != Some(tmp)
+            || l.rs1 != load.rs1
+            || s.rs1 != store.rs1
+            || l.imm != s.imm
+            || offset % 8 != 0
+            || !(-2048..=2040).contains(&offset)
+        {
+            break;
+        }
+        min = min.min(offset);
+        max = max.max(offset);
+        len += 2;
+    }
+    if len < 6 {
+        return 0;
+    }
+
+    // Both guards precede all mutations. Stores span at most two dirty pages
+    // and one census bin. A jump into the run enters the scalar code below.
+    let miss = format!(".L_copy_miss_{id}");
+    let span = ((max - min) / 8) as u64;
+    emit_run_bounds(
+        out,
+        regmap.loc(load.rs1.unwrap_or(0)),
+        min,
+        span,
+        OFF_LOAD_LO,
+        OFF_LOAD_WORDS,
+        &miss,
+    );
+    out.push_str("movq xmm0,rax\n");
+    emit_store_bounds(out, regmap.loc(store.rs1.unwrap_or(0)), min, span, &miss);
+    writeln!(
+        out,
+        "movq rdx,xmm0\nmov rcx,rax\ncmp rcx,rdx\ncmovb rcx,rdx\n\
+        add rcx,{span}\ncmp rcx,{0}\njle 1f\nmov {0},rcx\n1:\nxor ecx,ecx\n\
+        movq xmm0,r12\nlea r12,[r14+rdx*8]",
+        mem64(OFF_MAX_REL)
+    )
+    .unwrap();
+    for (i, pair) in tail[..len].chunks_exact(2).enumerate() {
+        let offset = pair[0].1.source_instruction().row().operands.imm as i64 - min;
+        let slot = format!("[r14+rax*8+{offset}]");
+        // Preserve CF across the source read. Earlier stores can alias this load.
+        emit_sd_preimage(out, &slot, &format!("[r13+{}]", i * 16 + 8));
+        writeln!(out, "mov rdx,[r12+{offset}]\nmov [r13+{}],rdx", i * 16).unwrap();
+        emit_sd_update(out, &slot, "rdx");
+    }
+    emit_store_reg(out, regmap.loc(tmp), "rdx");
+    writeln!(out, "movq r12,xmm0\nadd r13,{}", len * 8).unwrap();
+    emit_store_census(out, span);
+    writeln!(out, ".pushsection .text.unlikely,\"ax\",@progbits\n{miss}:").unwrap();
+    len
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one coalesced LD run"
@@ -1822,21 +1971,20 @@ fn emit_ld_run(
 ) {
     let first_id = run[0].0;
     let span_words = ((max_imm - min_imm) / 8) as u64;
-    emit_ea(out, rs1, min_imm, 0);
-    writeln!(
+    emit_run_bounds(
         out,
-        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
-        mem64(OFF_LOAD_LO),
-        mem64(OFF_LOAD_WORDS),
-    )
-    .unwrap();
+        rs1,
+        min_imm,
+        span_words,
+        OFF_LOAD_LO,
+        OFF_LOAD_WORDS,
+        &format!(".L_rld_cold_{first_id}"),
+    );
     if span_words != 0 {
         writeln!(
             out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rld_cold_{first_id}\n\
-             cmp rcx,{}\njg .L_rld_max_{first_id}",
-            mem64(OFF_LOAD_WORDS),
-            mem64(OFF_MAX_REL),
+            "cmp rcx,{}\njg .L_rld_max_{first_id}",
+            mem64(OFF_MAX_REL)
         )
         .unwrap();
     } else {
@@ -1931,31 +2079,18 @@ fn emit_sd_run(
 ) {
     let first_id = run[0].0;
     let span_words = ((max_imm - min_imm) / 8) as u64;
-    emit_ea(out, rs1, min_imm, 0);
-    writeln!(
+    emit_store_bounds(
         out,
-        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rsd_cold_{first_id}",
-        mem64(OFF_STORE_LO_FAST),
-        mem64(OFF_STORE_WORDS_FAST),
-    )
-    .unwrap();
+        rs1,
+        min_imm,
+        span_words,
+        &format!(".L_rsd_cold_{first_id}"),
+    );
     if span_words != 0 {
         writeln!(
             out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rsd_cold_{first_id}",
-            mem64(OFF_STORE_WORDS_FAST),
-        )
-        .unwrap();
-    }
-    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
-    if span_words != 0 {
-        writeln!(
-            out,
-            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span_words}]\n\
-             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne .L_rsd_cold_{first_id}\n\
-             lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_REL_WORD_BIAS),
-            mem64(OFF_MAX_REL),
+            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
+            mem64(OFF_MAX_REL)
         )
         .unwrap();
     } else {
@@ -2110,6 +2245,7 @@ pub(super) fn emit_asm_shards(
 
             let block_slice = &ordinary[start..end];
             let mut j = 0_usize;
+            let mut copy_end = 0;
             while j < block_len {
                 let (index, instruction) = block_slice[j];
                 let source = instruction.source_instruction();
@@ -2140,8 +2276,14 @@ pub(super) fn emit_asm_shards(
                     cold.push_str("jmp jolt_x86_slow_step\n");
                 }
 
+                if j >= copy_end && kind == Kind::LD {
+                    copy_end =
+                        j + emit_copy_run(&mut block_buf, &block_slice[j..], segment, regmap);
+                }
+
                 // Coalesce runs of consecutive aligned LD or SD sharing one base register.
-                if !is_native_call(instruction)
+                if j >= copy_end
+                    && !is_native_call(instruction)
                     && matches!(kind, Kind::LD | Kind::SD)
                     && domain.is_none()
                     && rs1_u8 != 0
@@ -2328,6 +2470,13 @@ pub(super) fn emit_asm_shards(
                         allow_misaligned,
                         domain,
                     );
+                    if j == copy_end {
+                        writeln!(
+                            block_buf,
+                            "jmp .L_copy_done_{index}\n.popsection\n.L_copy_done_{index}:"
+                        )
+                        .unwrap();
+                    }
                     if is_last {
                         writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
