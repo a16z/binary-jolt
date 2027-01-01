@@ -22,7 +22,6 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::ClearDomain;
 
 use super::view::ResidentBigintPortView;
 use super::{

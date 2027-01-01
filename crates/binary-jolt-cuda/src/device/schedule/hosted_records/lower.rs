@@ -18,7 +18,6 @@ use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::hosted::gf;
 use jolt_field::F128;
 use jolt_sumcheck::ProveRounds;
-use jolt_transcript::ClearDomain;
 use rayon::prelude::*;
 
 use super::{HostedRecordError, GROUP, INDICATOR_BLOCKS, MAX_BLOCKS};
