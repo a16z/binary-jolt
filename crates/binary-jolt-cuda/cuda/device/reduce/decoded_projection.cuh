@@ -2,9 +2,8 @@
 
 // For a noncanonical digit the linear extension includes every set
 // indicator, even if their XOR happens to equal a canonical evaluation.
-template <int Round>
 __device__ __forceinline__ void endpoint(const Args& a, const Dictionary& dict, unsigned side,
-                                          unsigned c, unsigned shift, uint64_t first,
+                                          unsigned c, unsigned shift, uint64_t first, unsigned width,
                                           F128& direct, F128& flipped) {
   const unsigned digits = 1u << a.widths[c];
   const unsigned stride = source(a).chunk[a.chunks];
@@ -14,7 +13,7 @@ __device__ __forceinline__ void endpoint(const Args& a, const Dictionary& dict, 
   direct = table[0];
   flipped = flip ? table[digits] : zero();
 #pragma unroll 1
-  for (unsigned j = 0; j < (1u << Round); ++j, table += stride) {
+  for (unsigned j = 0; j < width; ++j, table += stride) {
     const uint64_t row = first + j;
     if (dict.escapes[row] & (1u << side)) {
       uint64_t mask = indicators(a, c, row);
@@ -57,7 +56,7 @@ __device__ __forceinline__ F128 linear_form(const Args& a, unsigned leg, uint64_
 template <int Round>
 __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
-  if constexpr (Round == 0) dict.clear();
+  if (Round == 0 || (Round == 3 && dict.owners)) dict.clear();
   const uint64_t n = uint64_t(1) << a.log_t;
   F128 sums[3] = {};
   for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
@@ -71,6 +70,8 @@ __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
       if constexpr (Round == 0) {
         x = linear_form(a, leg, 2 * i);
         y = linear_form(a, leg, 2 * i + 1);
+      } else if constexpr (Round == 4) {
+        fold_pair(a, leg, i, *a.draws[3], mul, x, y);
       } else {
         const uint64_t offset = Round == 1 ? 0 : Round == 2 ? 2 * n : n / 2;
         const uint64_t stride = n >> (Round - 1);

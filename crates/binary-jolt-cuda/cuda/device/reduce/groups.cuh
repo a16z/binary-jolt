@@ -1,26 +1,49 @@
 #pragma once
 
-// Until R4 overwrites bank B, it holds eight fields and nine u32s per
-// group, then three packed indices and an escape mask per original cycle.
+// The original codes stay in B until R4. In R3 the new dictionary occupies
+// the unused equality columns of A. R5 reads only the two maps there.
 struct Dictionary {
   F128* weights{};
   unsigned* slots{};
   unsigned* ids{};
   unsigned* count{};
+  unsigned* owners{};
+  unsigned* ranks{};
   unsigned* codes{};
   uint8_t* escapes{};
   unsigned groups{};
+  unsigned buckets{};
 
   __device__ explicit Dictionary(const Args& a) {
-    if (!a.decoded) return;
-    groups = 1u << (a.log_t - group_bits(a));
+    const unsigned bits = group_bits(a);
+    if (!a.decoded && !(bits == 5 && a.round <= 5)) return;
+    groups = 1u << (a.log_t - bits);
+    buckets = (bits == 5 ? 4 : 2) * groups;
     const uint64_t n = groups;
     weights = a.src;
+    if (bits == 5) {
+      // Four T/8 columns give 256 B per group for 8 fields and 21 u32s.
+      // Bits still reads up to T fields in R3, even in a narrow layout.
+      const uint64_t used = uint64_t(kLeading + chunk_tables(a)) * (4 * n);
+      weights = (a.round == 4 ? a.src : a.dst) + (used < 32 * n ? 32 * n : used);
+    }
     slots = reinterpret_cast<unsigned*>(weights + 8 * n);
-    ids = slots + 6 * n;
+    ids = slots + 3ull * buckets;
     count = reinterpret_cast<unsigned*>(a.scratch + kColumns + 32);
-    codes = ids + 3 * n;
-    escapes = reinterpret_cast<uint8_t*>(codes + (uint64_t(3) << a.log_t));
+    if (bits == 5) {
+      owners = ids + 3 * n;
+      ranks = owners + 3 * n;
+    }
+    if (a.decoded) {
+      const uint64_t initial = bits == 5 ? 4 * n : n;
+      codes = reinterpret_cast<unsigned*>(a.src + 8 * initial) + 9 * initial;
+      escapes = reinterpret_cast<uint8_t*>(codes + (uint64_t(3) << a.log_t));
+    }
+  }
+
+  __device__ unsigned rank(unsigned side, unsigned g) const {
+    const uint64_t offset = uint64_t(side) * groups;
+    return ranks[offset + owners[offset + g]];
   }
 
   __device__ F128* at(unsigned side, unsigned g) const {
@@ -29,7 +52,7 @@ struct Dictionary {
 
   __device__ void clear() const {
     for (uint64_t i = global_thread(); i < 8ull * groups; i += grid_stride()) weights[i] = zero();
-    for (uint64_t i = global_thread(); i < 6ull * groups; i += grid_stride()) slots[i] = 0;
+    for (uint64_t i = global_thread(); i < 3ull * buckets; i += grid_stride()) slots[i] = 0;
     if (global_thread() < 3) count[threadIdx.x] = 0;
   }
 };
@@ -86,6 +109,7 @@ __device__ __forceinline__ unsigned representative(const Args& a, const Dictiona
   const unsigned bits = group_bits(a), width = 1u << bits;
   const unsigned* codes = dict.codes + (uint64_t(side) << a.log_t);
   unsigned hash = 0x9e3779b9, variation = 0;
+#pragma unroll 4
   for (unsigned i = 0; i < width; ++i) {
     const unsigned v = codes[(g << bits) + i];
     variation |= v ^ codes[g << bits];
@@ -97,17 +121,18 @@ __device__ __forceinline__ unsigned representative(const Args& a, const Dictiona
   if (!variation) hash ^= (g >> 5) & 4095;
   hash = (hash ^ (hash >> 16)) * 0x7feb352d;
   hash ^= hash >> 15;
-  const unsigned bucket = hash & (2 * dict.groups - 1);
+  const unsigned bucket = hash & (dict.buckets - 1);
   const unsigned same = __match_any_sync(canonical, bucket);
   const unsigned leader = __ffs(same) - 1;
   unsigned owner = g;
   if ((threadIdx.x & 31) == leader) {
-    const unsigned prior = atomicCAS(dict.slots + 2ull * side * dict.groups + bucket, 0, g + 1);
+    const unsigned prior = atomicCAS(dict.slots + uint64_t(side) * dict.buckets + bucket, 0, g + 1);
     if (prior) owner = prior - 1;
   }
   owner = __shfl_sync(same, owner, leader);
   if (g == owner) return g;
   unsigned diff = 0;
+#pragma unroll 4
   for (unsigned i = 0; i < width; ++i)
     diff |= codes[(g << bits) + i] ^ codes[(owner << bits) + i];
   return diff ? g : owner;
@@ -121,6 +146,7 @@ __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const unsigned active = __ballot_sync(0xffffffffu, global_thread() < dict.groups);
   for (unsigned g = global_thread(); g < dict.groups; g += grid_stride()) {
     unsigned bad = 0;
+#pragma unroll 4
     for (unsigned i = 0; i < (1u << bits); ++i) bad |= dict.escapes[(g << bits) + i];
     const F128 q3 = group_high(a, 0, g, mul);
     const F128 q4 = group_high(a, 1, g, mul);
@@ -131,6 +157,8 @@ __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
 #pragma unroll 1
     for (unsigned side = 0; side < 3; ++side) {
       const unsigned id = representative(a, dict, side, g, bad, active);
+      const uint64_t base = uint64_t(side) * dict.groups;
+      if (dict.owners) dict.owners[base + g] = id;
       const unsigned peers = __match_any_sync(active, id);
       const unsigned fresh = __ballot_sync(active, id == g);
       if (id == g) {
@@ -138,7 +166,8 @@ __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
         unsigned start = 0;
         if (lane == leader) start = atomicAdd(dict.count + side, __popc(fresh));
         const unsigned slot = __shfl_sync(fresh, start, leader) + __popc(fresh & ((1u << lane) - 1));
-        dict.ids[uint64_t(side) * dict.groups + slot] = g;
+        dict.ids[base + slot] = g;
+        if (dict.ranks) dict.ranks[base + g] = slot;
       }
       F128* w = dict.at(side, id);
       xor_weight(w, q3, peers);

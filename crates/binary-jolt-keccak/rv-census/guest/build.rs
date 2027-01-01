@@ -46,9 +46,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn configure_guest_linker() -> Result<(), Box<dyn Error>> {
+    // Cargo can reuse this link argument after the temporary node workspace is gone.
     let script =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").ok_or("missing manifest directory")?)
-            .join("link.ld");
+            .join("link.ld")
+            .canonicalize()?;
     // Relink the same guest with a small arena for the allocation refusal test.
     let heap_bytes = if env::var_os("BINARY_JOLT_RECURSION_TEST_OOM").is_some() {
         64 * 1024

@@ -84,6 +84,8 @@ pub(crate) struct ChunkPublication<'a> {
     pub(crate) chunks: &'a mut [AcceptedChunk],
     pub(crate) proofs: &'a [ChunkProof],
     pub(crate) last: bool,
+    /// The last cut is assembled but still unsealed when this prefix is published.
+    pub(crate) terminal_count: Option<u32>,
     pub(crate) cpu_prove_seconds: Option<f64>,
     pub(crate) timing: BlockChunkTiming,
 }

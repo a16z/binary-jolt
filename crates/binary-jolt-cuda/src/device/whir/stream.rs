@@ -12,7 +12,7 @@ use super::{backend, ArenaLaunch, Failure};
 use crate::device::context::WhirReadback;
 use crate::device::ffi::{
     cuda_event_create_with_flags, cuda_event_destroy, cuda_event_record, cuda_free_host,
-    cuda_host_alloc, cuda_memcpy_async, cuda_set_device, cuda_stream_create_with_flags,
+    cuda_host_alloc, cuda_memcpy_async, cuda_set_device, cuda_stream_create_with_priority,
     cuda_stream_destroy, cuda_stream_synchronize, cuda_stream_wait_event, Handle, Status,
     EVENT_DISABLE_TIMING, HOST_ALLOC_DEFAULT, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
     STREAM_NON_BLOCKING, SUCCESS,
@@ -20,7 +20,7 @@ use crate::device::ffi::{
 use crate::device::plan::WhirReadbackOracle;
 use crate::device::table::bytes_of;
 use crate::device::telemetry;
-use crate::device::{DeviceTable, GpuError, OpError, ProofContext};
+use crate::device::{stream_priorities, DeviceTable, GpuError, OpError, ProofContext};
 
 #[derive(Default)]
 pub(super) struct QueryQueue {
@@ -209,9 +209,15 @@ impl WorkerStream {
             // initialization is cleaned up on error via `release_resources`.
             unsafe {
                 setup("cudaSetDevice", cuda_set_device(ordinal))?;
+                // A snapshot can gate the next cut while this cut is still proving.
+                let (_, priority) = stream_priorities()?;
                 setup(
-                    "cudaStreamCreateWithFlags",
-                    cuda_stream_create_with_flags(&raw mut resources.stream, STREAM_NON_BLOCKING),
+                    "cudaStreamCreateWithPriority",
+                    cuda_stream_create_with_priority(
+                        &raw mut resources.stream,
+                        STREAM_NON_BLOCKING,
+                        priority,
+                    ),
                 )?;
                 setup(
                     "cudaEventCreateWithFlags",

@@ -23,13 +23,11 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-pub(crate) use budget::{
-    family_prefix_shares, StreamArtifacts, BITZ_FRONT, EXPAND, ORACLE_UPLOAD_BYTES,
-};
+pub(crate) use budget::{family_prefix_shares, BITZ_FRONT, EXPAND, ORACLE_UPLOAD_BYTES};
 pub use budget::{
     fits, BudgetError, ContinuationPlanError, ExpandRefusal, Rv64iPlanError, Shape,
-    StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
-    RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
+    StreamArtifacts, StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES,
+    MAX_CHECKPOINTS_PER_CUT, RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
 };
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,

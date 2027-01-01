@@ -92,6 +92,7 @@ pub(crate) fn prepare<T: PreparedTranscript>(
     r_3: &[F128],
     (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut Wire),
 ) -> Result<(ProductClaims, Box<dyn HostedProver>), BinaryJoltProverError> {
+    let _span = tracing::info_span!("rv64i.gf.records").entered();
     let claims = run.registered.prepare(
         &mut ClearDomain,
         checked.families(),

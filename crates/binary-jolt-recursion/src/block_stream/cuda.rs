@@ -16,9 +16,9 @@ use binary_jolt_prover::{
         ScoutTimings, StagedDeviceChunk, StreamChunk,
     },
     error::BinaryJoltProverError,
-    prover::{ClearSends, ProverPreprocessing, ProvingBackend},
+    prover::{ClearSends, PendingAdviceCommit, ProverPreprocessing, ProvingBackend},
 };
-use binary_jolt_tracer::{BinaryJoltProgram, WorkerPanicContext};
+use binary_jolt_tracer::{segment::SegmentData, BinaryJoltProgram, WorkerPanicContext};
 use binary_jolt_verifier::{
     admission::{Admission, AdmissionError, ContinuationPolicy, DescriptorPolicy},
     advice::{check_context, AdviceRegion},
@@ -51,14 +51,14 @@ use std::{
 #[cfg(feature = "test-utils")]
 use super::ChunkCut;
 use super::{
-    check_guest_layout, monotonic_ns, AdmittedBlockProgram, BaseCounters, BlockProgram,
-    BlockSource, CutPlanner, FirstCut, PreStartedScout, PreparedBlock, PreparedProgram,
-    ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent, StreamPurpose,
-    StreamResult,
+    check_guest_layout, check_stream_thread, monotonic_ns, AdmittedBlockProgram, BaseCounters,
+    BlockProgram, BlockSource, CutPlanner, FirstCut, PreStartedScout, PreparedBlock,
+    PreparedProgram, ProgramRequest, RamPlan, ScoutSource, ScoutWorkerPanic, StreamEvent,
+    StreamPurpose, StreamResult,
 };
 #[cfg(feature = "test-utils")]
 use super::{BlockChunkTiming, BlockChunkWire, ScoutedBlock};
-use crate::{tree::check_chunks, ChunkSource, PipelineResult};
+use crate::{tree::check_chunks, PipelineResult};
 
 const STREAM_MAX_SNAPSHOT_LOG_WORDS: u8 = 25;
 
@@ -132,9 +132,52 @@ impl Error for ReleaseStreamError {
 }
 
 #[derive(Default)]
-struct ExecProgramCache {
+pub(crate) struct ExecProgramCache(Mutex<BoundPrograms>);
+
+#[derive(Default)]
+struct BoundPrograms {
     domains: Option<ExecRecordDomains>,
     programs: Vec<([u8; 32], Layout, Arc<ExecProgram>)>,
+}
+
+impl ExecProgramCache {
+    pub(crate) fn take_scout_slab(&self) -> Option<SegmentData> {
+        // A sibling may still be binding its program. Never stall the scout for a spare.
+        self.0
+            .try_lock()
+            .ok()?
+            .programs
+            .iter()
+            .rev()
+            .find_map(|(_, _, program)| program.take_scout_slab())
+    }
+
+    pub(crate) fn get(
+        &self,
+        preprocessing: &ProverPreprocessing<WhirBits>,
+        layout: &Layout,
+        domains: impl FnOnce() -> StreamResult<ExecRecordDomains>,
+    ) -> StreamResult<Arc<ExecProgram>> {
+        let digest = *preprocessing.program().binding_digest();
+        let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, _, existing)) = cache
+            .programs
+            .iter()
+            .find(|(d, l, _)| *d == digest && l == layout)
+        {
+            return Ok(Arc::clone(existing));
+        }
+        let domains = if let Some(domains) = &cache.domains {
+            domains
+        } else {
+            cache.domains.insert(domains()?)
+        };
+        let built = Arc::new(ExecProgram::build_bound(preprocessing, layout, domains)?);
+        cache
+            .programs
+            .push((digest, layout.clone(), Arc::clone(&built)));
+        Ok(built)
+    }
 }
 
 struct CutSpec {
@@ -204,7 +247,7 @@ struct PendingPlan {
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
-    exec_programs: Mutex<ExecProgramCache>,
+    exec_programs: ExecProgramCache,
     first: Mutex<Option<PendingPlan>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
@@ -217,45 +260,13 @@ impl<'a> Streaming<'a> {
         Self {
             session,
             trace,
-            exec_programs: Mutex::new(ExecProgramCache::default()),
+            exec_programs: ExecProgramCache::default(),
             first: Mutex::new(None),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             executions: Mutex::new(Vec::new()),
         }
-    }
-
-    fn exec_program(
-        &self,
-        preprocessing: &ProverPreprocessing<WhirBits>,
-        layout: &Layout,
-    ) -> StreamResult<Arc<ExecProgram>> {
-        let digest = *preprocessing.program().binding_digest();
-        let mut cache = self
-            .exec_programs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, _, existing)) = cache
-            .programs
-            .iter()
-            .find(|(d, l, _)| *d == digest && l == layout)
-        {
-            return Ok(Arc::clone(existing));
-        }
-        let domains = if let Some(domains) = &cache.domains {
-            domains
-        } else {
-            let raw = RecordBudget::scout_domains_for(preprocessing, self.trace.get())?;
-            cache
-                .domains
-                .insert(ExecRecordDomains::from_record_domains(&raw))
-        };
-        let built = Arc::new(ExecProgram::build_bound(preprocessing, layout, domains)?);
-        cache
-            .programs
-            .push((digest, layout.clone(), Arc::clone(&built)));
-        Ok(built)
     }
 
     #[cfg(feature = "test-utils")]
@@ -319,7 +330,10 @@ impl CutPlanner for Streaming<'_> {
         let assemble = |cut: PlannedChunk| -> StreamResult<PreparedCut> {
             let mut staged =
                 assembler.prepare_device_planned(cut.into_device_segments(), release)?;
-            let program = self.exec_program(preprocessing, staged.layout())?;
+            let program = self.exec_programs.get(preprocessing, staged.layout(), || {
+                let raw = RecordBudget::scout_domains_for(preprocessing, self.trace.get())?;
+                Ok(ExecRecordDomains::from_record_domains(&raw))
+            })?;
             let _pack = tracing::info_span!("cuda.exec.pack", chunk = index).entered();
             let input = ExecChunkInput::from_device_planned(
                 &program,
@@ -742,19 +756,23 @@ fn run_with_oracles<T>(
     }
 }
 
-fn run_fresh_release_stream<T>(
+fn run_fresh_release_stream<T, S>(
     request: ProgramRequest<'_>,
     admission: &Admission,
     max_log_words: Option<u8>,
     release_working: bool,
     counters: Option<&BaseCounters>,
+    prepare: impl FnOnce(PendingAdviceCommit) -> PipelineResult<(ProverPreprocessing<WhirBits>, S)>,
     run: impl FnOnce(
+        S,
         ProgramRequest<'_>,
         PreparedBlock<'_>,
         Streaming<'_>,
         &ReleaseStream<'_>,
     ) -> PipelineResult<T>,
 ) -> PipelineResult<(T, Option<CudaBackend>)> {
+    // The caller joins workers that can themselves need the Rayon pool.
+    check_stream_thread()?;
     let stream_started = Instant::now();
     let log_t = request.log_T;
     let warmup = JoinOnDrop::new(thread::spawn(move || DeviceHandles::for_log_t(0, log_t)));
@@ -869,11 +887,11 @@ fn run_fresh_release_stream<T>(
             done: done_rx,
         });
         let run_result = (|| -> PipelineResult<(T, Option<CudaBackend>)> {
-            let preprocessing = match pending.finish(admission) {
-                Ok(preprocessing) => preprocessing,
+            let (preprocessing, state) = match prepare(pending) {
+                Ok(prepared) => prepared,
                 Err(error) => {
-                    drop((prestarted, warmup));
-                    return Err(error.into());
+                    drop((prestarted, warmup, receive));
+                    return Err(error);
                 }
             };
             let program = AdmittedBlockProgram {
@@ -947,7 +965,7 @@ fn run_fresh_release_stream<T>(
                                 });
                             },
                         )?;
-                        let output = run(request, prepared, planner, session);
+                        let output = run(state, request, prepared, planner, session);
                         worker.join().map_err(|_| "cut planning thread panicked")?;
                         output
                     })
@@ -1023,7 +1041,8 @@ impl ProgramRequest<'_> {
                 Some(max_log_words),
                 true,
                 None,
-                |request, prepared, planner, session| {
+                |pending| Ok((pending.finish(admission)?, ())),
+                |(), request, prepared, planner, session| {
                     let block = ScoutedBlock {
                         streaming: planner,
                         request,
@@ -1191,18 +1210,6 @@ fn strict_release_admission(
 }
 
 /// Checks source, configuration, and release-policy preconditions before guest build or CUDA setup.
-pub(crate) fn validate_source(
-    source: &ChunkSource<'_>,
-    admission: &Admission,
-) -> PipelineResult<()> {
-    let (request, purpose) = match source {
-        ChunkSource::Stream(request) => (request, StreamPurpose::Recursive),
-        ChunkSource::Profiled(request, profile) => (request, StreamPurpose::Profiled(profile)),
-        ChunkSource::Export(_) => return Ok(()),
-    };
-    validate_request(request, &purpose, admission).map(|_| ())
-}
-
 fn validate_request(
     request: &ProgramRequest<'_>,
     purpose: &StreamPurpose<'_>,
@@ -1240,26 +1247,53 @@ fn validate_request(
 /// verifying strict completion with zero fallbacks on each cut, releasing the
 /// chunk session and oracle storage before emitting `StreamEvent::Released`,
 /// and returning the idle [`CudaBackend`] so node proving can replan it.
-pub(crate) fn run_strict_release_stream_with_counters(
+pub(crate) fn run_strict_release_stream_with_counters<S>(
     ordinal: usize,
     request: ProgramRequest<'_>,
     admission: &Admission,
     purpose: StreamPurpose<'_>,
     counters: Option<&BaseCounters>,
-    mut publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
-) -> PipelineResult<CudaBackend> {
+    setup: impl FnOnce() -> PipelineResult<S>,
+    mut publish: impl FnMut(&mut S, StreamEvent<'_>) -> PipelineResult<()>,
+) -> PipelineResult<(S, CudaBackend)> {
     if ordinal != 0 {
         return Err(CudaChunkError::UnsupportedSource("non-zero CUDA ordinals").into());
     }
     let release_admission = validate_request(&request, &purpose, admission)?;
     let mut saw_released = false;
-    let ((), backend) = run_fresh_release_stream(
+    let (mut state, backend) = run_fresh_release_stream(
         request,
         &release_admission,
         None,
         false,
         counters,
-        |request, prepared, planner, session| {
+        |pending| {
+            // The node backend stays on the calling thread. The base key has no
+            // dependency on the node image, including during static commitment.
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            let admission = &release_admission;
+            let mut committed = None;
+            let state = rayon::in_place_scope(|scope| {
+                let result = &mut committed;
+                scope.spawn(move |_| {
+                    *result = Some(catch_unwind(AssertUnwindSafe(|| {
+                        tracing::dispatcher::with_default(&dispatch, || {
+                            let _key = tracing::info_span!("recursion.base_key").entered();
+                            pending.finish(admission)
+                        })
+                    })));
+                });
+                setup()
+            });
+            let committed = committed
+                .ok_or("missing base program commitment")?
+                .map_err(|_| "base key worker panicked");
+            match state {
+                Ok(state) => Ok((committed??, state)),
+                Err(error) => combine_worker_panic(Err(error), committed.map(drop)),
+            }
+        },
+        |mut state, request, prepared, planner, session| {
             request.run_stream(
                 Some(prepared),
                 &release_admission,
@@ -1267,7 +1301,7 @@ pub(crate) fn run_strict_release_stream_with_counters(
                 purpose,
                 counters,
                 |event| match event {
-                    StreamEvent::Chunk(chunk) => publish(StreamEvent::Chunk(chunk)),
+                    StreamEvent::Chunk(chunk) => publish(&mut state, StreamEvent::Chunk(chunk)),
                     StreamEvent::Released => {
                         saw_released = true;
                         Ok(())
@@ -1283,17 +1317,17 @@ pub(crate) fn run_strict_release_stream_with_counters(
                         .unwrap_or_else(PoisonError::into_inner),
                 );
             }
-            Ok(())
+            Ok(state)
         },
     )?;
     let backend = backend.ok_or("strict CUDA stream completed without a reusable backend")?;
     if saw_released {
-        if let Err(error) = publish(StreamEvent::Released) {
+        if let Err(error) = publish(&mut state, StreamEvent::Released) {
             let _ = backend.finish_idle();
             return Err(error);
         }
     }
-    Ok(backend)
+    Ok((state, backend))
 }
 
 #[cfg(test)]

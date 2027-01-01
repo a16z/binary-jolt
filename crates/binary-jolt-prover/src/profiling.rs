@@ -1,12 +1,16 @@
 //! Measure the union of active entries, including concurrent entries on Rayon workers.
 //! Install once before the measured run. Drain the profile after all proof handles close.
 
+#[cfg(feature = "nvtx")]
+mod nvtx;
 mod perfetto;
 #[expect(
     unsafe_code,
     reason = "process counters require the platform rusage APIs"
 )]
 mod process;
+#[cfg(feature = "nvtx")]
+use nvtx::Nvtx;
 use perfetto::Timeline;
 pub use process::{diff_opt, sample_proc, Metrics, ProcSnapshot, KIB};
 
@@ -269,11 +273,12 @@ impl SpanProfiler {
     /// Use a global subscriber in benchmark binaries so worker threads share the registry.
     pub fn install() -> Result<Self, SetGlobalDefaultError> {
         let profiler = Self::default();
-        subscriber::set_global_default(
-            Registry::default()
-                .with(LevelFilter::INFO)
-                .with(profiler.clone()),
-        )?;
+        let subscriber = Registry::default()
+            .with(LevelFilter::INFO)
+            .with(profiler.clone());
+        #[cfg(feature = "nvtx")]
+        let subscriber = subscriber.with(Nvtx);
+        subscriber::set_global_default(subscriber)?;
         Ok(profiler)
     }
 
