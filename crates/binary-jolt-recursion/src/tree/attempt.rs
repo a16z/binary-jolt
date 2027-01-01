@@ -1128,6 +1128,7 @@ mod tests {
         let inline_calls = AtomicUsize::new(0);
         let hold = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
+        let _block = binary_jolt_prover::continuation::scheduler::single_worker();
 
         thread::scope(|scope| {
             let (bc, rc, h, r) = (
@@ -1204,11 +1205,8 @@ mod tests {
             // A cancelled queued child returns a distinct non-PackError without running inline.
             worker.submit_base(1, b"hold".to_vec());
             let _ = hold.wait();
-            // Hold the queued task at the scheduler boundary until cancellation.
-            let (job, pending) = worker.task(true, Arc::new(b"dropped".to_vec()));
-            cache.insert(2, pending);
+            worker.submit_base(2, b"dropped".to_vec());
             worker.cancel();
-            let dropped = (worker.launch)(job).expect("enqueue delayed job");
             let _ = release.wait();
             let cancel_err = resolve_advice(cache.get(2), Some(&cache), || {
                 let _ = inline_calls.fetch_add(1, Ordering::AcqRel);
@@ -1216,7 +1214,6 @@ mod tests {
             })
             .err()
             .expect("cancelled queued child must fail without inline fallback");
-            dropped.join().expect("cancelled task exits");
             assert!(cancel_err.downcast_ref::<PackError>().is_none());
             assert!(cancel_err.to_string().contains("cancelled"));
             assert_eq!(base_calls.load(Ordering::Acquire), 1);

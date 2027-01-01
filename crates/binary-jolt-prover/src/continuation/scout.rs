@@ -321,6 +321,7 @@ impl SegmentSampler {
 }
 
 pub struct PlannedChunk {
+    queued: Option<scheduler::Lease>,
     cut: CutChunk,
     start: Checkpoint,
     end: Checkpoint,
@@ -399,6 +400,15 @@ struct PlannedFragment {
 }
 
 impl PlannedChunk {
+    /// Charge the segment log and both indexes until the packer releases them.
+    #[doc(hidden)]
+    pub fn queue(&mut self, capacity: &Arc<scheduler::Capacity>) {
+        let bytes = self.data.heap_bytes()
+            + self.fragments.capacity() * size_of::<PlannedFragment>()
+            + self.fragment_record_offsets.capacity() * size_of::<u64>();
+        self.queued = Some(capacity.reserve(bytes as u64));
+    }
+
     /// Capacities selected for this edge, including a fallback to the run profile.
     pub fn declared_profile(&self) -> Option<&CapacityProfile> {
         self.cut.sizing.as_ref()?.declared.as_ref()
@@ -2553,6 +2563,7 @@ impl ExecutionPlan {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
         self.counts.fill(0);
         Ok(PlannedChunk {
+            queued: None,
             cut,
             start: mem::replace(&mut self.start, *end),
             end: *end,

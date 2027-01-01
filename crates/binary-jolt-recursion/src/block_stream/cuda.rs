@@ -4,7 +4,7 @@ use binary_jolt_cuda::device::telemetry::ProofExecution;
 #[cfg(feature = "test-utils")]
 use binary_jolt_cuda::CudaSession;
 use binary_jolt_cuda::{
-    continuation_plan::{AdvisedCut, ReleaseOracles, ReleaseStream, WorkingCut},
+    continuation_plan::{AdvisedCut, ReleaseOracles, ReleaseStream, WorkingCut, SNAPSHOT_SLOTS},
     device::execute::{ExecChunkInput, ExecProgram, ExecRecordDomains},
     strict_release_configuration_capability, ContinuationPlanError, CudaBackend, CudaError,
     DeviceHandles, MemoryWork,
@@ -12,7 +12,7 @@ use binary_jolt_cuda::{
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        scheduler::{self, Task},
+        scheduler::{self, Capacity, Lease, Task},
         ChunkAssembler, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, RecordBudget,
         ScoutTimings, StagedDeviceChunk, StreamChunk,
     },
@@ -229,6 +229,8 @@ pub(super) struct Streaming<'a> {
     trace: TraceExponent,
     exec_programs: Arc<ExecProgramCache>,
     plans: Option<Mutex<Receiver<PendingPlan>>>,
+    snapshots: Arc<Capacity>,
+    incoming: Mutex<Option<Lease>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -242,6 +244,8 @@ impl<'a> Streaming<'a> {
             trace,
             exec_programs: Arc::default(),
             plans: None,
+            snapshots: Capacity::new(SNAPSHOT_SLOTS as u64),
+            incoming: Mutex::default(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
@@ -280,6 +284,7 @@ impl<'a> Streaming<'a> {
 }
 
 pub(super) struct PreparedCut {
+    outgoing: Option<Lease>,
     staged: StagedDeviceChunk,
     program: Arc<ExecProgram>,
     input: ExecChunkInput,
@@ -307,6 +312,9 @@ impl CutPlanner for Streaming<'_> {
         release: &mut dyn FnMut(),
     ) -> StreamResult<(WorkingCut, PreparedCut)> {
         let index = cut.index();
+        // An outgoing slot stays live through the next seal. Reserve before
+        // taking a CPU permit so the certificate can finish under pressure.
+        let outgoing = (!cut.is_terminal()).then(|| self.snapshots.reserve(1));
         let assemble = |cut: PlannedChunk| -> StreamResult<PreparedCut> {
             let mut staged =
                 assembler.prepare_device_planned(cut.into_device_segments(), release)?;
@@ -323,6 +331,7 @@ impl CutPlanner for Streaming<'_> {
             )?;
             staged.release_plan();
             Ok(PreparedCut {
+                outgoing,
                 staged,
                 program,
                 input,
@@ -374,6 +383,7 @@ impl CutPlanner for Streaming<'_> {
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
         PreparedCut {
+            outgoing,
             staged,
             program,
             input,
@@ -399,6 +409,9 @@ impl CutPlanner for Streaming<'_> {
             }
             let ready =
                 sealer.with_cut_backend(session, |cut| stream.push_device(cut, assembled))?;
+            // The sealer has marked its incoming snapshot as retiring. The
+            // device registry waits for the actual release before reuse.
+            *self.incoming.lock().unwrap_or_else(PoisonError::into_inner) = outgoing;
             let (completions, work, fallbacks) = (
                 session.strict_release_completions(),
                 session.memory_work(),
@@ -527,10 +540,14 @@ fn run_prestarted_scout_checked(
                 })
             })
         })?;
-        let builder = scheduler::run(Task::Genesis, || {
+        let builder = scheduler::run(Task::Genesis, || -> StreamResult<_> {
             ram.builder(preprocessing, genesis, log_t, parameters)?
                 .with_scout_advice(advice, chunk_cap)
+                .map_err(Into::into)
         })?;
+        // Leave most of the admission allowance for active execution,
+        // the packed witnesses and the sealer's working set.
+        let logs = Capacity::new((builder.build_memory_limit().unwrap_or_default() / 4).max(1));
         let cutter = builder
             .into_scout_cutter()?
             .with_cancel(Arc::clone(&cancel));
@@ -584,7 +601,7 @@ fn run_prestarted_scout_checked(
                 Ok(scout)
             },
             |scout| source.check_halt(scout, None),
-            |cut| {
+            |mut cut| {
                 let chunk_elapsed = chunk_start.get().elapsed();
                 let chunk_cpu_ns = thread_cpu_ns().saturating_sub(chunk_cpu_start.get());
                 exec_elapsed += chunk_elapsed;
@@ -670,7 +687,10 @@ fn run_prestarted_scout_checked(
                     chunk = chunk_idx,
                     start_ns = monotonic_ns()
                 )
-                .in_scope(|| send.send(cut).map_err(|_| "chunk assembler stopped"))?;
+                .in_scope(|| {
+                    cut.queue(&logs);
+                    send.send(cut).map_err(|_| "chunk assembler stopped")
+                })?;
                 chunk_start.set(Instant::now());
                 chunk_cpu_start.set(thread_cpu_ns());
                 Ok::<_, Box<dyn Error + Send + Sync>>(true)
@@ -1026,6 +1046,7 @@ impl ProgramRequest<'_> {
         max_log_words: u8,
         run: impl FnOnce(ScoutedBlock<'_>, &CudaSession<'_>) -> PipelineResult<T>,
     ) -> PipelineResult<T> {
+        let _block = scheduler::block();
         let (value, backend) = if self.replay_cuts.is_some() {
             let log_t = self.log_T;
             let warmup = JoinOnDrop::new(scheduler::submit(Task::Context, move || {

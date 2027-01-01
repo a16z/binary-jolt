@@ -7,7 +7,9 @@ use std::{
     cmp::Reverse,
     collections::BTreeSet,
     io,
+    marker::PhantomData,
     panic::{catch_unwind, AssertUnwindSafe},
+    rc::Rc,
     sync::{mpsc::channel, Arc, Condvar, Mutex, PoisonError},
     thread::{self, Builder, JoinHandle, Scope, ScopedJoinHandle},
     time::Instant,
@@ -107,14 +109,91 @@ struct State {
     queues: [Queue; 5],
 }
 
-#[derive(Default)]
 struct Schedule {
+    cpu_slots: usize,
     state: Mutex<State>,
     changed: Condvar,
 }
 
 thread_local! {
     static CURRENT: RefCell<Arc<Schedule>> = RefCell::default();
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            cpu_slots: thread::available_parallelism()
+                .map_or(2, usize::from)
+                .max(2),
+            state: Mutex::default(),
+            changed: Condvar::new(),
+        }
+    }
+}
+
+struct Block(Arc<Schedule>, PhantomData<Rc<()>>);
+
+impl Drop for Block {
+    fn drop(&mut self) {
+        let _ = CURRENT.replace(Arc::clone(&self.0));
+    }
+}
+
+#[must_use]
+pub fn block() -> impl Drop {
+    Block(CURRENT.replace(Arc::default()), PhantomData)
+}
+
+#[cfg(feature = "test-utils")]
+#[must_use]
+pub fn single_worker() -> impl Drop {
+    let schedule = Schedule {
+        cpu_slots: 1,
+        ..Schedule::default()
+    };
+    Block(CURRENT.replace(Arc::new(schedule)), PhantomData)
+}
+
+/// Live storage, independent of how many tasks are ready to use it.
+pub struct Capacity {
+    limit: u64,
+    used: Mutex<u64>,
+    returned: Condvar,
+}
+
+pub struct Lease(Arc<Capacity>, u64);
+
+impl Capacity {
+    pub fn new(limit: u64) -> Arc<Self> {
+        Arc::new(Self {
+            limit,
+            used: Mutex::default(),
+            returned: Condvar::new(),
+        })
+    }
+
+    /// A single item can use the entire allowance. The caller checks
+    /// individual allocations against its existing admission limit.
+    pub fn reserve(self: &Arc<Self>, amount: u64) -> Lease {
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        let amount = amount.min(self.limit);
+        if *used > self.limit - amount {
+            let _wait = tracing::info_span!("block.storage", amount, limit = self.limit).entered();
+            used = self
+                .returned
+                .wait_while(used, |used| *used > self.limit - amount)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        *used += amount;
+        Lease(Arc::clone(self), amount)
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        *self.0.used.lock().unwrap_or_else(PoisonError::into_inner) -= self.1;
+        self.0.returned.notify_all();
+    }
 }
 
 struct Ticket {
@@ -146,9 +225,7 @@ impl Ticket {
     fn execute<T>(self, work: impl FnOnce() -> T) -> T {
         let resource = self.task.resource();
         let slots = match resource {
-            Resource::Cpu => thread::available_parallelism()
-                .map_or(2, usize::from)
-                .max(2),
+            Resource::Cpu => self.schedule.cpu_slots,
             Resource::Coordinator => usize::MAX,
             _ => 1,
         };
@@ -276,4 +353,78 @@ pub fn stream<T: Send, R: Send, E: From<&'static str> + Send>(
         consumed?;
         produced.map_err(|_| "trace producer panicked")?
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{block, run, spawn, stream, Capacity, Task};
+    use std::{sync::mpsc::channel, thread};
+
+    // keep: (c) outgoing snapshots remain live until the successor has sealed.
+    #[test]
+    fn slow_sealer_rotates_storage_and_releases_on_failure() {
+        for fail in [false, true] {
+            let capacity = Capacity::new(3);
+            let mut incoming = None;
+            let mut sealed = Vec::new();
+            let (filled, wait) = channel();
+            let result = stream::<_, _, &'static str>(
+                |publish| {
+                    for index in 0..6 {
+                        let outgoing = (index < 5).then(|| capacity.reserve(1));
+                        publish((index, outgoing))?;
+                        if index == 2 {
+                            filled.send(()).map_err(|_| "receiver stopped")?;
+                        }
+                    }
+                    Ok(())
+                },
+                |(index, outgoing)| {
+                    if index == 0 {
+                        wait.recv().map_err(|_| "no producer")?;
+                    }
+                    if fail && index == 1 {
+                        return Err("seal failed");
+                    }
+                    incoming = outgoing;
+                    sealed.push(index);
+                    Ok(())
+                },
+            );
+            drop(incoming);
+            if fail {
+                assert_eq!(result, Err("seal failed"));
+                assert_eq!(sealed, [0]);
+            } else {
+                assert_eq!(result, Ok(()));
+                assert_eq!(sealed, [0, 1, 2, 3, 4, 5]);
+            }
+            drop(capacity.reserve(3));
+        }
+    }
+
+    // keep: (c) the longest ready chain runs first and equal priorities preserve submission order.
+    #[test]
+    fn copy_queue_orders_ready_work() -> std::io::Result<()> {
+        let _block = block();
+        let (tx, rx) = channel();
+        thread::scope(|scope| {
+            run(Task::Certificate, || {
+                for (task, id) in [
+                    (Task::Certificate, 1),
+                    (Task::Certificate, 2),
+                    (Task::SnapshotInit, 3),
+                ] {
+                    let tx = tx.clone();
+                    let _ = spawn(scope, task, move || {
+                        let _ = tx.send(id);
+                    })?;
+                }
+                Ok::<_, std::io::Error>(())
+            })
+        })?;
+        drop(tx);
+        assert_eq!(rx.into_iter().collect::<Vec<_>>(), [3, 1, 2]);
+        Ok(())
+    }
 }

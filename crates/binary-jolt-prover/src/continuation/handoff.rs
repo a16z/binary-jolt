@@ -13,7 +13,7 @@ pub fn run<T: Send, R: Send, E: From<&'static str> + Send>(
     // CPU benchmark callers reuse their only writable slab as soon as
     // the consumer takes ownership. Device cuts have immutable RAM versions.
     let (taken, wait) = channel();
-    scheduler::stream(
+    scheduler::stream::<T, R, E>(
         move |send| {
             produce(&mut |item| {
                 send(item)?;

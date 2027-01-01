@@ -3,7 +3,7 @@ use std::{env, error::Error, fs, ops::Range, path::Path, time::Instant};
 use serde_json::Value;
 use tracing::field::Empty;
 
-use binary_jolt_prover::continuation::scheduler::{run, Task};
+use binary_jolt_prover::continuation::scheduler::{self, run, Task};
 use binary_jolt_verifier::join::{group::ContextKeys, group::NodeKind, union::NodePublicInput};
 use binary_jolt_verifier::{
     admission::{
@@ -167,6 +167,7 @@ pub(crate) fn prove<P: NodeProver>(
     observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ProgramProof> {
     let recursive_entry = Instant::now();
+    let _block = scheduler::block();
     let validation = tracing::info_span!("recursion.validate").entered();
     if let ChunkSource::Stream(request) | ChunkSource::Profiled(request, _) = &chunks {
         check_chunks(request.chunk_cap as usize)?;
