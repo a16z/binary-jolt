@@ -152,24 +152,24 @@ impl DynamicRam {
         let (nz_chunks, nz_tail) = nonzero.as_chunks_mut::<8>();
         let (d_chunks, d_tail) = deltas.as_chunks::<8>();
         let mut failed_at = None;
-        'outer: for (chunk_idx, (nz_chunk, d_chunk)) in
-            nz_chunks.iter_mut().zip(d_chunks).enumerate()
-        {
+        for (chunk_idx, (nz_chunk, d_chunk)) in nz_chunks.iter_mut().zip(d_chunks).enumerate() {
             if d_chunk.iter().fold(0_i64, |acc, &v| acc | v) == 0 {
                 continue;
             }
-            let base = chunk_idx * 8;
-            for (offset, (count, &delta)) in nz_chunk.iter_mut().zip(d_chunk).enumerate() {
-                if delta == 0 {
-                    continue;
-                }
-                if let Some(total) = count.checked_add(delta).filter(|&n| n >= 0) {
-                    *count = total;
-                } else {
-                    failed_at = Some(base + offset);
-                    break 'outer;
-                }
+            // Check all lanes before committing a group, so rollback only visits
+            // complete groups on failure here.
+            let mut next = [0_i64; 8];
+            let mut valid = true;
+            for ((out, &count), &delta) in next.iter_mut().zip(nz_chunk.iter()).zip(d_chunk) {
+                let (sum, overflow) = count.overflowing_add(delta);
+                *out = sum;
+                valid &= (delta == 0) | (!overflow & (sum >= 0));
             }
+            if !valid {
+                failed_at = Some(chunk_idx * 8);
+                break;
+            }
+            *nz_chunk = next;
         }
         if failed_at.is_none() {
             let tail_base = nz_chunks.len() * 8;
@@ -209,6 +209,23 @@ impl DynamicRam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // keep: (c) replay after a refused window must see the original RAM image counts
+    #[test]
+    fn rejected_delta_preserves_all_bins() {
+        for (bin, count, delta) in [(14, 0, -1), (14, i64::MAX, 1), (64, 1, -2)] {
+            let mut ram = DynamicRam::new(1, u64::MAX);
+            ram.nonzero[bin] = count;
+            let before = ram.nonzero;
+            let mut added = [0; 65];
+            added[2] = 1;
+            added[10] = 3;
+            added[63] = 2;
+            added[bin] = delta;
+            assert!(!ram.apply_delta(&added));
+            assert_eq!(ram.nonzero, before);
+        }
+    }
 
     // keep: (b) a hole in the RAM mask must not force an early cut or mutate a bulk probe
     #[test]
