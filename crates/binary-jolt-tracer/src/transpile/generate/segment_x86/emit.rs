@@ -11,7 +11,7 @@ use jolt_riscv::SourceInstructionKind as Kind;
 use tracer::instruction::Instruction;
 
 use super::super::{access::width, segment::SegmentCodegen};
-use super::step::NO_DOMAIN_U32;
+use super::step::{access_flags, NO_DOMAIN_U32};
 use crate::transpile::TranspileError;
 
 pub(super) const X86_MAX_BB_LEN: usize = 16;
@@ -2446,11 +2446,7 @@ pub(super) fn emit_asm_shards(
                     .is_ok_and(|row| row.self_jump_repeats());
 
                 if is_load {
-                    let size = width(kind);
-                    let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
-                    let site = index as u64
-                        | (u64::from(size.trailing_zeros()) << 32)
-                        | (u64::from(signed) << 34);
+                    let site = index as u64 | (u64::from(access_flags(kind)) << 32);
                     let meta = segment.access_metadata(pc, kind, rd_u8);
                     emit_load(
                         &mut block_buf,
@@ -2473,9 +2469,7 @@ pub(super) fn emit_asm_shards(
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
                 } else if is_store {
-                    let size = width(kind);
-                    let site =
-                        index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
+                    let site = index as u64 | (u64::from(access_flags(kind)) << 32);
                     let meta = segment.access_metadata(pc, kind, 0);
                     emit_store(
                         &mut block_buf,

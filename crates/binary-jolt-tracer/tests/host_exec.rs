@@ -262,8 +262,15 @@ fn native_segment_load_window_matches_interpreter() {
             words.extend([ld(7, 11, offset), sd(7, 12, offset as u32)]);
         }
     }
-    words.resize(SEGMENT_ROWS, addi(0, 0, 0));
+    // Force the checkpoint decoder through signed loads, x0 and crossing stores.
+    words.resize(SEGMENT_ROWS - 6, addi(0, 0, 0));
     words.extend([
+        sd(4, 10, 80),
+        immediate(0x03, 0, 6, 10, 80),
+        store(1, 6, 10, 87),
+        ld(0, 10, 81),
+        immediate(0x03, 5, 8, 10, 87),
+        store(2, 8, 10, 82),
         ld(6, 10, 8),
         ld(7, 10, 0),
         ld(0, 10, 8),

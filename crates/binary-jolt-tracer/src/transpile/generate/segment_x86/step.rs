@@ -1,15 +1,25 @@
 use std::fmt::Write;
 
-use binary_jolt_arith::straddle::source_kind;
+use binary_jolt_arith::{straddle::source_kind, AccessKind};
 use binary_jolt_isa::BinaryMultiply;
 use jolt_riscv::SourceInstructionKind as Kind;
 use tracer::instruction::Instruction;
 
-use super::super::{literal, segment::SegmentCodegen};
+use super::super::{access::width, literal, segment::SegmentCodegen};
 
 pub(super) const NO_DOMAIN_U32: u32 = u8::MAX as u32 + 1;
 const MAX_DENSE_STEP_SLOTS: usize = 4_000_000;
 const STEP_INVALID_META: u32 = u32::MAX;
+
+// The low four bits match the high word of a native memory site.
+const STEP_ACCESS: u8 = 0x50;
+const STORE: u8 = 8;
+
+pub(super) fn access_flags(kind: Kind) -> u8 {
+    let sign = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
+    let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
+    width(kind).trailing_zeros() as u8 | (u8::from(sign) << 2) | (u8::from(store) * STORE)
+}
 
 pub(super) fn step_opcode(instruction: &Instruction, is_native_call: bool) -> Option<u8> {
     let source = instruction.source_instruction();
@@ -68,17 +78,17 @@ pub(super) fn step_opcode(instruction: &Instruction, is_native_call: bool) -> Op
         Kind::DIVUW => 41,
         Kind::REMW => 42,
         Kind::REMUW => 43,
-        Kind::LB => 44,
-        Kind::LBU => 45,
-        Kind::LH => 46,
-        Kind::LHU => 47,
-        Kind::LW => 48,
-        Kind::LWU => 49,
-        Kind::LD => 50,
-        Kind::SB => 51,
-        Kind::SH => 52,
-        Kind::SW => 53,
-        Kind::SD => 54,
+        kind @ (Kind::LB
+        | Kind::LBU
+        | Kind::LH
+        | Kind::LHU
+        | Kind::LW
+        | Kind::LWU
+        | Kind::LD
+        | Kind::SB
+        | Kind::SH
+        | Kind::SW
+        | Kind::SD) => STEP_ACCESS | access_flags(kind),
         Kind::BEQ => 55,
         Kind::BNE => 56,
         Kind::BLT => 57,
@@ -100,26 +110,11 @@ pub(super) fn write_step_tables(
     segment: &SegmentCodegen,
     is_native_call: impl Fn(&Instruction) -> bool,
 ) {
-    let access_kinds = [
-        Kind::LB,
-        Kind::LBU,
-        Kind::LH,
-        Kind::LHU,
-        Kind::LW,
-        Kind::LWU,
-        Kind::LD,
-        Kind::SB,
-        Kind::SH,
-        Kind::SW,
-        Kind::SD,
-    ];
-    out.push_str("static const uint8_t step_access_kind[11][2] = {\n");
-    for kind in access_kinds {
-        let k0 = source_kind(kind, 0).map_or(0, |k| k.index());
-        let k1 = source_kind(kind, 1).map_or(0, |k| k.index());
-        writeln!(out, "{{{k0},{k1}}},").unwrap();
-    }
-    out.push_str("};\n");
+    writeln!(
+        out,
+        "#define STEP_ACCESS {STEP_ACCESS}U\n#define STEP_STORE {STORE}U"
+    )
+    .unwrap();
 
     writeln!(
         out,
@@ -174,6 +169,19 @@ pub(super) fn write_step_tables(
             let rd = u32::from(o.rd.unwrap_or(0)) & 31;
             let rs1 = u32::from(o.rs1.unwrap_or(0)) & 31;
             let rs2 = u32::from(o.rs2.unwrap_or(0)) & 31;
+            // Memory instructions need only a base and one value register.
+            // Pack the straddle selector in the remaining register field.
+            let (rd, rs2) = if op >= STEP_ACCESS {
+                const { assert!(AccessKind::ALL.len() <= 32) };
+                let store = op & STORE != 0;
+                let kind = source_kind(source.kind(), if store { 0 } else { rd as u8 });
+                (
+                    if store { rs2 } else { rd },
+                    kind.map_or(0, |k| k.index() as u32),
+                )
+            } else {
+                (rd, rs2)
+            };
             let domain = segment.domain(pc).map_or(NO_DOMAIN_U32, u32::from) & 511;
             let repeats = u32::from(
                 instruction

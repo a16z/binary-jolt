@@ -203,26 +203,24 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
         const int is_last = (int)(inst.site_and_end >> 31);
         const uint64_t imm = (uint64_t)(int64_t)inst.imm;
         const uint64_t a = rs1 ? s->x[rs1] : UINT64_C(0);
-        const uint64_t b = rs2 ? s->x[rs2] : UINT64_C(0);
         const uint64_t fallthrough = ip + 4;
 
-        if (op >= 44 && op <= 54) {
-            const int is_store = op >= 51;
-            static const uint8_t wlog_tbl[11] = {0, 0, 1, 1, 2, 2, 3, 0, 1, 2, 3};
-            static const uint8_t sign_tbl[11] = {1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0};
-            const unsigned idx = op - 44;
-            const uint64_t site = (uint64_t)site_idx
-                | ((uint64_t)wlog_tbl[idx] << 32)
-                | ((uint64_t)sign_tbl[idx] << 34)
-                | ((uint64_t)is_store << 35);
-            const unsigned ak = step_access_kind[idx][(!is_store && rd != 0) ? 1 : 0];
-            const uint64_t meta = ((uint64_t)ak << 32) | (uint64_t)domain;
+        if (op >= STEP_ACCESS) {
+            const unsigned flags = op - STEP_ACCESS;
+            const int is_store = (flags & STEP_STORE) != 0;
+            const uint64_t value = is_store && rd ? s->x[rd] : UINT64_C(0);
+            const uint64_t meta = ((uint64_t)rs2 << 32) | domain;
+            const uint64_t row = base->source_row - rem;
             uint64_t loaded = 0;
-            if (__builtin_expect(
-                    jolt_base_access_inline(
-                        mem, site, a, is_store ? b : UINT64_C(0), imm,
-                        base->source_row - rem, meta, &loaded) != 0,
-                    0)) {
+            int error;
+            if (__builtin_expect((flags & 7) == 3, 1)) {
+                const uint64_t site = site_idx | ((uint64_t)(3 | (flags & STEP_STORE)) << 32);
+                error = jolt_base_access_inline(mem, site, a, value, imm, row, meta, &loaded);
+            } else {
+                const uint64_t site = site_idx | ((uint64_t)flags << 32);
+                error = jolt_base_access_inline(mem, site, a, value, imm, row, meta, &loaded);
+            }
+            if (__builtin_expect(error != 0, 0)) {
                 s->pc = ip;
                 *rem_ptr = rem;
                 return BASE_ACCESS_ERROR;
@@ -239,6 +237,7 @@ int jolt_x86_step_c(State *s, uint64_t *rem_ptr, BaseMemory *mem) {
             continue;
         }
 
+        const uint64_t b = rs2 ? s->x[rs2] : UINT64_C(0);
         if (op >= 55 && op <= 60) {
             int taken = 0;
             switch (op) {
