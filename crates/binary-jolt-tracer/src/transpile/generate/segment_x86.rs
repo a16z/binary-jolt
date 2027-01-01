@@ -22,7 +22,7 @@ use crate::{
 mod emit;
 mod step;
 
-use emit::{emit_asm_shards, RegMap, StructOffsets};
+use emit::{emit_asm_shards, RegMap, StructOffsets, X86_MAX_BB_LEN};
 use step::{step_opcode, write_step_tables};
 
 const MIN_NOP_RANGE_LEN: usize = 4;
@@ -261,12 +261,7 @@ pub(super) fn generate(
             pos += 1;
         } else {
             pos += 1;
-            // Limit checkpoint decoding but leave room for four fused LD/SD pairs.
-            let limit = match start_inst.source_instruction().kind() {
-                Kind::LD | Kind::SD => 8,
-                _ => 4,
-            };
-            while pos < ordinary.len() && pos - start < limit {
+            while pos < ordinary.len() && pos - start < X86_MAX_BB_LEN {
                 let prev_pc = ordinary[pos - 1].1.address();
                 let (_, next_inst) = ordinary[pos];
                 let next_pc = next_inst.address();
