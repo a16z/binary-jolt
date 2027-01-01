@@ -11,7 +11,7 @@ use std::{
 };
 
 use binary_jolt_arith::family::capacity::RecordEntries;
-use binary_jolt_prover::continuation::scheduler::{run, spawn, Task};
+use binary_jolt_prover::continuation::scheduler::{run, run_node, spawn, Task};
 use binary_jolt_verifier::{
     admission::{descriptor::MAX_DESCRIPTOR_BYTES, Admission, ContinuationPolicy},
     certified_advice::record_verifier_advice,
@@ -557,6 +557,7 @@ pub(super) struct EarlyContext<'env, I> {
 
 fn base_dag_job(interval: Range<usize>) -> DagJob {
     DagJob {
+        depth: 1,
         interval,
         retry: false,
         children: Vec::new(),
@@ -755,13 +756,14 @@ fn pack_input<I>(
 }
 
 fn prepare_with_span<P: NodeProver>(
+    depth: usize,
     image: &P::Image,
     input: &NodeInput,
     parent: &Span,
     prepare: LeafPreparation<P::Image, P::Request>,
 ) -> NodeResult<P::Request> {
     tracing::info_span!(parent: parent, "recursion.node.prepare", start = input.interval.start, end = input.interval.end)
-        .in_scope(|| run(Task::NodePrepare, || prepare(image, &input.public, &input.advice)))
+        .in_scope(|| run_node(Task::NodePrepare, depth, || prepare(image, &input.public, &input.advice)))
 }
 
 fn run_prepare<P: NodeProver>(
@@ -788,7 +790,8 @@ fn run_prepare<P: NodeProver>(
             Ok(_) if cancelled() => {
                 PreparedOutcome::Failed("cancelled", "prepared node cancelled".into())
             }
-            Ok(input) => match prepare_with_span::<P>(image, &input, parent, prepare_fn) {
+            Ok(input) => match prepare_with_span::<P>(job.depth, image, &input, parent, prepare_fn)
+            {
                 Ok(request) => PreparedOutcome::Ready(request),
                 Err(error)
                     if cancel.is_some()
@@ -864,6 +867,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
 
         thread::scope(|scope| {
             let mut ahead = None;
+            let mut deferred: Option<Pending<'_, P::Request>> = None;
             if let Some(early) = early {
                 if let Some(id) = dag
                     .pick_next_ready()
@@ -878,6 +882,11 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
 
             while !dag.is_complete() {
                 let started = Instant::now();
+                if let Some(sibling) = &deferred {
+                    if dag.pick_with_prepared(Some(sibling.0)) == Some(sibling.0) {
+                        ahead = deferred.take();
+                    }
+                }
                 let pending = if let Some(adopted) = ahead.take() {
                     Ok(adopted)
                 } else {
@@ -890,7 +899,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     Ok(Pending(id, retry, h)) => (*id, *retry, h.interval.clone()),
                     Err((id, job)) => (*id, job.retry, job.interval.clone()),
                 };
-                if allow_bg && prepared_ahead {
+                if allow_bg && prepared_ahead && deferred.is_none() {
                     ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, None)?;
                 }
                 let span =
@@ -922,16 +931,20 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                 let node_result: Result<NodeProof, (&'static str, Box<dyn Error>)> = (|| {
                     let request = match outcome {
                         PreparedOutcome::Ready(r) => r,
-                        PreparedOutcome::NeedsFullPrepare(input) => {
-                            prepare_with_span::<P>(shared.image, &input, &span, P::prepare)
-                                .map_err(|e| ("prepare", e as Box<dyn Error>))?
-                        }
+                        PreparedOutcome::NeedsFullPrepare(input) => prepare_with_span::<P>(
+                            dag.depth(id),
+                            shared.image,
+                            &input,
+                            &span,
+                            P::prepare,
+                        )
+                        .map_err(|e| ("prepare", e as Box<dyn Error>))?,
                         PreparedOutcome::Failed(phase, error) => {
                             return Err((phase, error as Box<dyn Error>));
                         }
                     };
                     attempt.expanded_rows = P::expanded_rows(&request);
-                    if allow_bg && ahead.is_none() {
+                    if allow_bg && ahead.is_none() && deferred.is_none() {
                         ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, Some(&request))
                             .map_err(|e| ("prepare", e))?;
                     }
@@ -942,7 +955,11 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         start = iv.start,
                         end = iv.end
                     )
-                    .in_scope(|| run(Task::NodeProof, || prover.dispatch(shared.image, request)))
+                    .in_scope(|| {
+                        run_node(Task::NodeProof, dag.depth(id), || {
+                            prover.dispatch(shared.image, request)
+                        })
+                    })
                     .map_err(|e| ("prove", e as Box<dyn Error>))?;
                     attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
                     attempt.proof_bytes = P::proof_bytes(&proof);
@@ -982,14 +999,13 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         dag.complete(id, node, children, advice)?;
                     }
                     Err((_, error)) => {
-                        if let Some(Pending(aid, _, handle)) = ahead.take() {
-                            handle.cancel();
-                            let w = handle.join()?;
-                            drop(w.outcome);
-                            dag.restore_job(aid, w.children);
+                        // A split changes the current subtree only. Keep the
+                        // sibling's prepared request while higher priority retries run.
+                        if ahead.is_some() {
+                            deferred = ahead.take();
                         }
                         dag.fail_and_retry(id, children, error)?;
-                        if allow_bg && prepared_ahead {
+                        if allow_bg && prepared_ahead && deferred.is_none() {
                             ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, None)?;
                         }
                     }

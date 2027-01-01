@@ -5,7 +5,6 @@ use super::scheduler::{self, Task};
 use std::sync::atomic::AtomicUsize;
 use std::{
     any::Any,
-    collections::VecDeque,
     env,
     io::Error as IoError,
     mem,
@@ -15,7 +14,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{channel, Receiver, Sender, TryRecvError},
-        Arc, Condvar, Mutex, PoisonError,
+        Arc, Mutex, PoisonError,
     },
     thread::{self, available_parallelism, JoinHandle, Scope},
     time::Instant,
@@ -1924,16 +1923,7 @@ impl ProbeJobGuard<'_> {
 impl Drop for ProbeJobGuard<'_> {
     fn drop(&mut self) {
         if !self.completed {
-            {
-                let mut guard = self
-                    .shared
-                    .queue
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                guard.jobs.clear();
-                guard.stop = true;
-            }
-            self.shared.notify.notify_all();
+            self.shared.stop.store(true, Ordering::Release);
             let _ = self.tx.send(ProbeOutcome::WorkerPanicked);
             let _ = self.shared.done.fetch_add(1, Ordering::Release);
         }
@@ -2015,15 +2005,8 @@ struct SegmentReplayJob {
     state: Box<(RecordBudget, JointBudget)>,
 }
 
-struct ProbeQueue {
-    jobs: VecDeque<ProbeWork>,
-    stop: bool,
-    waiting: usize,
-}
-
 struct ProbeShared {
-    queue: Mutex<ProbeQueue>,
-    notify: Condvar,
+    stop: AtomicBool,
     done: AtomicU64,
 }
 
@@ -2031,6 +2014,7 @@ struct ScoutProbePool {
     shared: Arc<ProbeShared>,
     results: Receiver<ProbeOutcome>,
     workers: Vec<JoinHandle<()>>,
+    batches: Option<Sender<Vec<ProbeWork>>>,
     staged: Vec<ProbeWork>,
     dispatched: u64,
     completed: u64,
@@ -2064,20 +2048,18 @@ impl ScoutProbePool {
             verifiers.push(S::probe_verifier(verifier)?);
         }
         let shared = Arc::new(ProbeShared {
-            queue: Mutex::new(ProbeQueue {
-                jobs: VecDeque::new(),
-                stop: false,
-                waiting: 0,
-            }),
-            notify: Condvar::new(),
+            stop: AtomicBool::new(false),
             done: AtomicU64::new(0),
         });
         let (result_tx, results) = channel();
+        let (batches, receive) = channel::<Vec<ProbeWork>>();
+        let receive = Arc::new(Mutex::new(receive));
         let io = Arc::new(io.clone());
         let mut workers = Vec::with_capacity(threads);
         for worker_verifier in verifiers {
             let shared = Arc::clone(&shared);
             let result_tx = result_tx.clone();
+            let receive = Arc::clone(&receive);
             let expander = expander.clone();
             let bytecode = bytecode.clone();
             let io = Arc::clone(&io);
@@ -2086,57 +2068,55 @@ impl ScoutProbePool {
             let Ok(handle) = scheduler::submit(Task::Coordinate, move || {
                 RecordPlacement::with_selection_cache(true, || {
                     let mut replay_state = expander.replay_state();
-                    loop {
-                        let work = {
-                            let mut guard =
-                                shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
-                            loop {
-                                if let Some(work) = guard.jobs.pop_front() {
-                                    break work;
+                    while !shared.stop.load(Ordering::Acquire) {
+                        let batch = receive
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .recv();
+                        let Ok(batch) = batch else { break };
+                        scheduler::run(Task::Probe, || {
+                            for work in batch {
+                                if shared.stop.load(Ordering::Acquire) {
+                                    break;
                                 }
-                                if guard.stop {
-                                    return;
+                                let job_guard = ProbeJobGuard {
+                                    shared: &shared,
+                                    tx: &result_tx,
+                                    completed: false,
+                                };
+                                #[cfg(test)]
+                                if let Some(remaining) = panic_jobs.as_ref() {
+                                    let inject = remaining
+                                        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                                            n.checked_sub(1)
+                                        })
+                                        .is_ok();
+                                    assert!(!inject, "injected probe worker panic");
                                 }
-                                guard.waiting += 1;
-                                guard = shared
-                                    .notify
-                                    .wait(guard)
-                                    .unwrap_or_else(PoisonError::into_inner);
-                                guard.waiting -= 1;
+                                let ok = match work {
+                                    ProbeWork::Probes { joint, probes } => {
+                                        probes.into_iter().all(|(census, ram)| {
+                                            joint.admits_exact_for(
+                                                &worker_verifier,
+                                                &census,
+                                                Some(ram),
+                                            )
+                                        })
+                                    }
+                                    ProbeWork::Replay(mut job) => verify_replay_job(
+                                        &worker_verifier,
+                                        &expander,
+                                        &mut replay_state,
+                                        &bytecode,
+                                        &io,
+                                        &mut job,
+                                    ),
+                                };
+                                if !job_guard.finish(ok) {
+                                    break;
+                                }
                             }
-                        };
-                        let job_guard = ProbeJobGuard {
-                            shared: &shared,
-                            tx: &result_tx,
-                            completed: false,
-                        };
-                        #[cfg(test)]
-                        if let Some(remaining) = panic_jobs.as_ref() {
-                            let inject = remaining
-                                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                                    n.checked_sub(1)
-                                })
-                                .is_ok();
-                            assert!(!inject, "injected probe worker panic");
-                        }
-                        let ok = match work {
-                            ProbeWork::Probes { joint, probes } => {
-                                probes.into_iter().all(|(census, ram)| {
-                                    joint.admits_exact_for(&worker_verifier, &census, Some(ram))
-                                })
-                            }
-                            ProbeWork::Replay(mut job) => verify_replay_job(
-                                &worker_verifier,
-                                &expander,
-                                &mut replay_state,
-                                &bytecode,
-                                &io,
-                                &mut job,
-                            ),
-                        };
-                        if !job_guard.finish(ok) {
-                            return;
-                        }
+                        });
                     }
                 });
             }) else {
@@ -2151,6 +2131,7 @@ impl ScoutProbePool {
             shared,
             results,
             workers,
+            batches: Some(batches),
             staged: Vec::with_capacity(SCOUT_BATCH_SIZE),
             dispatched: 0,
             completed: 0,
@@ -2168,20 +2149,16 @@ impl ScoutProbePool {
         if self.staged.is_empty() {
             return;
         }
-        let count = self.staged.len();
-        let wake = {
-            let mut guard = self
-                .shared
-                .queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            guard.jobs.extend(self.staged.drain(..));
-            guard.waiting.min(count)
+        let Some(batches) = self.batches.as_ref() else {
+            return;
         };
-        if wake == 1 {
-            self.shared.notify.notify_one();
-        } else if wake > 1 {
-            self.shared.notify.notify_all();
+        let width = self.staged.len().div_ceil(self.workers.len());
+        while !self.staged.is_empty() {
+            let n = width.min(self.staged.len());
+            if batches.send(self.staged.drain(..n).collect()).is_err() {
+                self.worker_failed = true;
+                break;
+            }
         }
     }
 
@@ -2268,24 +2245,12 @@ impl ScoutProbePool {
         status
     }
 
-    fn signal_stop(&self) {
-        {
-            let mut guard = self
-                .shared
-                .queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            guard.jobs.clear();
-            guard.stop = true;
-        }
-        self.shared.notify.notify_all();
-    }
-
     fn stop_and_join(&mut self) -> Option<Box<dyn Any + Send>> {
         if self.workers.is_empty() {
             return None;
         }
-        self.signal_stop();
+        self.shared.stop.store(true, Ordering::Release);
+        drop(self.batches.take());
         let mut first_panic = None;
         for handle in self.workers.drain(..) {
             if let Err(payload) = handle.join() {

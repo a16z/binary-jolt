@@ -90,12 +90,12 @@ impl Task {
         }
     }
 
-    fn priority(self) -> u8 {
-        u8::from(self != Self::Retire) + self.edge().2.map_or(0, Self::priority)
+    fn priority(self) -> usize {
+        usize::from(self != Self::Retire) + self.edge().2.map_or(0, Self::priority)
     }
 }
 
-type Order = (Reverse<u8>, u64);
+type Order = (Reverse<usize>, u64);
 
 #[derive(Default)]
 struct Queue {
@@ -205,12 +205,16 @@ struct Ticket {
 
 impl Ticket {
     fn new(task: Task) -> Self {
+        Self::with_tail(task, 0)
+    }
+
+    fn with_tail(task: Task, tail: usize) -> Self {
         let schedule = CURRENT.with_borrow(Arc::clone);
         let mut state = schedule
             .state
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let order = (Reverse(task.priority()), state.next);
+        let order = (Reverse(task.priority().saturating_add(tail)), state.next);
         state.next += 1;
         let _ = state.queues[task.resource() as usize].ready.insert(order);
         drop(state);
@@ -286,6 +290,12 @@ impl Drop for Ticket {
 
 pub fn run<T>(task: Task, work: impl FnOnce() -> T) -> T {
     Ticket::new(task).execute(work)
+}
+
+/// Each outstanding ancestor must record child advice, prepare and prove.
+pub fn run_node<T>(task: Task, ancestors: usize, work: impl FnOnce() -> T) -> T {
+    let parent = Task::ChildAdvice.priority() - Task::Root.priority();
+    Ticket::with_tail(task, ancestors.saturating_mul(parent)).execute(work)
 }
 
 fn builder(task: Task) -> Builder {

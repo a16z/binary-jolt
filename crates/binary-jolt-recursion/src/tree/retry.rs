@@ -71,6 +71,7 @@ impl Shape {
 }
 
 pub(super) struct DagJob {
+    pub(super) depth: usize,
     pub(super) interval: Range<usize>,
     pub(super) retry: bool,
     pub(super) children: Vec<Output>,
@@ -263,7 +264,7 @@ impl TreeDag {
         self.root.is_some()
     }
 
-    fn depth(&self, mut id: NodeId) -> usize {
+    pub(super) fn depth(&self, mut id: NodeId) -> usize {
         let mut depth = 0;
         while let Some(parent) = self.nodes[id].parent {
             depth += 1;
@@ -275,10 +276,14 @@ impl TreeDag {
     /// Picks the highest-priority ready node: merges before leaves, deeper
     /// subtrees before shallower ones, and leftmost intervals first.
     pub(super) fn pick_next_ready(&self) -> Option<NodeId> {
+        self.pick_with_prepared(None)
+    }
+
+    pub(super) fn pick_with_prepared(&self, prepared: Option<NodeId>) -> Option<NodeId> {
         self.nodes
             .iter()
             .enumerate()
-            .filter(|(_, node)| matches!(node.state, DagState::Ready))
+            .filter(|(id, node)| Some(*id) == prepared || matches!(node.state, DagState::Ready))
             .max_by_key(|&(id, node)| {
                 (
                     matches!(node.kind, DagKind::Join { .. }),
@@ -312,20 +317,11 @@ impl TreeDag {
             }
         };
         Ok(DagJob {
+            depth: self.depth(id),
             interval,
             retry,
             children,
         })
-    }
-
-    pub(super) fn restore_job(&mut self, id: NodeId, children: Vec<Output>) {
-        if let DagKind::Join { children: ids } = &self.nodes[id].kind {
-            let ids = ids.clone();
-            for (child_id, output) in ids.into_iter().zip(children) {
-                self.nodes[child_id].state = DagState::Done(Some(output));
-            }
-        }
-        self.nodes[id].state = DagState::Ready;
     }
 
     pub(super) fn complete(
