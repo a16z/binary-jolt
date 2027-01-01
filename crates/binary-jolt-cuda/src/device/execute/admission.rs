@@ -200,22 +200,30 @@ pub(super) fn records(
     drop(guard);
     // Replay writes contiguous binary records in rank order. Read them only
     // after the status fence validates every segment, including binary_end.
-    let binary_ops = if sc.binary == 0 {
-        Vec::new()
+    let unpack = || {
+        let result = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words);
+        tracing::info_span!(
+            "cuda.exec.reclaim.tape",
+            words = chunk.tape.len(),
+            capacity = chunk.tape.capacity()
+        )
+        .in_scope(|| raw_tape_pool.recycle(chunk.tape));
+        result
+    };
+    let (binary_ops, ports) = if sc.binary == 0 {
+        (Vec::new(), unpack())
     } else {
         tracing::info_span!(
             "cuda.exec.admission.binary",
             bytes = sc.binary as usize * size_of::<DeviceBinaryOp>()
         )
-        .in_scope(|| ctx.read_host_vec_at(scratch, binary_offset, sc.binary as usize))?
+        .in_scope(|| {
+            ctx.read_host_vec_at(scratch, binary_offset, sc.binary as usize, || {
+                tracing::info_span!("cuda.exec.admission.unpack").in_scope(unpack)
+            })
+        })?
     };
-    let (port_calls, port_pre_words) = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words)?;
-    tracing::info_span!(
-        "cuda.exec.reclaim.tape",
-        words = chunk.tape.len(),
-        capacity = chunk.tape.capacity()
-    )
-    .in_scope(|| raw_tape_pool.recycle(chunk.tape));
+    let (port_calls, port_pre_words) = ports?;
     let selector_counts = finalize_selector_counts(
         selectors,
         chunk.admitted_rows,
