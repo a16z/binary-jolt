@@ -420,7 +420,6 @@ pub(super) fn shards(cycles: usize) -> usize {
 #[derive(Clone, Debug)]
 pub(crate) struct SelectorProgram {
     pub(crate) columns: Vec<u32>,
-    pub(crate) row_digits: Vec<u64>,
     pub(crate) sheets: usize,
     pub(crate) origin: TraceOrigin,
 }
@@ -430,6 +429,7 @@ impl SelectorProgram {
         layout: &TraceLayout,
         bytecode: &[BytecodeRow],
         columns: &[usize],
+        mut emit: impl FnMut(&BytecodeRow, u64),
     ) -> Result<Self, Unsupported> {
         let mut builder = Builder::new(layout, None);
         let columns = columns
@@ -439,14 +439,14 @@ impl SelectorProgram {
                 Ok(builder.column_rule(index))
             })
             .collect::<Result<_, Unsupported>>()?;
-        let row_digits = bytecode
-            .iter()
-            .enumerate()
-            .map(|(index, row)| builder.row_digits(row, index))
-            .collect::<Result<_, _>>()?;
+        {
+            let _span = tracing::info_span!("cuda.router_cycles.pack_rows").entered();
+            for (index, row) in bytecode.iter().enumerate() {
+                emit(row, builder.row_digits(row, index)?);
+            }
+        }
         Ok(Self {
             columns,
-            row_digits,
             sheets: builder.sheets(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
         })

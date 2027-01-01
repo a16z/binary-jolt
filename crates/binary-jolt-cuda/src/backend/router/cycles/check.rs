@@ -3,8 +3,14 @@
 use super::*;
 use binary_jolt_prover::stages::hosted::device::{LinkOutput, LinkSource, RankedLink};
 use binary_jolt_verifier::bitz::bridge::reads::ReadPlan;
-use binary_jolt_verifier::claims::router_cycle::ports::link_pairs;
+use binary_jolt_verifier::claims::router_cycle::ports::{link_pairs, PortRegister};
 use binary_jolt_verifier::ClearDomain;
+
+#[derive(Default)]
+pub(super) struct LinkCells {
+    straddle: Option<[F128; 2]>,
+    increment: Option<F128>,
+}
 
 pub(super) fn terminal<D: DigitWord>(
     kernels: &CpuKernels<'_, D>,
@@ -12,7 +18,7 @@ pub(super) fn terminal<D: DigitWord>(
     native: &RouterCycleValues,
     member: &dyn HostedProver,
     terminal: &DeviceMemberTerminal,
-    cells: &mut Option<[F128; 2]>,
+    cells: &mut LinkCells,
 ) -> Result<(), ScheduleError> {
     let _span = tracing::info_span!("cuda.router_cycles.hosted_check").entered();
     let wire = terminal.output_claims.as_slice();
@@ -25,6 +31,7 @@ pub(super) fn terminal<D: DigitWord>(
             link(
                 links.ranked(spec.group_key).ok_or_else(shape_error)?,
                 wire,
+                native,
                 cells,
             )?
         }
@@ -43,7 +50,8 @@ pub(super) fn terminal<D: DigitWord>(
 fn link(
     group: &RankedLink,
     wire: &[F128],
-    cells: &mut Option<[F128; 2]>,
+    native: &RouterCycleValues,
+    cells: &mut LinkCells,
 ) -> Result<F128, ScheduleError> {
     if group.outputs.len() != wire.len() {
         return Err(shape_error());
@@ -51,21 +59,33 @@ fn link(
     // Only the first straddle member sends the two shared cells.
     let weights = if group.straddle.is_some() {
         let (weight, shared) = wire.split_last().ok_or_else(shape_error)?;
-        match (*cells, shared) {
-            (None, &[code, address]) => *cells = Some([code, address]),
+        match (cells.straddle, shared) {
+            (None, &[code, address]) => cells.straddle = Some([code, address]),
             (Some(_), []) => {}
             _ => return Err(shape_error()),
         }
         std::slice::from_ref(weight)
     } else {
+        // Only the first flag sends Inc when there is no native owner.
+        if native.inc.is_none() && cells.increment.is_none() {
+            let slot = group
+                .outputs
+                .iter()
+                .position(|output| matches!(output, LinkOutput::Source(LinkSource::Inc)))
+                .ok_or_else(shape_error)?;
+            cells.increment = wire.get(slot).copied();
+        }
         wire.get(..group.flavours).ok_or_else(shape_error)?
     };
     let read = |source| match source {
-        LinkSource::Code => cells.map(|[code, _]| code),
-        LinkSource::Address => cells.map(|[_, address]| address),
-        _ => group.outputs.iter().zip(wire).find_map(|(slot, &value)| {
-            matches!(*slot, LinkOutput::Source(id) if id == source).then_some(value)
-        }),
+        LinkSource::Code => cells.straddle.map(|[code, _]| code),
+        LinkSource::Address => cells.straddle.map(|[_, address]| address),
+        LinkSource::Inc => native.inc.or(cells.increment),
+        LinkSource::Register(PortRegister::Rs1) => Some(native.rs1_value),
+        LinkSource::Register(PortRegister::Rs2) => Some(native.rs2_value),
+        LinkSource::Register(PortRegister::RdPre) => Some(native.rd_pre_value),
+        LinkSource::Advice => native.advice,
+        LinkSource::Imm => Some(native.imm),
     };
     let pairs = link_pairs(&ClearDomain, &group.terms, weights, read).map_err(|_| shape_error())?;
     Ok(pairs

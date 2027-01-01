@@ -1,3 +1,4 @@
+use super::check::LinkCells;
 use super::*;
 use crate::device::ExpandedTrace;
 
@@ -309,7 +310,7 @@ impl CudaSession<'_> {
                     .get(..native_count)
                     .ok_or_else(shape_error)?;
                 let native_wire = layout.terminals.wire(native)?;
-                let mut straddle_cells = None;
+                let mut cells = LinkCells::default();
                 let terminals = limits
                     .iter()
                     .zip(&hosted)
@@ -338,7 +339,7 @@ impl CudaSession<'_> {
                                 &native_wire,
                                 spec.as_ref(),
                                 terminal,
-                                &mut straddle_cells,
+                                &mut cells,
                             )
                         })
                     })

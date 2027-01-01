@@ -4,7 +4,7 @@
 use std::array;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::mem::size_of;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{BytecodeRow, Layout, Variant};
@@ -120,12 +120,12 @@ pub struct ImageShape {
     pub has_additive: bool,
 }
 
-/// Immutable bytecode rows, selector program, and lazy packed rows shared
+/// Immutable bytecode rows, selector program, and packed rows shared
 /// across router cycle declarations for one program and layout.
 pub(crate) struct ProgramBytecode {
     rows: Arc<[BytecodeRow]>,
     pub(super) selectors: SelectorProgram,
-    packed: OnceLock<Vec<F128>>,
+    packed: Vec<F128>,
     digit_columns: Vec<usize>,
 }
 
@@ -146,11 +146,19 @@ impl ProgramBytecode {
         rows: &[BytecodeRow],
     ) -> Result<Self, ImageError> {
         let digit_columns = digit_columns(lift, plan)?;
-        let selectors = SelectorProgram::new(layout, rows, &digit_columns)
-            .map_err(|error| ImageError::Selector(error.0))?;
+        let fields = rows.len().checked_mul(3).ok_or(ImageError::Overflow)?;
+        let mut packed = Vec::with_capacity(fields);
+        let selectors = SelectorProgram::new(layout, rows, &digit_columns, |row, digits| {
+            let [a, b, c, d] = bytecode_words(row);
+            let flags =
+                u64::from(row.exit) | (u64::from(row.variant == Some(Variant::ADVICE)) << 1);
+            let pack = |lo: u64, hi: u64| F128::from_raw(u128::from(lo) | (u128::from(hi) << 64));
+            packed.extend([pack(a, b), pack(c, d), pack(digits, flags)]);
+        })
+        .map_err(|error| ImageError::Selector(error.0))?;
         Ok(Self {
             rows: rows.into(),
-            packed: OnceLock::new(),
+            packed,
             selectors,
             digit_columns,
         })
@@ -160,25 +168,6 @@ impl ProgramBytecode {
         &self.selectors.origin.layout == layout
             && self.digit_columns == columns
             && self.rows.len() == row_count
-    }
-
-    fn packed(&self) -> &[F128] {
-        self.packed.get_or_init(|| {
-            let _span = tracing::info_span!("cuda.router_cycles.pack_rows").entered();
-            self.rows
-                .par_iter()
-                .zip(&self.selectors.row_digits)
-                .map(|(row, &digits)| {
-                    let [a, b, c, d] = bytecode_words(row);
-                    let flags = u64::from(row.exit)
-                        | (u64::from(row.variant == Some(Variant::ADVICE)) << 1);
-                    let pack =
-                        |lo: u64, hi: u64| F128::from_raw(u128::from(lo) | (u128::from(hi) << 64));
-                    [pack(a, b), pack(c, d), pack(digits, flags)]
-                })
-                .collect::<Vec<_>>()
-                .into_flattened()
-        })
     }
 }
 
@@ -224,14 +213,14 @@ impl ResidentProgram {
         let slot = shape.router_programs().count();
         let input = shape.static_input(
             StaticInput::RouterWords(slot),
-            rows.len().checked_mul(3).ok_or_else(refuse)?,
+            bytecode.packed.len(),
             ROUTER_CYCLES..=ROUTER_CYCLES,
         )?;
         Ok(Arc::new(Self { bytecode, input }))
     }
 
     pub(super) fn packed(&self) -> &[F128] {
-        self.bytecode.packed()
+        &self.bytecode.packed
     }
 
     pub(crate) fn shared_rows(&self) -> Arc<[BytecodeRow]> {
