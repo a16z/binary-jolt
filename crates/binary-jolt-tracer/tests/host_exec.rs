@@ -122,6 +122,10 @@ impl Fixture {
             addi(26, 21, 1),
             ld(27, 26, 0),
             ld(26, 26, 8), // Finish in the zero-padded word.
+            addi(26, 21, 17),
+            immediate(0x03, 4, 27, 26, -1),
+            immediate(0x03, 0, 28, 26, -16),
+            immediate(0x03, 1, 29, 26, -2),
             sd(4, 20, 0),
             addi(30, 0, SEGMENT_ROWS as i32 / 2),
             addi(30, 30, -1),

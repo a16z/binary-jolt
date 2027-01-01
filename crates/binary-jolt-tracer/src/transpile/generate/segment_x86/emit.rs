@@ -1609,11 +1609,12 @@ fn emit_load(
         mem64(OFF_MAX_REL),
     )
     .unwrap();
-    emit_load_reg(cold, "rax", "eax", rs1);
     if domain.is_none() {
+        emit_ea(cold, rs1, imm, 0);
         let helper = cold_load_helper(kind);
         writeln!(cold, "lea rcx,[rip+.L_desc_{id}]\ncall {helper}").unwrap();
     } else {
+        emit_load_reg(cold, "rax", "eax", rs1);
         writeln!(
             cold,
             "xor edx,edx\nlea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access"
@@ -2094,7 +2095,7 @@ fn emit_ld_run(
         let imm = o.imm as i64;
         let site = id as u64 | (3_u64 << 32);
         let meta = segment.access_metadata(pc, Kind::LD, rd_u8);
-        emit_load_reg(cold, "rax", "eax", rs1);
+        emit_ea(cold, rs1, imm, 0);
         writeln!(
             cold,
             "lea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_load_ld"
@@ -3028,29 +3029,20 @@ fn emit_dispatch_asm(
         .unwrap();
     }
 
-    // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
-    // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
+    // Uncounted loads pass the effective address. Only the general handler needs
+    // the original base. Wider loads reuse rax and rcx before all checks finish.
     s.push_str(
-        ".L_cl_fb:\n\
-         xor edx,edx\n\
-         jmp jolt_x86_cold_access\n\
-         .L_cl_fb_saved:\n",
+        ".L_cl_fb_saved:\nmovq rax,xmm2\nmovq rcx,xmm3\n\
+         .L_cl_fb:\nmovsxd rdx,dword ptr [rcx+24]\nsub rax,rdx\n\
+         xor edx,edx\njmp jolt_x86_cold_access\n",
     );
-    writeln!(
-        s,
-        "mov rax,{}\nmov rcx,{}\nxor edx,edx\njmp jolt_x86_cold_access",
-        mem64(OFF_COLD_A),
-        mem64(OFF_COLD_DESC),
-    )
-    .unwrap();
     for (name, ext) in [("lbu", "movzx edx,dl"), ("lb", "movsx rdx,dl")] {
         writeln!(
             s,
             ".globl jolt_x86_cold_load_{name}\n\
              .hidden jolt_x86_cold_load_{name}\n\
              jolt_x86_cold_load_{name}:\n\
-             movsxd rdx,dword ptr [rcx+24]\n\
-             add rdx,rax\n\
+             mov rdx,rax\n\
              sub rdx,{}\n\
              cmp rdx,{}\n\
              jae .L_cl_fb\n\
@@ -3087,12 +3079,9 @@ fn emit_dispatch_asm(
             ".globl jolt_x86_cold_load_{name}\n\
              .hidden jolt_x86_cold_load_{name}\n\
              jolt_x86_cold_load_{name}:\n\
-             mov {},rax\n\
-             mov {},rcx\n\
-             movsxd rdx,dword ptr [rcx+24]\n\
-             add rdx,rax",
-            mem64(OFF_COLD_A),
-            mem64(OFF_COLD_DESC),
+             movq xmm2,rax\n\
+             movq xmm3,rcx\n\
+             mov rdx,rax",
         )
         .unwrap();
         if allow_misaligned {
@@ -3124,7 +3113,7 @@ fn emit_dispatch_asm(
                  mov rdx,{}\n\
                  mov rdx,[rdx+{OFF_SEG_CENSUS}]\n\
                  inc qword ptr [rdx+{OFF_CENSUS_STRADDLES}]\n\
-                 mov rdx,{}\n\
+                 movq rdx,xmm3\n\
                  mov edx,[rdx+12]\n\
                  lea rdx,[rcx+rdx*8]\n\
                  lea rax,[rip+jolt_x86_straddle_domains]\n\
@@ -3142,7 +3131,6 @@ fn emit_dispatch_asm(
                 mem64(OFF_MAX_REL),
                 mem64(OFF_MAX_REL),
                 mem64(OFF_SEG),
-                mem64(OFF_COLD_DESC),
                 mem64(OFF_COUNTS),
             )
             .unwrap();
