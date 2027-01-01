@@ -50,6 +50,7 @@ use rayon::prelude::{
     IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,
     ParallelSliceMut,
 };
+use std::borrow::Cow;
 use std::fmt::Debug;
 use std::ops::Range;
 use std::sync::Arc;
@@ -728,10 +729,11 @@ pub(super) fn bind_integer_records(
 }
 
 /// Collects validated row-band scatter jobs for each class's advice and pointers.
-/// A port placement takes the port writer with the traced port calls' records.
+/// A port placement takes the port writer with the traced port calls' records. A `hidden`
+/// (zero-knowledge) row fills its dead ranks' advice with the neutral record's.
 pub(crate) fn collect_jobs<'a>(
     total_rows: usize,
-    placement: &'a BigintPlacement,
+    (placement, hidden): (&'a BigintPlacement, bool),
     records: &'a BigintRecords,
     jobs: &mut Vec<BandJob<'a>>,
 ) -> Result<(), BinaryJoltProverError> {
@@ -744,7 +746,7 @@ pub(crate) fn collect_jobs<'a>(
         .iter()
         .any(|class| class.ports().is_some())
     {
-        return ports::collect_witness_jobs(total_rows, placement, records, jobs);
+        return ports::collect_witness_jobs(total_rows, (placement, hidden), records, jobs);
     }
     for class in placement.classes() {
         let rows = records.rows.get(class.ordinal()).ok_or_else(shape)?;
@@ -752,7 +754,7 @@ pub(crate) fn collect_jobs<'a>(
         if pointers.len() != rows.len() {
             return Err(shape());
         }
-        collect_advice_jobs(total_rows, class, rows, jobs)?;
+        collect_advice_jobs(total_rows, class, (rows, hidden), jobs)?;
         let pointer = class.pointer().ok_or_else(shape)?;
         collect_pointer_jobs(
             total_rows,
@@ -890,10 +892,12 @@ fn write_advice_words(
     Ok(())
 }
 
+/// A `hidden` (zero-knowledge) row's dead ranks, past the live rows up to the class's
+/// capacity, take the neutral record's advice; a clear row's stay zero.
 pub(super) fn collect_advice_jobs<'a>(
     total_rows: usize,
     placement: &'a BigintClassPlacement,
-    rows: &'a BigintRows,
+    (rows, hidden): (&'a BigintRows, bool),
     jobs: &mut Vec<BandJob<'a>>,
 ) -> Result<(), BinaryJoltProverError> {
     if rows.len() as u64 != placement.live() {
@@ -905,12 +909,14 @@ pub(super) fn collect_advice_jobs<'a>(
     {
         return Err(shape());
     }
+    let filled =
+        usize::try_from(if hidden { capacity } else { placement.live() }).map_err(|_| shape())?;
     let row_stride = rows.stride();
     let all_words = rows.words();
     for group in placement.rects().chunks_exact(spans) {
         for (&(first, rect), (start, log)) in group.iter().zip(ranges(capacity)) {
             let start_idx = start as usize;
-            let span_len = (1_usize << log).min(rows.len().saturating_sub(start_idx));
+            let span_len = (1_usize << log).min(filled.saturating_sub(start_idx));
             if span_len == 0 {
                 continue;
             }
@@ -922,9 +928,18 @@ pub(super) fn collect_advice_jobs<'a>(
                 .ok_or_else(shape)?;
             let width = 1_usize.checked_shl(log_width).ok_or_else(shape)?;
             let first = first as usize;
-            let span_words = all_words
-                .get(start_idx * row_stride..(start_idx + span_len) * row_stride)
+            let from = start_idx.min(rows.len());
+            let live = span_len.min(rows.len() - from);
+            let live_words = all_words
+                .get(from * row_stride..(from + live) * row_stride)
                 .ok_or_else(shape)?;
+            let span_words: Cow<'a, [u64]> = if live == span_len {
+                Cow::Borrowed(live_words)
+            } else {
+                let mut words = live_words.to_vec();
+                BigintRows::append_neutral(rows.flavour(), &mut words, span_len - live);
+                Cow::Owned(words)
+            };
             let rows_per_record = 1_usize << log_width.saturating_sub(rect.log_columns);
             let live_rows =
                 live_row_count(rect.log_columns, log_width, span_len).ok_or_else(shape)?;

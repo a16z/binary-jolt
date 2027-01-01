@@ -271,7 +271,7 @@ abbrev registrationSpec (s : Shape) : OracleProtocolSpec :=
 /-- **The advice claims' check, then the registration.** The check passes when the derivation
 succeeds; the registration then draws the point vector and the coefficient vector.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:156-167`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (C.Registered s × H.Transcript s)
       (C.registrationSpec s) where
@@ -350,7 +350,7 @@ def outerExchange (s : Shape) (i : H.Instance s) (t : H.Transcript s)
 
 /-- **The gathers at the registration's draws**: the endpoint coefficients first, then each
 class's two coefficients; the class points split from the point vector.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def gathersOf (s : Shape) (i : H.Instance s) (f : C.Fronted s) (reg : C.Registered s) :
     BigintGathers (H.Bundle s) :=
   BigintGathers.ofDraws (C.sources s) (C.endpoints s i f) (C.classes s i)

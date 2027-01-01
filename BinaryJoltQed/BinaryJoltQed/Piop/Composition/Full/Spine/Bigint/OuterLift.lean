@@ -14,7 +14,7 @@ statement (`BigintParts.lifts_of_split`) from a split of the host's verifier aro
 The exchange's certificate ends with `outerPost`: the router's sum over the slot gathers and the
 claim `deferred` of the front's other leaves. No check of the exchange tests them;
 `router.slots` and `router.cycles` test the sum
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`), and later
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`), and later
 stages the leaves. So the lift is false without the later stages' soundness
 (`Spine/SegmentLift.lean`),
 and the split carries it as `OuterSplit.after_checks` and `OuterSplit.close_checks`. Those two
@@ -70,7 +70,7 @@ script, reject a false `outerPost` after a bad draw only. `router.slots` and `ro
 check the router's sum over the slot gathers, at the router residual `other` of the rest of the
 router, fixed before the registration's draws.
 `crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 structure OuterSplit
     (deferred : (s : Shape) → H.Instance s → C.Fronted s → (H.Bundle s).Data → Prop) (s : Shape)
     (i : H.Instance s) where

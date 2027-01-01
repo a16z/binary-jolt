@@ -146,7 +146,7 @@ def port : Ports.PortId := Ports.PortId.ofBigint c.call
 Why separate from the capacity: the placement fixes the capacity first. The rebinding then
 replaces the placed class's live count, which sets the prefix mass of its membership weights.
 `crates/binary-jolt-verifier/src/statement/bigint.rs::bind_bigint_counts`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def live (lives : Fin 10 → ℕ) : ℕ := lives c.flavour
 
 end RegisteredClass
