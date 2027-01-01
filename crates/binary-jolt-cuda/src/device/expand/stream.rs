@@ -112,7 +112,7 @@ impl StreamInputs {
     ) -> Result<TraceOrigin, GpuError> {
         let origin = self.origin(layout, bytecode.rows())?;
         // Retain the immutable owner so its validated row address cannot be reused.
-        self.validated.get_or_init(|| Arc::clone(bytecode));
+        let _ = self.validated.get_or_init(|| Arc::clone(bytecode));
         Ok(origin)
     }
 
