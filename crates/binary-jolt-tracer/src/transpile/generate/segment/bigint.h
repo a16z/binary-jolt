@@ -315,18 +315,14 @@ static __attribute__((noinline)) int64_t segment_divsteps_62_var(int64_t eta, ui
     uint64_t finv = inv64[(f >> 1) & 31];
     int i = 62;
     for (;;) {
-        const int zeros = g ? __builtin_ctzll(g) : 64;
-        if (zeros >= i) {
-            u <<= i;
-            v <<= i;
-            eta -= i;
-            break;
-        }
-        g >>= zeros;
+        // The stop bit caps the shift at the remaining width, including for g = 0.
+        const int zeros = __builtin_ctzll(g | (UINT64_C(1) << i));
         u <<= zeros;
         v <<= zeros;
         eta -= zeros;
         i -= zeros;
+        if (!i) break;
+        g >>= zeros;
         if (eta < 0) {
             uint64_t tmp;
             eta = -eta;
