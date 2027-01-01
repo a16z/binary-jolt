@@ -12,9 +12,10 @@ use tracer::instruction::Instruction;
 
 use super::super::{access::width, segment::SegmentCodegen};
 use super::step::{access_flags, NO_DOMAIN_U32};
-use crate::transpile::TranspileError;
+use crate::{segment::PAGE_WORDS, transpile::TranspileError};
 
 pub(super) const X86_MAX_BB_LEN: usize = 16;
+const PAGE_SHIFT: u32 = PAGE_WORDS.trailing_zeros();
 const MAX_JTAB_SLOTS: usize = 4_000_000;
 const BLOCKS_PER_SHARD: usize = 4096;
 
@@ -1666,25 +1667,13 @@ fn emit_sd_update(out: &mut String, slot: &str, value: &str) {
 }
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_store_census(out: &mut String, span_words: u64) {
+fn emit_store_census(out: &mut String) {
     writeln!(
         out,
-        "add rax,{}\nmov rdx,rax\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
+        "add rax,{}\nmov rdx,rax\nshr rdx,{PAGE_SHIFT}\nadd rdx,{}\nmov byte ptr [rdx],1\n\
+         lzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
         mem64(OFF_REL_WORD_BIAS),
         mem64(OFF_DIRTY_MARKS),
-    )
-    .unwrap();
-    if span_words != 0 {
-        writeln!(
-            out,
-            "lea rdx,[rax+{span_words}]\nshr rdx,12\nadd rdx,{}\nmov byte ptr [rdx],1",
-            mem64(OFF_DIRTY_MARKS),
-        )
-        .unwrap();
-    }
-    writeln!(
-        out,
-        "lzcnt rax,rax\nneg rax\nmov rdx,{}\nadd [rdx+rax*8],rcx",
         mem64(OFF_CENSUS_NZ_BASE),
     )
     .unwrap();
@@ -1786,7 +1775,7 @@ fn emit_store(
         )
         .unwrap();
     }
-    emit_store_census(out, 0);
+    emit_store_census(out);
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
 
@@ -1854,11 +1843,16 @@ fn emit_store_bounds(out: &mut String, base: RegLoc, min: i64, span: u64, miss: 
     );
     writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
     if span != 0 {
+        // Every word on a nonzero page has the same bit width. Check both
+        // endpoints before the first mutation so one mark and one delta suffice.
+        debug_assert!(PAGE_WORDS.is_power_of_two() && span < PAGE_WORDS);
         writeln!(
             out,
-            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span}]\n\
-             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne {miss}",
+            "mov rdx,rax\nadd rdx,{}\ncmp rdx,{PAGE_WORDS}\njb {miss}\n\
+             and edx,{}\ncmp edx,{}\njae {miss}",
             mem64(OFF_REL_WORD_BIAS),
+            PAGE_WORDS - 1,
+            PAGE_WORDS - span,
         )
         .unwrap();
     }
@@ -1914,8 +1908,7 @@ fn emit_copy_run(
         return 0;
     }
 
-    // Both guards precede all mutations. Stores span at most two dirty pages
-    // and one census bin. A jump into the run enters the scalar code below.
+    // A jump into the run enters the scalar code below.
     let miss = format!(".L_copy_miss_{id}");
     let span = ((max - min) / 8) as u64;
     emit_run_bounds(
@@ -1947,7 +1940,7 @@ fn emit_copy_run(
     }
     emit_store_reg(out, regmap.loc(tmp), "rdx");
     writeln!(out, "movq r12,xmm0\nadd r13,{}", count * 16).unwrap();
-    emit_store_census(out, span);
+    emit_store_census(out);
     writeln!(out, ".pushsection .text.unlikely,\"ax\",@progbits\n{miss}:").unwrap();
     count * 2
 }
@@ -2120,7 +2113,7 @@ fn emit_sd_run(
         emit_sd_word(out, &slot, &dst, rs2);
     }
     writeln!(out, "add r13,{}", run.len() * 8).unwrap();
-    emit_store_census(out, span_words);
+    emit_store_census(out);
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
     // Cold max update and per-instruction slow-access fallback.
@@ -3239,7 +3232,7 @@ fn emit_dispatch_asm(
          .L_cold_store_wr:\n\
          mov [r9],r10\n\
          mov r11,{}\nadd rdx,[r11+{OFF_SEG_RAM_WORD_BIAS}]\n\
-         mov r9,rdx\nshr r9,12\nmov r11,{}\nmov byte ptr [r11+r9],1\n\
+         mov r9,rdx\nshr r9,{PAGE_SHIFT}\nmov r11,{}\nmov byte ptr [r11+r9],1\n\
          test rax,rax\nsete al\ntest r10,r10\nsete cl\ncmp al,cl\nje 6f\n\
          movzx ecx,cl\nneg rcx\nor rcx,1\n\
          lzcnt r9,rdx\nneg r9\nshl r9,3\nadd r9,{}\nadd qword ptr [r9],rcx\n6:\n\
