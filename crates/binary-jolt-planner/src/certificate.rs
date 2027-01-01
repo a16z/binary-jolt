@@ -715,7 +715,7 @@ mod tests {
         assert!(err.to_string().contains(": level shape "), "{err}");
     }
 
-    // keep: (e) only a clear trace-set row may narrow level 0, to `min(3, k_wide)` at its set's rate
+    // keep: (e) only a clear trace-set row may narrow level 0, to `min(TRACE_LEVEL0_MIN_WIDTH, k_wide)` at its set's rate
     #[test]
     fn level0_narrows_only_within_trace_sets() {
         let mut manifest = parse_manifest(
@@ -739,19 +739,22 @@ mod tests {
             row.closing_g = closing_bits(v.c);
             verify_row(&row).map(|_| ())
         };
-        let layout = |result: Result<(), CertificateError>| {
-            result.is_err_and(|e| e.what == "level-0 layout")
-        };
-        let trace = RowId::Trace { t: 5, set: set(2) };
-        assert!(!layout(narrowed(&manifest.traces, trace, 1)));
-        assert!(layout(narrowed(&manifest.traces, trace, 2)));
+        let what = |result: Result<(), CertificateError>| result.unwrap_err().what;
+        let trace = RowId::Trace { t: 6, set: set(2) };
+        assert_eq!(
+            what(narrowed(&manifest.traces, trace, 1)),
+            "bytes or seconds differ from the rebuilt schedule"
+        );
+        assert_eq!(what(narrowed(&manifest.traces, trace, 2)), "level-0 layout");
         let auxiliary = RowId::Trace { t: 6, set: set(7) };
-        assert!(layout(narrowed(&manifest.auxiliary, auxiliary, 1)));
-        assert!(layout(narrowed(
-            &manifest.statics,
-            RowId::Static { b_s: 5 },
-            1
-        )));
+        assert_eq!(
+            what(narrowed(&manifest.auxiliary, auxiliary, 1)),
+            "level-0 layout"
+        );
+        assert_eq!(
+            what(narrowed(&manifest.statics, RowId::Static { b_s: 5 }, 1)),
+            "level-0 layout"
+        );
         let wide = RowId::Trace { t: 22, set: set(5) };
         let row = manifest.traces.iter_mut().find(|r| r.id == wide).unwrap();
         row.levels[0].d += 1;

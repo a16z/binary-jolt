@@ -101,8 +101,8 @@ pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 
 /// Lanes of one level-zero leaf.
 const LANES: usize = 32;
-/// The fewest lanes of a trace leaf: the kernels' narrowest lane group, `k_0 = 3`.
-const MIN_TRACE_LANES: usize = 8;
+/// The fewest lanes of a clear trace leaf: the planner's narrowest trace level 0, `k_0 = 4`.
+const MIN_TRACE_LANES: usize = 16;
 const DIGEST_BYTES: u64 = 32;
 
 /// A folded commit or opening that the arena or the request refuses, or a device fault.

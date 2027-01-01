@@ -336,22 +336,22 @@ fn borrowed_opening_checks_zero_word_and_rejects_tampered_leaf() {
 #[test]
 fn transcript_literal_call_order_small_and_numeric_levels() {
     let round = "B32 B8 S8 D1";
-    let exact = format!(
-        "B32 B8 S8 D1 {} B128 {}",
-        [round; 4].join(" "),
-        [round; 3].join(" ")
-    );
-    let sampled = |final_bytes: usize, positions: usize, closing: usize| {
+    let exact = |folds: usize, final_bytes: usize, closing: usize| {
         format!(
-            "B32 D2 B32 B8 S8 D2 {} B{final_bytes} B48 B8 S8 D{positions} {}",
-            ["B64 B8 S8 D2"; 3].join(" "),
+            "B32 B8 S8 D1 {} B{final_bytes} {}",
+            vec![round; folds].join(" "),
             vec![round; closing].join(" ")
         )
     };
+    let sampled = format!(
+        "B32 D2 B32 B8 S8 D2 {} B4096 B64 B8 S8 D67 {}",
+        ["B64 B8 S8 D2"; 4].join(" "),
+        [round; 8].join(" ")
+    );
     for (t, expected) in [
-        (6, exact),
-        (10, sampled(4096, 66, 8)),
-        (11, sampled(8192, 63, 9)),
+        (6, exact(4, 128, 3)),
+        (10, exact(5, 1024, 6)),
+        (11, sampled),
     ] {
         let (commitment, proof) = zero_fixture(t);
         let mut recording = recording();

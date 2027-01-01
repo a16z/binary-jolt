@@ -257,12 +257,12 @@ fn source_compatibility_checks_each_commitment_field() {
         CommitmentDescriptor {
             mu: 21,
             kind: LevelKind::Johnson,
-            k: 3,
-            c: 18,
-            d: 19,
+            k: 4,
+            c: 17,
+            d: 18,
             commit_samples: 2,
             domain: Domain::Clear,
-            coefficients: 1 << 18,
+            coefficients: 1 << 17,
             carry: 0,
         }
     );
@@ -279,13 +279,13 @@ fn source_compatibility_checks_each_commitment_field() {
             kind: LevelKind::Exact,
             ..configured
         },
-        CommitmentDescriptor { k: 4, ..configured },
+        CommitmentDescriptor { k: 5, ..configured },
         CommitmentDescriptor {
-            c: 15,
+            c: 16,
             ..configured
         },
         CommitmentDescriptor {
-            d: 18,
+            d: 19,
             ..configured
         },
         CommitmentDescriptor {
@@ -297,7 +297,7 @@ fn source_compatibility_checks_each_commitment_field() {
             ..configured
         },
         CommitmentDescriptor {
-            coefficients: 1 << 17,
+            coefficients: 1 << 18,
             ..configured
         },
         CommitmentDescriptor {

@@ -227,7 +227,12 @@ fn batches(cases: &mut Vec<Value>, rng: &mut StdRng) {
                 .map(|&z| sample_weight(z, suffix).unwrap())
                 .collect::<Vec<_>>()
         };
-        let qw = weights(&xs.iter().copied().map(|x| Domain::Clear.point(x).unwrap()).collect::<Vec<_>>());
+        let qw = weights(
+            &xs.iter()
+                .copied()
+                .map(|x| Domain::Clear.point(x).unwrap())
+                .collect::<Vec<_>>(),
+        );
         let sw = weights(&zs);
         let weight = weighted(lambda, &qw).1 + weighted(gamma, &sw).1;
         let input = json!({

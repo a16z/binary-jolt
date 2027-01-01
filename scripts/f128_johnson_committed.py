@@ -10,6 +10,7 @@ serves the remaining Python ledger scripts that read `scripts/binary_jolt_johnso
 from __future__ import annotations
 
 import json
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction as F
@@ -131,11 +132,15 @@ def level0_layout(mu, r0):
     return (k0, mu - k0, mu - k0 + r0)
 
 
+TRACE_LEVEL0_MIN_WIDTH = int(re.search(r'const TRACE_LEVEL0_MIN_WIDTH: u32 = (\d+);',
+                                     (HERE.parent / 'crates/binary-jolt-planner/src/geometry.rs').read_text())[1])
+
+
 def trace_level0_roots(mu, r0):
     """The level-0 shapes of a clear trace-set row (`geometry.rs::trace_level0_roots`)."""
     wide = level0_lanes(mu, r0)
-    return [(k, mu - k, mu - k + r0) for k in range(min(3, wide), wide + 1)
-            if mu - k + r0 <= L.MAX_DOMAIN_VARIABLES and (1 << (mu - k)) + k < 1 << (mu - k + r0)]
+    return [(k, mu - k, mu - k + r0) for k in range(min(TRACE_LEVEL0_MIN_WIDTH, wide), wide + 1)
+            if mu - k + r0 <= L.MAX_DOMAIN_VARIABLES]
 
 
 def final_degree(k, c):

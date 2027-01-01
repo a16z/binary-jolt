@@ -208,6 +208,20 @@
         }
       },
       {
+        "id": "A_11_1_fold_3",
+        "input": {
+          "base": "A_11_1"
+        },
+        "op": "fold",
+        "rust": {
+          "check": {
+            "branch": "sigma != expected",
+            "symbol": "whir/verify/body/ordered.rs::Messages::run"
+          },
+          "covered": true
+        }
+      },
+      {
         "id": "A_11_1_last_overflow_0",
         "input": {
           "base": "A_11_1"
@@ -337,20 +351,6 @@
       },
       {
         "id": "A_11_1_closing_7",
-        "input": {
-          "base": "A_11_1"
-        },
-        "op": "closing",
-        "rust": {
-          "check": {
-            "branch": "sigma != expected",
-            "symbol": "whir/verify/body/ordered.rs::Messages::run"
-          },
-          "covered": true
-        }
-      },
-      {
-        "id": "A_11_1_closing_8",
         "input": {
           "base": "A_11_1"
         },
@@ -2001,8 +2001,8 @@
           "check": {
             "branch": "check_pow",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2017,8 +2017,8 @@
         "rust": {
           "check": {
             "branch": "check_pow",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -2036,7 +2036,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2053,7 +2053,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2070,7 +2070,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2087,7 +2087,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2104,7 +2104,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2121,7 +2121,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2138,7 +2138,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2155,7 +2155,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -2169,13 +2169,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 8472,
+            "at": 4464,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -2188,13 +2188,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 8472,
+            "at": 4464,
             "branch": "sampled leaves > capacity",
-            "count": 253,
+            "count": 266,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -2223,9 +2223,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 37404,
+            "at": 57460,
             "branch": "sampled digests > leaves * depth",
-            "count": 2261,
+            "count": 1864,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -2346,11 +2346,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 8464,
+            "at": 288,
             "branch": "nonce out of range",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2364,10 +2364,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49920,
+            "at": 4456,
             "branch": "nonce out of range",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -2382,11 +2382,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49960,
+            "at": 63768,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2400,11 +2400,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50000,
+            "at": 63808,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2418,11 +2418,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50040,
+            "at": 63848,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2436,11 +2436,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50080,
+            "at": 63888,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2454,11 +2454,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50120,
+            "at": 63928,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2472,11 +2472,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50160,
+            "at": 63968,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2490,11 +2490,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50200,
+            "at": 64008,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2508,11 +2508,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50240,
+            "at": 64048,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -2724,6 +2724,20 @@
         }
       },
       {
+        "id": "A_12_1_fold_3",
+        "input": {
+          "base": "A_12_1"
+        },
+        "op": "fold",
+        "rust": {
+          "check": {
+            "branch": "sigma != expected",
+            "symbol": "whir/verify/body/ordered.rs::Messages::run"
+          },
+          "covered": true
+        }
+      },
+      {
         "id": "A_12_1_last_overflow_0",
         "input": {
           "base": "A_12_1"
@@ -2867,20 +2881,6 @@
       },
       {
         "id": "A_12_1_closing_8",
-        "input": {
-          "base": "A_12_1"
-        },
-        "op": "closing",
-        "rust": {
-          "check": {
-            "branch": "sigma != expected",
-            "symbol": "whir/verify/body/ordered.rs::Messages::run"
-          },
-          "covered": true
-        }
-      },
-      {
-        "id": "A_12_1_closing_9",
         "input": {
           "base": "A_12_1"
         },
@@ -4611,8 +4611,8 @@
           "check": {
             "branch": "check_pow",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4627,8 +4627,8 @@
         "rust": {
           "check": {
             "branch": "check_pow",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -4646,7 +4646,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4663,7 +4663,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4680,7 +4680,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4697,7 +4697,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4714,7 +4714,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4731,7 +4731,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4748,7 +4748,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4765,7 +4765,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4782,7 +4782,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 9,
+            "round": 8,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -4796,13 +4796,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 16664,
+            "at": 8560,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -4815,13 +4815,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 16664,
+            "at": 8560,
             "branch": "sampled leaves > capacity",
-            "count": 245,
+            "count": 254,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -4850,9 +4850,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 46364,
+            "at": 63348,
             "branch": "sampled digests > leaves * depth",
-            "count": 2553,
+            "count": 2141,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -4973,11 +4973,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 16656,
+            "at": 288,
             "branch": "nonce out of range",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -4991,10 +4991,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65216,
+            "at": 8552,
             "branch": "nonce out of range",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -5009,11 +5009,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65256,
+            "at": 75032,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5027,11 +5027,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65296,
+            "at": 75072,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5045,11 +5045,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65336,
+            "at": 75112,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5063,11 +5063,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65376,
+            "at": 75152,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5081,11 +5081,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65416,
+            "at": 75192,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5099,11 +5099,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65456,
+            "at": 75232,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5117,11 +5117,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65496,
+            "at": 75272,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5135,11 +5135,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65536,
+            "at": 75312,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5153,11 +5153,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65576,
+            "at": 75352,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 9,
+            "round": 8,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -5369,6 +5369,20 @@
         }
       },
       {
+        "id": "B_15_1_fold_3",
+        "input": {
+          "base": "B_15_1"
+        },
+        "op": "fold",
+        "rust": {
+          "check": {
+            "branch": "sigma != expected",
+            "symbol": "whir/verify/body/ordered.rs::Messages::run"
+          },
+          "covered": true
+        }
+      },
+      {
         "id": "B_15_1_earlier_overflow_0",
         "input": {
           "base": "B_15_1"
@@ -5426,20 +5440,6 @@
         }
       },
       {
-        "id": "B_15_1_fold_3",
-        "input": {
-          "base": "B_15_1"
-        },
-        "op": "fold",
-        "rust": {
-          "check": {
-            "branch": "sigma != expected",
-            "symbol": "whir/verify/body/ordered.rs::Messages::run"
-          },
-          "covered": true
-        }
-      },
-      {
         "id": "B_15_1_fold_4",
         "input": {
           "base": "B_15_1"
@@ -5469,6 +5469,20 @@
       },
       {
         "id": "B_15_1_fold_6",
+        "input": {
+          "base": "B_15_1"
+        },
+        "op": "fold",
+        "rust": {
+          "check": {
+            "branch": "sigma != expected",
+            "symbol": "whir/verify/body/ordered.rs::Messages::run"
+          },
+          "covered": true
+        }
+      },
+      {
+        "id": "B_15_1_fold_7",
         "input": {
           "base": "B_15_1"
         },
@@ -5611,20 +5625,6 @@
       },
       {
         "id": "B_15_1_closing_7",
-        "input": {
-          "base": "B_15_1"
-        },
-        "op": "closing",
-        "rust": {
-          "check": {
-            "branch": "sigma != expected",
-            "symbol": "whir/verify/body/ordered.rs::Messages::run"
-          },
-          "covered": true
-        }
-      },
-      {
-        "id": "B_15_1_closing_8",
         "input": {
           "base": "B_15_1"
         },
@@ -7715,8 +7715,8 @@
           "check": {
             "branch": "check_pow",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7731,8 +7731,8 @@
         "rust": {
           "check": {
             "branch": "check_pow",
-            "level": 1,
-            "phase": "Batch",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -7749,7 +7749,7 @@
           "check": {
             "branch": "check_pow",
             "level": 1,
-            "phase": "Fold",
+            "phase": "Batch",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -7767,7 +7767,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Fold",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7784,7 +7784,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Fold",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7801,7 +7801,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Fold",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7817,8 +7817,8 @@
           "check": {
             "branch": "check_pow",
             "level": 1,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7833,8 +7833,8 @@
         "rust": {
           "check": {
             "branch": "check_pow",
-            "level": 2,
-            "phase": "Closing",
+            "level": 1,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -7852,7 +7852,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7869,7 +7869,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7886,7 +7886,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7903,7 +7903,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7920,7 +7920,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7937,7 +7937,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7954,7 +7954,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7971,7 +7971,7 @@
             "branch": "check_pow",
             "level": 2,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -7985,13 +7985,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 344,
+            "at": 432,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -8004,13 +8004,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 344,
+            "at": 432,
             "branch": "sampled leaves > capacity",
             "count": 239,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -8039,9 +8039,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 30684,
+            "at": 61108,
             "branch": "sampled digests > leaves * depth",
-            "count": 3319,
+            "count": 3082,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -8090,7 +8090,7 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 79792,
+            "at": 98632,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 1,
@@ -8109,9 +8109,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 79792,
+            "at": 98632,
             "branch": "sampled leaves > capacity",
-            "count": 82,
+            "count": 83,
             "level": 1,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -8144,9 +8144,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 100020,
+            "at": 119372,
             "branch": "sampled digests > leaves * depth",
-            "count": 949,
+            "count": 892,
             "level": 1,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -8267,11 +8267,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 336,
+            "at": 288,
             "branch": "nonce out of range",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8285,10 +8285,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 71232,
+            "at": 424,
             "branch": "nonce out of range",
-            "level": 1,
-            "phase": "Batch",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -8303,10 +8303,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 71304,
+            "at": 94168,
             "branch": "nonce out of range",
             "level": 1,
-            "phase": "Fold",
+            "phase": "Batch",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -8321,11 +8321,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 71376,
+            "at": 94240,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Fold",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8339,11 +8339,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 71448,
+            "at": 94312,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Fold",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8357,11 +8357,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 71520,
+            "at": 94384,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Fold",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8375,11 +8375,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 79784,
+            "at": 94456,
             "branch": "nonce out of range",
             "level": 1,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8393,10 +8393,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112056,
+            "at": 98624,
             "branch": "nonce out of range",
-            "level": 2,
-            "phase": "Closing",
+            "level": 1,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -8411,11 +8411,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112096,
+            "at": 129424,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8429,11 +8429,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112136,
+            "at": 129464,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8447,11 +8447,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112176,
+            "at": 129504,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8465,11 +8465,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112216,
+            "at": 129544,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8483,11 +8483,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112256,
+            "at": 129584,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8501,11 +8501,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112296,
+            "at": 129624,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8519,11 +8519,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112336,
+            "at": 129664,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8537,11 +8537,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 112376,
+            "at": 129704,
             "branch": "nonce out of range",
             "level": 2,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -8753,6 +8753,20 @@
         }
       },
       {
+        "id": "A_11_2_fold_3",
+        "input": {
+          "base": "A_11_2"
+        },
+        "op": "fold",
+        "rust": {
+          "check": {
+            "branch": "sigma != expected",
+            "symbol": "whir/verify/body/ordered.rs::Messages::run"
+          },
+          "covered": true
+        }
+      },
+      {
         "id": "A_11_2_last_overflow_0",
         "input": {
           "base": "A_11_2"
@@ -8882,20 +8896,6 @@
       },
       {
         "id": "A_11_2_closing_7",
-        "input": {
-          "base": "A_11_2"
-        },
-        "op": "closing",
-        "rust": {
-          "check": {
-            "branch": "sigma != expected",
-            "symbol": "whir/verify/body/ordered.rs::Messages::run"
-          },
-          "covered": true
-        }
-      },
-      {
-        "id": "A_11_2_closing_8",
         "input": {
           "base": "A_11_2"
         },
@@ -10546,8 +10546,8 @@
           "check": {
             "branch": "check_pow",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10562,8 +10562,8 @@
         "rust": {
           "check": {
             "branch": "check_pow",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -10581,7 +10581,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10598,7 +10598,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10615,7 +10615,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10632,7 +10632,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10649,7 +10649,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10666,7 +10666,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10683,7 +10683,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10700,7 +10700,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -10714,13 +10714,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 8472,
+            "at": 4464,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -10733,13 +10733,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 8472,
+            "at": 4464,
             "branch": "sampled leaves > capacity",
-            "count": 253,
+            "count": 266,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -10768,9 +10768,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 37660,
+            "at": 55924,
             "branch": "sampled digests > leaves * depth",
-            "count": 2281,
+            "count": 1810,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -10891,11 +10891,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 8464,
+            "at": 288,
             "branch": "nonce out of range",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -10909,10 +10909,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49760,
+            "at": 4456,
             "branch": "nonce out of range",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -10927,11 +10927,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49800,
+            "at": 62520,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -10945,11 +10945,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49840,
+            "at": 62560,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -10963,11 +10963,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49880,
+            "at": 62600,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -10981,11 +10981,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49920,
+            "at": 62640,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -10999,11 +10999,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 49960,
+            "at": 62680,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -11017,11 +11017,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50000,
+            "at": 62720,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -11035,11 +11035,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50040,
+            "at": 62760,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -11053,11 +11053,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 50080,
+            "at": 62800,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -11269,6 +11269,20 @@
         }
       },
       {
+        "id": "A_12_2_fold_3",
+        "input": {
+          "base": "A_12_2"
+        },
+        "op": "fold",
+        "rust": {
+          "check": {
+            "branch": "sigma != expected",
+            "symbol": "whir/verify/body/ordered.rs::Messages::run"
+          },
+          "covered": true
+        }
+      },
+      {
         "id": "A_12_2_last_overflow_0",
         "input": {
           "base": "A_12_2"
@@ -11412,20 +11426,6 @@
       },
       {
         "id": "A_12_2_closing_8",
-        "input": {
-          "base": "A_12_2"
-        },
-        "op": "closing",
-        "rust": {
-          "check": {
-            "branch": "sigma != expected",
-            "symbol": "whir/verify/body/ordered.rs::Messages::run"
-          },
-          "covered": true
-        }
-      },
-      {
-        "id": "A_12_2_closing_9",
         "input": {
           "base": "A_12_2"
         },
@@ -13156,8 +13156,8 @@
           "check": {
             "branch": "check_pow",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13172,8 +13172,8 @@
         "rust": {
           "check": {
             "branch": "check_pow",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
@@ -13191,7 +13191,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13208,7 +13208,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13225,7 +13225,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13242,7 +13242,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13259,7 +13259,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13276,7 +13276,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13293,7 +13293,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13310,7 +13310,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13327,7 +13327,7 @@
             "branch": "check_pow",
             "level": 1,
             "phase": "Closing",
-            "round": 9,
+            "round": 8,
             "symbol": "whir/verify.rs::check_site"
           },
           "covered": true
@@ -13341,13 +13341,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 16664,
+            "at": 8560,
             "branch": "sampled leaves == 0",
             "count": 0,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -13360,13 +13360,13 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 16664,
+            "at": 8560,
             "branch": "sampled leaves > capacity",
-            "count": 245,
+            "count": 254,
             "level": 0,
             "part": "Leaves",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
-            "width": 128
+            "width": 256
           },
           "covered": true
         }
@@ -13395,9 +13395,9 @@
         "op": "count_grammar",
         "rust": {
           "check": {
-            "at": 45980,
+            "at": 66420,
             "branch": "sampled digests > leaves * depth",
-            "count": 2520,
+            "count": 2261,
             "level": 0,
             "part": "Digests",
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body",
@@ -13518,11 +13518,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 16656,
+            "at": 288,
             "branch": "nonce out of range",
             "level": 0,
-            "phase": "Positions",
-            "round": 0,
+            "phase": "Fold",
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13536,10 +13536,10 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 64864,
+            "at": 8552,
             "branch": "nonce out of range",
-            "level": 1,
-            "phase": "Closing",
+            "level": 0,
+            "phase": "Positions",
             "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
@@ -13554,11 +13554,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 64904,
+            "at": 78328,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 1,
+            "round": 0,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13572,11 +13572,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 64944,
+            "at": 78368,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 2,
+            "round": 1,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13590,11 +13590,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 64984,
+            "at": 78408,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 3,
+            "round": 2,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13608,11 +13608,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65024,
+            "at": 78448,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 4,
+            "round": 3,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13626,11 +13626,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65064,
+            "at": 78488,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 5,
+            "round": 4,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13644,11 +13644,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65104,
+            "at": 78528,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 6,
+            "round": 5,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13662,11 +13662,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65144,
+            "at": 78568,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 7,
+            "round": 6,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13680,11 +13680,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65184,
+            "at": 78608,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 8,
+            "round": 7,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13698,11 +13698,11 @@
         "op": "malformed_nonce",
         "rust": {
           "check": {
-            "at": 65224,
+            "at": 78648,
             "branch": "nonce out of range",
             "level": 1,
             "phase": "Closing",
-            "round": 9,
+            "round": 8,
             "symbol": "whir/wire.rs::WhirOpeningProof::scan_body"
           },
           "covered": true
@@ -13715,6 +13715,6 @@
   },
   "generator": "bjq-fixtures 0.1.0 (BinaryJoltQed/scripts/fixtures); regenerate, do not edit",
   "provenance": {
-    "values_sha256": "a37578ebb7038ddb04f9875d2465c0b24696b9386019b4f7193974798cb70912"
+    "values_sha256": "753f1a4517dd9e6fc9a6bf76eaa319716631a1ec61ed7397b7c487f16b2a0dd2"
   }
 }

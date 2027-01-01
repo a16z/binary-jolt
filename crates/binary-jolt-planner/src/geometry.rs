@@ -25,16 +25,18 @@ pub fn level0_layout(mu: u32, r0: u32) -> Shape {
     (k0, mu - k0, mu - k0 + r0)
 }
 
-/// The level-0 shapes a clear row of a trace set may take: every width from `min(3, k_wide)` to
-/// the widest `k_wide` of [`level0_layout`] whose domain fits [`MAX_DOMAIN_VARIABLES`] and leaves
-/// room for a Johnson fold round.
+/// The narrowest level-0 width of a clear trace-set row. Narrower roots save few bytes, and
+/// their deeper tree and larger level-1 message cost more prove time.
+pub(crate) const TRACE_LEVEL0_MIN_WIDTH: u32 = 4;
+
+/// The level-0 shapes a clear row of a trace set may take: every width from
+/// `min(TRACE_LEVEL0_MIN_WIDTH, k_wide)` to the widest `k_wide` of [`level0_layout`] whose domain
+/// fits [`MAX_DOMAIN_VARIABLES`]. A narrower root keeps the widest root's Johnson bound `K + k < n`.
 pub(crate) fn trace_level0_roots(mu: u32, r0: u32) -> impl Iterator<Item = Shape> {
     let (wide, ..) = level0_layout(mu, r0);
-    (wide.min(3)..=wide)
+    (wide.min(TRACE_LEVEL0_MIN_WIDTH)..=wide)
         .map(move |k| (k, mu - k, mu - k + r0))
-        .filter(|&(k, c, d)| {
-            d as usize <= MAX_DOMAIN_VARIABLES && (1_u64 << c) + u64::from(k) < 1_u64 << d
-        })
+        .filter(|&(.., d)| d as usize <= MAX_DOMAIN_VARIABLES)
 }
 
 /// Successors satisfying the shrinking domain and codeword hypotheses.

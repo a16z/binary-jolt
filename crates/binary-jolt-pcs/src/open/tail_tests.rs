@@ -25,10 +25,10 @@ fn closing_tail_matches_certified_shapes_and_preserves_final_values() {
     for (t, residual, len, combined_bytes) in [
         (7, 3, 8, 256),
         (14, 8, 256, 8_192),
-        (15, 9, 512, 16_384),
-        (16, 10, 1_024, 32_768),
-        (17, 8, 256, 8_192),
-        (22, 8, 256, 8_192),
+        (15, 8, 256, 8_192),
+        (16, 9, 512, 16_384),
+        (17, 9, 512, 16_384),
+        (22, 9, 512, 16_384),
     ] {
         let schedule = Schedule::new(BitsGeometry { log_rows: t }).unwrap();
         assert_eq!(schedule.res(), residual);

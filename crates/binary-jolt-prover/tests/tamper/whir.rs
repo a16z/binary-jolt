@@ -109,10 +109,9 @@ fn forced_join_tampering_and_format_mismatch_reject() {
         .nth(join.trace_count + join.static_count - 2)
         .unwrap();
     changed[root.start] ^= 1;
-    // The sampled entrances grind their common positions before the batch.
     proof_of_work_error(
         rejection(preprocessing.verifier(), &statement, &changed),
-        WhirPhase::Positions,
+        WhirPhase::Batch,
     );
 
     let mut changed = copy(preprocessing.verifier(), &statement, &proof);
@@ -125,7 +124,7 @@ fn forced_join_tampering_and_format_mismatch_reject() {
     let round = wire::ranges(&items, "computed", "fields")
         .find(|r| r.start >= static_entrance.range.end)
         .unwrap();
-    assert_eq!(round.len(), 64);
+    assert_eq!(round.len(), 32);
     changed[round].fill(0);
     proof_of_work_error(
         rejection(preprocessing.verifier(), &statement, &changed),

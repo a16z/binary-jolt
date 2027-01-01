@@ -239,7 +239,7 @@ mod tests {
 
     /// The table holds one record per parameter set, `t = 1..=32` and
     /// `b_s = 2..=29`, every one decodes against its source and static
-    /// schedules, and 2,032 of the 5,376 select a slice join.
+    /// schedules, and 1,937 of the 5,376 select a slice join.
     // keep: (e) Committed table lookup rejects geometry outside its domain
     #[test]
     fn every_committed_record_decodes() {
@@ -256,7 +256,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((records, joins), (5_376, 2_032));
+        assert_eq!((records, joins), (5_376, 1_937));
         assert!(CommittedRecord::lookup(BitsGeometry { log_rows: 22 }, 30, set(1)).is_err());
         assert!(CommittedRecord::lookup(BitsGeometry { log_rows: 33 }, 21, set(1)).is_err());
     }

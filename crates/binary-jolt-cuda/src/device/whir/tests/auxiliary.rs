@@ -31,7 +31,7 @@ struct Pair {
 
 impl Pair {
     fn new(log_bits: u8, rate: u8) -> Self {
-        let trace = commit_shape(12, SUB_PROTOCOL_SUITE, ParameterSet::default());
+        let trace = commit_shape(12, SUB_PROTOCOL_SUITE);
         let levels = Levels::checked(log_bits, &[8, 8], &BitzVersion::DEFAULT).unwrap();
         let root = AuxRoot::at_rate(&levels, rate).unwrap().unwrap();
         let source = AuxSource::new(&levels, Some(&root)).unwrap().unwrap();
