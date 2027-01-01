@@ -23,6 +23,7 @@ use binary_jolt_prover::test_programs::asm;
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt, Execution};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
+use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
 use binary_jolt_verifier::stages::memory::value::Output as ValueOutput;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
@@ -147,10 +148,12 @@ impl Probe<'_> {
             assert!(self.proof.replace(Some(proof)).is_none());
             let resident = MemoryReadInputs {
                 witness: device.view(),
-                port_prefix: inputs.port_prefix,
-                router_slots: inputs.router_slots,
-                router_cycles: inputs.router_cycles,
-                memory: None,
+                // Resident ports supply the word weights, but still need the bridge's c_mem.
+                memory: inputs.memory.as_ref().map(|claim| RamMemoryRead {
+                    words: Vec::new(),
+                    ..*claim
+                }),
+                ..inputs
             };
             let read = session
                 .shape
@@ -290,7 +293,7 @@ impl Probe<'_> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
     Mixed,
     SameRegister,
@@ -588,7 +591,9 @@ impl Lifecycle {
     }
 }
 
+#[expect(clippy::print_stderr, reason = "identify the failing CUDA fixture")]
 fn run(discard: bool, case: Case, log_t: u32) {
+    eprintln!("memory.read case={case:?} log_t={log_t} discard={discard}");
     let mut configuration = Configuration::RV64I.with(Addon::Zicclsm);
     let mut words = match case {
         Case::ReservedEmptyStore => vec![
