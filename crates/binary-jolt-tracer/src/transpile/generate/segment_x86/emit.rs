@@ -1619,11 +1619,12 @@ fn emit_load(
         )
         .unwrap();
     }
-    emit_load_reg(cold, "rax", "eax", rs1);
     if w > 1 && domain.is_none() {
+        // The failed guard leaves the window offset in rax, rotated for LD.
         let helper = cold_load_helper(kind);
         writeln!(cold, "lea rcx,[rip+.L_desc_{id}]\ncall {helper}").unwrap();
     } else {
+        emit_load_reg(cold, "rax", "eax", rs1);
         writeln!(
             cold,
             "xor edx,edx\nlea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_access"
@@ -2072,7 +2073,7 @@ fn emit_ld_run(
         emit_load_reg(cold, "rax", "eax", rs1);
         writeln!(
             cold,
-            "lea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_cold_load_ld"
+            "lea rcx,[rip+.L_desc_{id}]\ncall jolt_x86_run_load_ld"
         )
         .unwrap();
         emit_store_reg(cold, rd, "rdx");
@@ -3035,14 +3036,22 @@ fn emit_dispatch_asm(
         .unwrap();
     }
 
-    // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
-    // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
-    s.push_str(".L_cl_fb_saved:\n");
+    // Only the general access path needs the original guest base register.
     writeln!(
         s,
-        "mov rax,{}\nmov rcx,{}\nxor edx,edx\njmp jolt_x86_cold_access",
+        ".L_cl_fb_saved:\nmov rax,{}\nmov rcx,{}\nadd rax,{}\n\
+         movsxd rdx,dword ptr [rcx+24]\nsub rax,rdx\nxor edx,edx\njmp jolt_x86_cold_access",
         mem64(OFF_COLD_A),
         mem64(OFF_COLD_DESC),
+        mem64(OFF_LOAD_LO),
+    )
+    .unwrap();
+    // A run that failed its shared bounds check retries each original address.
+    writeln!(
+        s,
+        ".globl jolt_x86_run_load_ld\n.hidden jolt_x86_run_load_ld\njolt_x86_run_load_ld:\n\
+         movsxd rdx,dword ptr [rcx+24]\nadd rax,rdx\nsub rax,{}\njmp .L_cl_offset_ld",
+        mem64(OFF_LOAD_LO),
     )
     .unwrap();
     for (name, w, ext) in [
@@ -3056,23 +3065,25 @@ fn emit_dispatch_asm(
             s,
             ".globl jolt_x86_cold_load_{name}\n\
              .hidden jolt_x86_cold_load_{name}\n\
-             jolt_x86_cold_load_{name}:\n\
-             mov {},rax\n\
-             mov {},rcx\n\
-             movsxd rdx,dword ptr [rcx+24]\n\
-             add rdx,rax",
+             jolt_x86_cold_load_{name}:"
+        )
+        .unwrap();
+        if w == 8 {
+            s.push_str("rol rax,3\n.L_cl_offset_ld:\n");
+        }
+        writeln!(
+            s,
+            "mov {},rax\nmov {},rcx\nmov rdx,rax\nadd rdx,{}",
             mem64(OFF_COLD_A),
             mem64(OFF_COLD_DESC),
+            mem64(OFF_LOAD_LO),
         )
         .unwrap();
         if allow_misaligned {
-            // Both words must be readable before the unaligned value and its tape
-            // pair can share a base. Partial advice words need the zero-padding path.
+            // The addition carries exactly when the address was below the window.
             writeln!(
                 s,
-                "mov rax,rdx\n\
-                 sub rax,{}\n\
-                 jb .L_cl_io_{name}\n\
+                "jc .L_cl_io_{name}\n\
                  mov ecx,eax\n\
                  and ecx,7\n\
                  cmp ecx,{}\n\
@@ -3103,7 +3114,6 @@ fn emit_dispatch_asm(
                  2:\n\
                  movq rdx,xmm1\n\
                  {ext}ret",
-                mem64(OFF_LOAD_LO),
                 8 - w,
                 mem64(OFF_LOAD_WORDS),
                 mem64(OFF_SEG),
