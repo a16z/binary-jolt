@@ -396,3 +396,37 @@ fn across_cycle_chunks() {
         });
     }
 }
+
+// keep: (c) reads inside a projected run see only its preceding writes
+#[test]
+fn projected_port_runs() {
+    let fixture = Fixture::over(Accesses {
+        address_bits: 4,
+        addresses: vec![1, 0, 0, 1, 4, 2, 0, 0],
+        stores: vec![false, false, false, false, true, false, false, false],
+    });
+    // At width two the idle read sees both writes after projection. Word
+    // four breaks the run before the final read of word three.
+    let cube = PortCube {
+        initial: &[0; 16],
+        native_deltas: &[0, 0, 0, 0, 9, 0, 0, 0],
+        calls: &[
+            (0, [0, 0, 0, 0], 2, Some(0), Some(3)),
+            (0, [0, 0, 0, 1], 3, Some(0), Some(5)),
+            (5, [0, 1, 0, 0], 3, Some(5), None),
+        ],
+        read_weights: &[
+            ((0, 0, 0, 0), F128::from_raw(7)),
+            ((0, 0, 0, 1), F128::from_raw(11)),
+            ((0, 1, 0, 0), F128::from_raw(13)),
+        ],
+        protection: None,
+    };
+    let _ = on_pool(1, || {
+        cube.check(
+            &fixture,
+            &[(1, 2), (2, 1), (2, 8), (4, 4)],
+            "projected runs",
+        )
+    });
+}

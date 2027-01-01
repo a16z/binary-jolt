@@ -522,7 +522,7 @@ impl RamCore {
             let old_phase = std::mem::replace(&mut address.phase, Phase::empty());
             retire_address_data(self.log_t, old_phase);
             address.initial.bind(phase_challenges);
-            address
+            let combined = address
                 .entries
                 .repartition(&eq_table(phase_challenges, None), self.log_t);
             address.phase = Phase::new(
@@ -530,7 +530,7 @@ impl RamCore {
                 &address.initial,
                 round,
                 self.options.block_entries,
-                direct,
+                direct && !combined,
             );
             #[cfg(feature = "test-utils")]
             self.statistics.push([
@@ -541,12 +541,10 @@ impl RamCore {
             ]);
         }
         let bit = round - address.phase.start;
-        let mut sums = address.phase.scan(
-            &address.entries,
-            bit,
-            if bit == 0 { None } else { bind },
-            direct,
-        );
+        let phase_bind = if bit == 0 { None } else { bind };
+        let mut sums = address
+            .phase
+            .scan(&address.entries, bit, phase_bind, direct);
         if let Some(protection) = &address.protection {
             let extra = protection.message(direct);
             sums.cross[0] += extra[0];
@@ -557,7 +555,10 @@ impl RamCore {
         }
         if let (Some(ports), Some(diagonal)) = (&address.ports, sums.diagonal) {
             let [c0, c1, c2, c3] = ports.message(round, address.protection.as_ref());
-            let [low, cross] = sums.cross;
+            let [zero, sum] = address.entries.run_terms(phase_bind);
+            let low = sums.cross[0] + zero;
+            let cross = sums.cross[1];
+            let diagonal = diagonal + sum;
             let message =
                 port_address_message([low, cross, diagonal, c0, c1, c2, c3], claim, round);
             if message.is_err() {
