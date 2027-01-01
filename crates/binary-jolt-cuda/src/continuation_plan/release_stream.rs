@@ -470,6 +470,15 @@ pub struct WorkingCut {
     inputs: Option<Arc<StreamInputs>>,
 }
 
+impl CudaBackend {
+    /// Opens a session for a single proof with the same admission and arena
+    /// checks as [Self::session]. Static uploads need no cache keys because
+    /// the next proof will use a new session.
+    pub fn single_cut_session<'a>(&'a self, shape: &'a Shape) -> Result<CudaSession<'a>, GpuError> {
+        self.session_with_oracles(shape, None, None, CudaSession::working_inputs(shape))
+    }
+}
+
 impl ReleaseStream<'_> {
     /// Release the working arena when no node prover needs it after the stream.
     #[must_use]

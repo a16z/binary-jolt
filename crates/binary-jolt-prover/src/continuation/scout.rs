@@ -936,15 +936,56 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
     where
         E: From<ChunkingError>,
     {
+        self.plan_advised_scout_with_loader(
+            advice,
+            chunk_cap,
+            cancel,
+            (Ok, start),
+            check_halt,
+            consume,
+        )
+    }
+
+    /// Bind a loader to the cutter's domains while advice populates genesis RAM.
+    /// Advice changes the extent census and horizon, never the bytecode classification.
+    pub fn plan_advised_scout_with_loader<E, L>(
+        mut self,
+        advice: &[u8],
+        chunk_cap: u32,
+        cancel: Arc<AtomicBool>,
+        (load, start): (
+            impl FnOnce(RecordDomains) -> Result<L, E>,
+            impl FnOnce(L, &[(u64, u64)]) -> Result<Scout, E>,
+        ),
+        check_halt: impl FnOnce(&Scout) -> Result<(), E>,
+        consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
+    ) -> Result<Option<ScoutedExecution>, E>
+    where
+        E: From<ChunkingError>,
+    {
         thread::scope(|scope| {
+            if self.cut.record_budget().is_none() {
+                self.prepare_scout()?;
+            }
             let first = self.cut.prefetch_scout_slab(scope);
+            let domains = scheduler::run(Task::Genesis, || {
+                info_span!("continuation.block.pre.exec_domains")
+                    .in_scope(|| self.cut.record_domains())
+            })?;
+            let loading = load(domains)?;
             let cutter = scheduler::run(Task::Genesis, || {
                 self.with_scout_advice(advice, chunk_cap)?
                     .into_scout_cutter()
             })?
             .with_cancel(cancel);
             RecordPlacement::with_selection_cache(true, || {
-                cutter.plan_execution_cached(scope, first, start, check_halt, consume)
+                cutter.plan_execution_cached(
+                    scope,
+                    first,
+                    |image| start(loading, image),
+                    check_halt,
+                    consume,
+                )
             })
         })
     }
@@ -1027,7 +1068,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     {
         RecordPlacement::with_selection_cache(true, || {
             thread::scope(|scope| {
-                self.plan_execution_cached(scope, None, start, check_halt, consume)
+                let first = self.cutter.prefetch_scout_slab(scope);
+                let domains = self.record_domains()?;
+                self.plan_execution_cached(
+                    scope,
+                    first,
+                    |image| start(domains, image),
+                    check_halt,
+                    consume,
+                )
             })
         })
     }
@@ -1036,7 +1085,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         mut self,
         scope: &'scope Scope<'scope, '_>,
         first: Option<ScopedJoinHandle<'scope, SegmentData>>,
-        start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
+        start: impl FnOnce(&[(u64, u64)]) -> Result<Scout, E>,
         check_halt: impl FnOnce(&Scout) -> Result<(), E>,
         mut consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
     ) -> Result<Option<ScoutedExecution>, E>
@@ -1051,10 +1100,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let segments = self.cutter.cycles / SEGMENT_ROWS;
         let initial = SlabCounts::initial(segments, count);
         let warm = self.cutter.warm_slab(initial);
-        let first_slab = first.or_else(|| self.cutter.prefetch_scout_slab(scope));
-        let domains = self.record_domains()?;
-        let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
-        if let Some(handle) = first_slab {
+        let mut scout = start(&mem::take(&mut self.initial_ram))?;
+        if let Some(handle) = first {
             let _wait = info_span!("trace.scout.slab_wait").entered();
             if let Ok(slab) = handle.join() {
                 scout.install_recycled_slab(slab);
@@ -1065,7 +1112,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         }
         let classes = budget.classes();
         let chunk_slab_rx = Arc::new(Spare::default());
-        let mut next_prefetch = 0;
+        let mut prefetch_successor = warm;
         let offsets_rx = Arc::new(Spare::default());
         let cut_state_started = Instant::now();
         let start_checkpoint = scout.cut_state().checkpoint;
@@ -1123,14 +1170,11 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            // One slab can be in replay while a second is queued and a third is
-            // being written. Only fault a successor when no reader has returned one.
-            if warm
-                && next_prefetch < 2
-                && self.cutter.index == next_prefetch
-                && self.cutter.row_count() >= (1 << 24)
+            // Packing can return the first slab during the second cut. Avoid
+            // faulting a third slab alongside the first pack and router build.
+            if prefetch_successor && self.cutter.index == 0 && self.cutter.row_count() >= (1 << 24)
             {
-                next_prefetch += 1;
+                prefetch_successor = false;
                 if let Some(tx) = plan.slab_recycle.clone() {
                     if tx.is_empty() {
                         let _ = scheduler::spawn(scope, Task::Coordinate, move || {

@@ -4,7 +4,7 @@ use binary_jolt_prover::continuation::capacity::CapacityRule;
 use binary_jolt_prover::{
     continuation::{
         AssembledChunk, ChunkAssembler, ChunkBuilder, ChunkSealer, DeclarationRule,
-        OverlappedStream, PlannedChunk, RunProfile, StreamChunk,
+        OverlappedStream, RunProfile, StreamChunk,
     },
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
@@ -32,7 +32,7 @@ use crate::{
 
 #[cfg(feature = "test-utils")]
 use super::ChunkCut;
-use super::StreamResult;
+use super::{ReadyCut, StreamResult};
 
 /// Select RAM automatically, pin the whole run, or reproduce a heterogeneous schedule.
 #[derive(Clone, Copy, Debug, Default)]
@@ -245,7 +245,7 @@ pub(super) trait CutPlanner: Sync {
         &self,
         preprocessing: &ProverPreprocessing<WhirBits>,
         genesis: &Statement,
-        cut: PlannedChunk,
+        ready: ReadyCut,
         assembler: &mut ChunkAssembler<'_, WhirBits>,
         release: &mut dyn FnMut(),
     ) -> StreamResult<(Self::Pending, Self::Chunk)>;
@@ -285,11 +285,11 @@ impl CutPlanner for Fixed {
         &self,
         _: &ProverPreprocessing<WhirBits>,
         _: &Statement,
-        cut: PlannedChunk,
+        ready: ReadyCut,
         assembler: &mut ChunkAssembler<'_, WhirBits>,
         release: &mut dyn FnMut(),
     ) -> StreamResult<((), AssembledChunk)> {
-        Ok(((), assembler.assemble_planned(cut, release)?))
+        Ok(((), assembler.assemble_planned(ready.cut, release)?))
     }
 
     fn push(

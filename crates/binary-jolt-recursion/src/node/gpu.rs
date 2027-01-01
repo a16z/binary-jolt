@@ -546,7 +546,10 @@ impl NodeProver for GpuNodeProver {
                 .arena
                 .as_ref()
                 .ok_or_else(|| device("missing node CUDA arena"))?;
-            let session = arena.backend.session(&arena.shape).map_err(device)?;
+            let session = arena
+                .backend
+                .single_cut_session(&arena.shape)
+                .map_err(device)?;
             if !session.stage_image(pre) {
                 return Err(device("could not stage the node image").into());
             }

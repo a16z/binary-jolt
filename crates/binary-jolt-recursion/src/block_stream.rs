@@ -48,6 +48,8 @@ use tracing::field::Empty;
 use crate::{guest::fixture::FixtureExecution, tree::check_chunks, PipelineResult};
 #[cfg(feature = "cuda")]
 pub(crate) mod cuda;
+#[cfg(feature = "cuda")]
+use cuda::PendingPlan;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub use cuda::ReleaseStreamError;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
@@ -197,9 +199,15 @@ pub struct AdmittedBlockProgram {
     configuration: Configuration,
 }
 
+struct ReadyCut {
+    cut: PlannedChunk,
+    #[cfg(feature = "cuda")]
+    pending: Option<PendingPlan>,
+}
+
 #[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    receive: Receiver<PlannedChunk>,
+    receive: Receiver<StreamResult<ReadyCut>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -828,15 +836,16 @@ struct BlockSource<'a> {
 }
 
 fn receive_plans(
-    receive: &Receiver<PlannedChunk>,
-    mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
+    receive: &Receiver<StreamResult<ReadyCut>>,
+    mut assemble: impl FnMut(ReadyCut) -> StreamResult<()>,
 ) -> StreamResult<()> {
     loop {
         let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty).entered();
         let Ok(cut) = receive.recv() else {
             return Ok(());
         };
-        let _ = wait.record("chunk", cut.index());
+        let cut = cut?;
+        let _ = wait.record("chunk", cut.cut.index());
         drop(wait);
         assemble(cut)?;
     }
@@ -979,9 +988,10 @@ impl BlockSource<'_> {
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
         let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
-                            cut: PlannedChunk,
+                            ready: ReadyCut,
                             release: &mut dyn FnMut()|
          -> StreamResult<()> {
+            let cut = &ready.cut;
             let active = assembly.enter();
             let chunk = tracing::info_span!(
                 "continuation.block.assemble_chunk",
@@ -1005,7 +1015,7 @@ impl BlockSource<'_> {
                 .into());
             }
             let (plan, witness) =
-                planner.plan_and_assemble(preprocessing, genesis, cut, assembler, release)?;
+                planner.plan_and_assemble(preprocessing, genesis, ready, assembler, release)?;
             drop(chunk);
             drop(active);
             publish((witness, geometry, declared, plan))
@@ -1029,7 +1039,7 @@ impl BlockSource<'_> {
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
         // holds the scout at the boundary until the assembler releases RAM.
-        let (send, receive) = channel::<PlannedChunk>();
+        let (send, receive) = channel::<StreamResult<ReadyCut>>();
         let (release_ram, wait_ram) = channel();
         thread::scope(|scope| {
             let trace = scheduler::spawn(scope, Task::Scout, move || {
@@ -1070,7 +1080,12 @@ impl BlockSource<'_> {
                                     if let Some(logs) = &logs {
                                         cut.queue(logs);
                                     }
-                                    send.send(cut).map_err(|_| "chunk assembler stopped")?;
+                                    send.send(Ok(ReadyCut {
+                                        cut,
+                                        #[cfg(feature = "cuda")]
+                                        pending: None,
+                                    }))
+                                    .map_err(|_| "chunk assembler stopped")?;
                                     if !P::OWNS_RAM {
                                         wait_ram.recv().map_err(|_| "chunk assembler stopped")?;
                                     }
