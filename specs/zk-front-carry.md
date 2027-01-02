@@ -18,7 +18,7 @@ Each kind-8 private trace row stores one level-0 carry per carry mode, sheet cou
 Both sides compute the need `carry_0` of a kind-8 Single from public inputs alone, take the first entry of the row's table whose bound `C_i` holds it, and lay out level 0 with exactly `C_i` carried fields. The unused cells are zero.
 
 ```text
-carry_0 = ceil((W + A + J_bits) / 128) + G + I + R + 129
+carry_0 = ceil((W + A + J_bits + S_M) / 128) + G + I + R + 129
 W       = 64 + n_bc + 2^t + (1 + t) · B
 B       = max(2, pow2ceil(Σ_c B_c)) over the reserved Keccak, crossing and Xbigint classes, or 0 if none
 ```
@@ -26,6 +26,7 @@ B       = max(2, pow2ceil(Σ_c B_c)) over the reserved Keccak, crossing and Xbig
 The terms are these:
 - `A` is the advice capacity in bytes of an advised genesis (the prefix column `z` of `A` bits), and 0 otherwise.
 - `J_bits` is the integer pad bits of a BitZ front.
+- `S_M` is the M activity bits of a BitZ front with a reserved M class, the sum of its M capacities, and 0 otherwise ([S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products), "The M activity range").
 - `G + I + R` is the count of `crates/binary-jolt-zk-verifier/src/entry.rs::Front::plan` (through `Plan::private`): send pads, intermediate slots and residual cells.
 - 129 is the bridge.
 
@@ -37,7 +38,7 @@ The shape cells and the bridge are formulas, and the rest is the count, which is
 
 | Invariant | Enforcement |
 |---|---|
-| **Hiding.** `carry_0`, the selected entry, the lane layout, every later level's carry, the joins and the length ceilings depend only on public inputs:<br>(a) the admitted row;<br>(b) the bound program or key, with its bytecode and image exponents and static geometry;<br>(c) the statement;<br>(d) the validated public header fields: `log_T`, `log_K_ram`, the reservations and an advised genesis's advice fields.<br>No live count, halt PC, advice length, proof byte or challenge reaches them. | `W`, `A` and `J_bits` read only public capacities and exponents ([S4](zk-hidden-shape.md), [S5](zk-bitz.md)). The counting pass runs over an all-zero body after a zero commitment, with a replay transcript that draws no challenge. Each send's length follows from degrees and round counts that the shape fixes. A test counts empty, sparse and full live activity at fixed capacities and requires equal carries (keep (c)). |
+| **Hiding.** `carry_0`, the selected entry, the lane layout, every later level's carry, the joins and the length ceilings depend only on public inputs:<br>(a) the admitted row;<br>(b) the bound program or key, with its bytecode and image exponents and static geometry;<br>(c) the statement;<br>(d) the validated public header fields: `log_T`, `log_K_ram`, the reservations and an advised genesis's advice fields.<br>No live count, halt PC, advice length, proof byte or challenge reaches them. | `W`, `A`, `J_bits` and `S_M` read only public capacities and exponents ([S4](zk-hidden-shape.md), [S5](zk-bitz.md)). The counting pass runs over an all-zero body after a zero commitment, with a replay transcript that draws no challenge. Each send's length follows from degrees and round counts that the shape fixes. A test counts empty, sparse and full live activity at fixed capacities and requires equal carries (keep (c)). |
 | **Fixed layout.** Every front of entry `i` carries `C_i` fields, so its layout, schedule and joins are the entry's. | One entry type that holds `C_i` and the schedule; `Coordinates::new` takes `C_i`. A test lays out a front at `C_(i−1) + 1` and one at `C_i` and requires the same lanes (keep (c)). |
 | The count does not depend on the entry. | The counting pass frames each commitment with its Johnson samples only (every trace entry and every auxiliary source has a Johnson level 0) and binds no tree tags. Tags are bound after selection. |
 | A proof longer than the key's pre-count ceiling is refused before the count, and one longer than the selected entry's bound before recording. | Both bounds come from one size-only pass through the shared wire counter (see "Length checks"), and two keep (e) tests. |

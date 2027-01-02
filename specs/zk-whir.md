@@ -258,8 +258,9 @@ three exit lanes, and the advice reduction's claim, 256 columns and `max(5, a âˆ
 rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which leaves
 9 spare. The public trace carry is
 `ceil(W/128) + 770 + 28 log_T + 70 + 129 + crossing_pads(log_T)`, that is
-`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, a BitZ trace carry takes `ceil((W+J_bits)/128)`
-shape cells with the `J_bits` allowance below, and the committed trace carry adds 571, with the crossing pads of
+`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, a BitZ trace carry takes `ceil((W+J_bits+S_M)/128)`
+shape cells with the `J_bits` allowance below and the interim M activity allowance of
+[S5, Planner and admission](zk-bitz.md#planner-and-admission) for `S_M` and its nine interim pad fields, and the committed trace carry adds 571, with the crossing pads of
 "Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
@@ -405,6 +406,7 @@ fields(stage, G)
 fields(intermediate, I)
 fields(residual, R)
 take(integer, J_bits)
+take(m_activity, S_M)
 fields(bridge, 129)
 fields(opening_mask, l_0 p_0)
 fields(sample_pad, 2)
@@ -431,13 +433,17 @@ extent before converting.
   subtotal. Add `128 i` to `stage.start` for subtotal cell `i`. Include
   every hosted S5 binary send once. Store pads here, never products that
   depend on later challenges.
+- Import the M activity bit count `S_M` from
+  [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products),
+  the sum of the M capacities on a BitZ row with a reserved M class and 0
+  otherwise.
 - Import the exact bit count `J_bits` and relative bit map from
   [S5, Integer pads](zk-bitz.md#integer-pads). Without arithmetic the
   count is zero and the map is empty. Use the widened storage
   (unreviewed outside analysis, P6) without rounding individual pads.
 - For the cut certificate substitute the send count and relative pad
   indices from [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate)
-  for `G` and its map. Use `C=W=I=R=J_bits=0`. The physical main block
+  for `G` and its map. Use `C=W=I=R=J_bits=S_M=0`. The physical main block
   is all extension. Both the certificate and the trace allocate the
   bridge below and the opening blocks. In each rectangular block vary
   the lane first, then the row.
@@ -453,12 +459,13 @@ native fields as units. Never split one across coefficients or treat bit
 extraction as field-linear. For the trace or cut certificate, enumerate the
 following coefficient sequence after the main block.
 
-- Collect the bits of `shape_bits` then `integer` into one stream. Give
-  stream bit `j` bit `j mod 128` of flat cell `l_0 K_0 + floor(j/128)`.
-  Use the single `zero_tail` for its unused high bits. Starting at
-  `l_0 K_0 + ceil((W+J_bits)/128)` place the native binary subtotal
+- Collect the bits of `shape_bits`, then `integer`, then `m_activity` into
+  one stream. Give stream bit `j` bit `j mod 128` of flat cell
+  `l_0 K_0 + floor(j/128)`. Use the single `zero_tail` for its unused high
+  bits, from stream bit `W+J_bits+S_M`. Starting at
+  `l_0 K_0 + ceil((W+J_bits+S_M)/128)` place the native binary subtotal
   then the bridge fields in logical order. Thus
-  `carry_0 = ceil((W+J_bits)/128) + G + I + R + 129`. This gives
+  `carry_0 = ceil((W+J_bits+S_M)/128) + G + I + R + 129`. This gives
   `G+129` for the certificate. Advice, auxiliary and boundary sources
   have `carry_0=0`. A version 1 public Single without advice has
   `W = 64 + n_bc + T + (1+t) A_t`, and `J_bits = 0` without arithmetic, with `n_bc = log_K_bytecode`

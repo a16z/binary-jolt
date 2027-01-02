@@ -84,6 +84,7 @@ use binary_jolt_zk_verifier::{
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use std::borrow::Cow;
+use std::cell::Cell;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 type Fixture<'a, S = TransparentBits> = (&'a ProverPreprocessing<S>, &'a Statement);
@@ -952,8 +953,8 @@ fn records_host_checks_the_keccak_flags() {
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
 // front under the row's ZK schedule and work cap with its pads and registers its
-// pad-bit claims on `J_bits`. The proof verifies with its hiding auxiliary
-// source in the joint opening. A partly filled M class is refused.
+// pad-bit claims on `J_bits` and its M activity runs. The proof verifies with its
+// hiding auxiliary source in the joint opening. A partly filled M class is refused.
 #[test]
 fn kind_8_mul_runs_the_bitz_front_with_pads() {
     let m = Configuration::RV64I.with(Addon::M);
@@ -975,7 +976,7 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
         let plan = front.plan().unwrap();
-        assert_eq!(plan.obligations().len(), 72);
+        assert_eq!(plan.obligations().len(), 74);
         verify(&proof, &context, verifier).unwrap();
         // The masked residual sends exactly the bytes that its bound charges.
         let items = logs.pop().unwrap();
@@ -1015,6 +1016,30 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         Seed::new([7; 32]),
     );
     dead_records(refused, RecordType::M(MOpcode::MUL), 3, 4);
+}
+
+// keep: (a) a kind-8 proof of one DIV sends `integer.neutral` for its four gathers with a
+// nonzero neutral word, `RdOut`, `ShouldBranch` and the two position digits, and verifies with
+// their corrected targets.
+#[test]
+fn kind_8_div_sends_its_neutral_words() {
+    // DIV x10, x6, x7.
+    let words = vec![0x0273_4533, asm::jolt_success()];
+    let fixture = program_words_fixture_with_facts::<ZkDriver>;
+    let m = Configuration::RV64I.with(Addon::M);
+    let (statement, zk, witness, _) =
+        fixture(Program::ShiftXor, 1, words, 0, ProgramMode::Public, m);
+    let backend = BinaryJoltBackend::optimized();
+    let prove =
+        || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, Seed::new([7; 32]));
+    let (proved, mut logs) = capture(prove);
+    let (proof, verifier) = (proved.unwrap(), zk.verifier());
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+    verify(&proof, &context, verifier).unwrap();
+    let items = logs.pop().unwrap();
+    let neutral = items.iter().filter(|i| i.label == "integer.neutral");
+    assert_eq!(neutral.map(|i| i.range.len()).sum::<usize>(), 4 * 16);
 }
 
 /// Asserts that `refused` is the refusal of `live` records of class `ty` below its `capacity`.
@@ -1285,9 +1310,10 @@ fn kind_8_proves_a_second_sheet() {
 // keep: (a) a kind-8 proof of Xbigint calls verifies: the Bigint schedule runs the BitZ front
 // with its pads and the hiding auxiliary source, then registers the calls' records. One to four
 // MulMod calls, two classes of which one is partial, and pinned capacities with no live record or
-// a wholly dead rank span prove, and dead ranks hold the zero neutral record. A full and a partly
-// filled class of one capacity send the same wire items. InvMod calls below their capacity are
-// refused: their neutral record's words are nonzero.
+// a wholly dead rank span prove, and dead ranks hold the zero neutral record. InvMod calls below
+// their capacity prove through the gathers' neutral-word corrections. Two programs that run a
+// call once or three times under one capacity send the same wire items and replay, at fixed
+// draws, to the same shape plan.
 #[test]
 fn kind_8_proves_xbigint_calls() {
     let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
@@ -1296,6 +1322,7 @@ fn kind_8_proves_xbigint_calls() {
     let mul = |slot, x| Call::MulMod(slot, [x, 0, 0, 0], [5, 0, 0, 0]);
     let class =
         |slot, inverse| RecordType::Bigint(BigintFlavour::from_slot(slot, inverse).unwrap());
+    let seeds = Cell::new(7);
     let prove = |calls: &[Call], repetitions, pinned: Option<(RecordType, u32)>| {
         let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
         let guest = trace(
@@ -1313,37 +1340,39 @@ fn kind_8_proves_xbigint_calls() {
             let profile = CapacityProfile::from_capacities([pinned, mul]).unwrap();
             witness = witness.with_capacity_policy(CapacityPolicy::Profile(profile));
         }
-        let (zk, statement, seed) = (&guest.preprocessing, &guest.statement, Seed::new([7; 32]));
-        let proof = binary_jolt_zk_prover::prove(zk, statement, &witness, &backend, seed)?;
+        let (zk, statement) = (&guest.preprocessing, &guest.statement);
+        let seed = Seed::new([seeds.replace(seeds.get() + 1); 32]);
+        let proof = binary_jolt_zk_prover::prove(zk, statement, &witness, &backend, seed).unwrap();
         let verifier = zk.verifier();
         let digest = verifier.admission().selected_row().digest();
-        let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
-        verify(&proof, &context.unwrap(), verifier).unwrap();
-        Ok::<_, BodyError>(())
+        let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0).unwrap();
+        verify(&proof, &context, verifier).unwrap();
+        let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
+        let shape = (header.log_T, header.log_K_ram);
+        let front = Front::new(verifier, statement, shape, header.reservations).unwrap();
+        front.plan().unwrap()
     };
     for count in 1..=4 {
         let calls: Vec<_> = (3..3 + count).map(|x| mul(0, x)).collect();
-        prove(&calls, None, None).unwrap();
+        let _ = prove(&calls, None, None);
     }
-    prove(&[mul(0, 3), mul(1, 3), mul(1, 4), mul(1, 5)], None, None).unwrap();
-    prove(&[], None, Some((class(0, false), 1))).unwrap();
-    prove(&[], None, Some((class(0, false), 3))).unwrap();
-    // One program runs its call once or three times under capacity 3.
+    let _ = prove(&[mul(0, 3), mul(1, 3), mul(1, 4), mul(1, 5)], None, None);
+    let _ = prove(&[], None, Some((class(0, false), 1)));
+    let _ = prove(&[], None, Some((class(0, false), 3)));
+    let inverse = class(0, true);
+    let _ = prove(&[Call::InvMod(0, [3, 0, 0, 0])], None, Some((inverse, 3)));
+    let calls: Vec<_> = (3..6).map(|x| Call::InvMod(0, [x, 0, 0, 0])).collect();
+    let _ = prove(&calls, None, None);
+    // The fixture embeds the repetition count in an ADDI, so the two programs differ.
     let wire = |repetitions| {
         let pinned = Some((class(0, false), 3));
-        let (proved, mut logs) = capture(|| prove(&[mul(0, 3)], Some(repetitions), pinned));
-        proved.unwrap();
+        let (plan, mut logs) = capture(|| prove(&[mul(0, 3)], Some(repetitions), pinned));
         // The opening's length depends on which Merkle nodes its random queries share.
         let items = logs.pop().unwrap().into_iter();
-        let widths = items.map(|i| (i.label != "opening").then_some((i.label, i.range)));
-        widths.collect::<Vec<_>>()
+        let widths = items.map(|i| (i.label != "opening").then_some((i.label, i.kind, i.range)));
+        (widths.collect::<Vec<_>>(), plan)
     };
     assert_eq!(wire(1), wire(3));
-    let inverse = class(0, true);
-    let one = prove(&[Call::InvMod(0, [3, 0, 0, 0])], None, Some((inverse, 3)));
-    dead_records(one, inverse, 1, 3);
-    let calls: Vec<_> = (3..6).map(|x| Call::InvMod(0, [x, 0, 0, 0])).collect();
-    dead_records(prove(&calls, None, None), inverse, 3, 4);
 }
 
 // keep: (b) after the shape header binds a kind-8 row's reservations, its Xbigint ports rebuild

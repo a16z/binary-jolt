@@ -21,8 +21,10 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
-   `verifier/commitments/stream.rs::read_body`, `:164-167`, `bitz/bridge/bigint.rs:296`
-   (`RegisteredBigint::with_masses`), draws at `bitz/bridge/bigint.rs:302`, `:350` and `:367`.
+   `verifier/commitments/stream.rs::read_body`, `:164-167`, `bitz/bridge/bigint.rs:195-202`
+   (`membership_points`, the record points) and `bitz/bridge/bigint.rs:317`
+   (`RegisteredBigint::with_masses`), with its coefficient draws at `bitz/bridge/bigint.rs:372`
+   and `:389`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
    `verifier/commitments/stream.rs::outer_stream`.

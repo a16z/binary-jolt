@@ -130,16 +130,15 @@ pub(crate) fn dyadic_span<F: JoltField>(
     Ok((low, eq_index(high, (first >> log) as usize)?))
 }
 
-/// A class's activity at `point` as runs of the records host's activity, one per rank span
-/// `(first, log)` of the class, whose first rank is the host's `host`.
+/// The activity at `point` as runs of the records host's activity, one per rank span
+/// `(host, first, log)`: the `2^log` ranks from `first`, whose first rank is the host's `host`.
 pub(crate) fn activity_runs(
     point: &[F128],
-    host: u64,
-    spans: impl IntoIterator<Item = (u64, u32)>,
+    spans: impl IntoIterator<Item = (u64, u64, u32)>,
 ) -> Result<ActivityRuns, PointsError> {
-    let run = |(first, log)| {
+    let run = |(host, first, log)| {
         let (low, scale) = dyadic_span(point, log, first)?;
-        Ok((host + first, low.to_vec(), scale))
+        Ok((host, low.to_vec(), scale))
     };
     spans.into_iter().map(run).collect()
 }

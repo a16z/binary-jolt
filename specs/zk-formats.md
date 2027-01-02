@@ -946,6 +946,19 @@ event ordinal `o` after the stage tape, and integer event `k` of
 | Each prime residual round, endpoint before the batch draw | 2 per round, 2 at the endpoint | [S5, Prime-field events](zk-bitz.md#prime-field-events) |
 | Each new multisource split | Number of pieces in the split | [S5, Committed quotient and binary opening](zk-bitz.md#committed-quotient-and-binary-opening) |
 | Each cut equality evaluation | 1 | [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate) |
+| `bigint.membership` | Number of reserved Bigint classes | [S4, Public weights and hidden products](zk-hidden-shape.md#public-weights-and-hidden-products) |
+| `bigint.neutral` | 2 with a reserved InvMod class, else 0 | The same |
+| `integer.membership` | 2 with a reserved M class, else 0 | The same |
+| `integer.neutral` | 4, 3 or 0 by the reserved M opcodes | The same |
+
+Each of the four dead-rank vectors is a ZK-only stage send (`Message::Output`, member 0,
+occurrence 0, `Encoding::Vector`) absorbed as `New(stage-send, V)`, at these positions:
+`bigint.membership` right after the `separate_phase` that ends `membership_points`, before
+`RegisteredBigint::with_masses` draws its first `γ`; `bigint.neutral` right after the last membership `γ` of
+`RegisteredBigint::with_masses`; `integer.membership` right after the `separate_phase` that follows
+`draw_membership` in `RegisteredCoverage::register`, before `combine_gathers` draws its `γ`; and
+`integer.neutral` right after that gather combination. The M record reduction's added `a(ρ)` lane
+widens its existing exit and takes no event of its own.
 
 Use F for binary lanes and 16-byte little-endian canonical residues strictly
 below q for prime lanes. Reject noncanonical residues before absorption.

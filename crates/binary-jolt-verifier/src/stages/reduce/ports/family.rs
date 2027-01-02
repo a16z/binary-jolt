@@ -4,7 +4,7 @@ use super::direction::{FamilyLowering, WordForm, WordSource};
 use super::endpoint::{EndpointPlan, SegmentWeights};
 use super::straddle::{StraddlePoints, StraddleRead};
 use crate::bitz::bridge::weights::weighted_tile_mass;
-use crate::points::{dyadic_span, eq_index, PointsError};
+use crate::points::{activity_runs, eq_index, PointsError};
 use crate::stages::link::pointer::{AuxRead, PointerError, PointerLayout};
 use crate::stages::link::record::RecordCheckError;
 use crate::stages::memory::records::first_ranks;
@@ -143,14 +143,11 @@ impl TileTable {
             return Ok(None);
         };
         let spans: Vec<_> = match &self.straddle {
-            Some((_, tiles)) => tiles.tiles().iter().map(|tile| (tile.log_size, tile.global_start)).collect(),
-            None => self.tiles.tiles().iter().map(|tile| (tile.log_size, tile.global_start)).collect(),
+            Some((_, tiles)) => tiles.tiles().iter().map(|t| (t.global_start, t.log_size)).collect(),
+            None => self.tiles.tiles().iter().map(|t| (t.global_start, t.log_size)).collect(),
         };
-        let runs = spans.into_iter().zip(hosts).map(|((log, start), &host)| {
-            let (low, scale) = dyadic_span(record, log, start)?;
-            Ok((host, low.to_vec(), scale))
-        });
-        runs.collect::<Result<_, PortError>>().map(Some)
+        let spans = (spans.into_iter().zip(hosts)).map(|((first, log), &host)| (host, first, log));
+        Ok(Some(activity_runs(record, spans)?))
     }
 
     pub fn scalar_tiles(

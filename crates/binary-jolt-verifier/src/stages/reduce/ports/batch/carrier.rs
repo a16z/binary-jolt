@@ -13,7 +13,7 @@ use super::members::{
     member_point, member_target, reads_pushed, validate_values, FamilyBound,
 };
 use crate::bitz::bridge::ports::PortView;
-use crate::domain::{StageDomain, Sum, TraceRead};
+use crate::domain::{ActivityRange, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::stages::memory::bytecode::verify::Sender;
 use crate::stages::link::record::RecordRelation;
@@ -488,7 +488,7 @@ pub(super) fn with_port_members<D: StageDomain, R>(
             if let Selector::Tiles(tiles) = &end.family.selector {
                 if let Some(runs) = tiles.activity_runs(&endpoint.record)? {
                     let activity = values.pop().ok_or_else(missing)?;
-                    domain.oblige_trace(|_| (activity, TraceRead::Activity { runs }));
+                    domain.oblige_trace(|_| (activity, TraceRead::Activity { range: ActivityRange::Classes, runs }));
                 }
             }
             let fields = match endpoint.deferred {

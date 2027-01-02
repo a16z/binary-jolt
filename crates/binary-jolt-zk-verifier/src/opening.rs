@@ -18,7 +18,7 @@
 
 use crate::residual::{Equation, Opening};
 use binary_jolt_verifier::advice::MIN_LOG_WORDS;
-use binary_jolt_verifier::domain::TraceRead;
+use binary_jolt_verifier::domain::{ActivityRange, TraceRead};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::points::{
@@ -89,9 +89,17 @@ fn shape_bits(log_T: u32, n_bc: usize, A: u64) -> Option<u64> {
 }
 
 /// The cells of the shape stream of [`shape_bits`] followed by `integer` pad
-/// bits (`specs/zk-whir.md`, "Public layout and one offset function").
-pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usize> {
-    let bits = shape_bits(log_T, n_bc, A)?.checked_add(integer)?;
+/// bits and `m_activity` M activity bits (`specs/zk-whir.md`, "Public layout and one offset
+/// function").
+pub fn shape_cells(
+    log_T: u32,
+    n_bc: usize,
+    A: u64,
+    (integer, m_activity): (u64, u64),
+) -> Option<usize> {
+    let bits = shape_bits(log_T, n_bc, A)?
+        .checked_add(integer)?
+        .checked_add(m_activity)?;
     usize::try_from(bits.div_ceil(BITS as u64)).ok()
 }
 
@@ -99,7 +107,7 @@ pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usiz
 /// cells, of which the clear trace of `2^t` cycles on each of its `2^sheets`
 /// sheets fills the first `2^(t + sheets + 1)`, then the carried fields, which
 /// are the shape cells of `shape_bits` bits whose Classes range starts at bit
-/// `classes` and the `integer` pad bits after them, the
+/// `classes`, the `integer` pad bits after them and the `m_activity` bits after those, the
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
 /// `prefix`; the `statics` cells of a joined static table after `prefix`; the
 /// cells of an advised genesis's advice source of `advice` bytes after those;
@@ -113,6 +121,7 @@ pub struct Coordinates {
     shape_bits: u64,
     classes: u64,
     integer: u64,
+    m_activity: u64,
     pads: usize,
     private: usize,
     prefix: usize,
@@ -125,11 +134,11 @@ pub struct Coordinates {
 impl Coordinates {
     /// The coordinates of a Single at `log_T` on `2^sheets` committed sheets,
     /// with bytecode exponent `n_bc` and advice capacity `A` bytes on
-    /// `schedule`, followed by `integer` pad bits, whose stages and residual
-    /// take `private` pads and cells.
+    /// `schedule`, followed by `integer` pad bits and `m_activity` M activity bits, whose
+    /// stages and residual take `private` pads and cells.
     pub fn new(
         schedule: &Schedule,
-        (log_T, sheets, n_bc, A, integer): (u32, u32, usize, u64, u64),
+        (log_T, sheets, n_bc, A, integer, m_activity): (u32, u32, usize, u64, u64, u64),
         private: usize,
     ) -> Result<Self, OpeningError> {
         let lanes = schedule.private_level(0).ok().flatten();
@@ -137,7 +146,8 @@ impl Coordinates {
         let sites = schedule.finalizer_sites().ok_or(OpeningError::Layout)?;
         let bits = |n: u32| 1usize.checked_shl(n);
         let main = lanes.main();
-        let shape = shape_cells(log_T, n_bc, A, integer).ok_or(OpeningError::Layout)?;
+        let shape = shape_cells(log_T, n_bc, A, (integer, m_activity));
+        let shape = shape.ok_or(OpeningError::Layout)?;
         let needed = (shape.checked_add(private))
             .and_then(|cells| cells.checked_add(BRIDGE_CELLS))
             .ok_or(OpeningError::Layout)?;
@@ -153,6 +163,7 @@ impl Coordinates {
                 shape_bits: shape_bits(log_T, n_bc, A)?,
                 classes: classes_start(log_T, n_bc)?,
                 integer,
+                m_activity,
                 pads: main.checked_add(shape)?,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
@@ -216,7 +227,8 @@ impl Coordinates {
     /// difficulty. A joined source's runs take the advice sites.
     fn padding(&self) -> Result<Vec<(usize, PaddingRun, Option<GrindBits>)>, OpeningError> {
         let mu = self.main.trailing_zeros();
-        let bits = self.shape_bits.checked_add(self.integer);
+        let bits = (self.shape_bits.checked_add(self.integer))
+            .and_then(|bits| bits.checked_add(self.m_activity));
         let trace = bits.and_then(|bits| padding_runs(self.t + self.sheets, mu, bits));
         let trace = trace.ok_or(OpeningError::Layout)?;
         let advice = match self.advice {
@@ -275,6 +287,18 @@ impl Coordinates {
 
     /// The level-0 bit of bit `start` of the Classes range, whose `len` bits
     /// from there lie in the shape stream before the advice.
+    /// The first bit in the level of `len` bits of the M activity range from rank `start`.
+    fn m_activity_bit(&self, start: u64, len: u64) -> Option<u64> {
+        if start.checked_add(len)? > self.m_activity {
+            return None;
+        }
+        let first = self
+            .shape_bits
+            .checked_add(self.integer)?
+            .checked_add(start)?;
+        first.checked_add((self.main as u64).checked_mul(BITS as u64)?)
+    }
+
     fn classes_bit(&self, start: u64, len: u64) -> Option<u64> {
         let first = self.classes.checked_add(start)?;
         if first.checked_add(len)? > self.shape_bits.checked_sub(self.advice)? {
@@ -374,12 +398,15 @@ impl Coordinates {
                 form.bits.push(term(start, high.to_vec(), weights)?);
             }
             TraceRead::Cycle { .. } => return Err(OpeningError::Layout),
-            TraceRead::Activity { runs } => {
+            TraceRead::Activity { range, runs } => {
                 for (start, point, scale) in runs {
                     let len = u32::try_from(point.len())
                         .ok()
                         .and_then(|n| 1u64.checked_shl(n));
-                    let first = len.and_then(|len| self.classes_bit(*start, len));
+                    let first = len.and_then(|len| match range {
+                        ActivityRange::Classes => self.classes_bit(*start, len),
+                        ActivityRange::IntegerM => self.m_activity_bit(*start, len),
+                    });
                     let (first, len) = first.zip(len).ok_or(OpeningError::Layout)?;
                     form.stream(first, len, point, *scale)?;
                 }

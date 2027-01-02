@@ -65,7 +65,7 @@ variable (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (
 `(Ω_c(i, r_bit) + β · [i < live]) · ∏_u D_u(i) + eq(τ, i) · res_μ(i)`: the weighted digit
 product plus the weighted pointer residual, with every digit read at mirror coefficients zero.
 No certified pointer is assumed. Rust forms the summand in
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:345-366`. -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:397-418`. -/
 theorem eval_recordSummand_vertex (i : Fin (2 ^ view.logRecords)) :
     eval (bitVertex i) (recordSummand view certificate weights bits cycles draws data) =
       (recordWeightTable weights bits (gatherCoefficients draws) i +

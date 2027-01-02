@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.SheetFoldCert
 Before the batch of `spartan.outer` on RV64IM the verifier draws the challenges of the sparse
 checks, block by block in opcode order (comparison, decoder, sign extension), then the auxiliary
 coefficients `γ` (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825`, `draw_in`, and
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-448`). The draws are, per
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:418-457`). The draws are, per
 block, `τ, ξ, α, β` for a comparison (division and remainder), `c_Q, c_G` for a decoder (`REM`,
 `REMW`) and `τ, ξ` for a sign extension (W words), then `γ`, one coefficient per nonterminal level
 of the exponent schedule. The prover sends nothing in the prologue; Rust reads one grinding nonce

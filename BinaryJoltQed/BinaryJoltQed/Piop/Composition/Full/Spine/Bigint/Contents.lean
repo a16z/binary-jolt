@@ -14,7 +14,7 @@ the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the 
 
 1. **Before `spartan.outer`**: the arithmetic front, then the advice claims' check, then the
    registration's two draws
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126` to `:167`).
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126` to `:166`).
    The advice claims draw nothing, so their check sits in front of the registration's draws in one
    exchange (`BigintParts.registrationExchange`).
 2. **`router.slots` and `router.cycles`**: the four Xbigint gathers and their one provider, the
@@ -270,7 +270,7 @@ abbrev registrationSpec (s : Shape) : OracleProtocolSpec :=
 
 /-- **The advice claims' check, then the registration.** The check passes when the derivation
 succeeds; the registration then draws the point vector and the coefficient vector.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:156-167`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:156-166`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (C.Registered s × H.Transcript s)

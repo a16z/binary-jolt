@@ -64,7 +64,7 @@ variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertific
 /-- **The pointer certificate vector** in Rust's draw order: the gather coefficients $c_j$ (the
 first `sourceCount` entries of `combined`), the coverage coefficient $\beta$ (its last entry), the
 certificate point $\tau$ and the mirror coefficients $\mu$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:179-190` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:231-242` -/
 def recordDrawVector (combined : Fin (view.sourceCount + 1) → F128)
     (τ : Fin view.logRecords → F128) (μ : Fin certificate.mirrorCount → F128) :
     Fin (pointerDrawCount view certificate) → F128 :=

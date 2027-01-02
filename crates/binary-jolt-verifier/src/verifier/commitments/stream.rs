@@ -163,19 +163,19 @@ pub(in crate::verifier) fn read_body<
             checked.bigint_advice.as_deref(),
         )
         .map_err(FrontError::from)?;
-        let endpoints = &normalized.bigint_native;
         let taus = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
             membership_points(placement, (t, v))
         })?;
         let classes = records::classes(checked)?;
         let hidden = records::receive_masses(&classes, (placement, &taus), &mut channel, domain)?;
-        let registered = RegisteredBigint::with_masses(
+        let mut registered = RegisteredBigint::with_masses(
             &*domain,
             placement,
-            endpoints,
+            &normalized.bigint_native,
             (taus, hidden.as_deref()),
             &mut channel.transcript,
         )?;
+        records::receive_neutral(&classes, (placement, &mut registered), &mut channel, domain)?;
         (Some(registered), Some(claims))
     } else {
         (None, None)
@@ -372,11 +372,20 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomai
     let endpoints = leaves
         .as_ref()
         .map_or(&[][..], |leaves| leaves.native.as_slice());
-    let registered = phases.with(
-        &mut channel.stream,
+    let membership = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
+        RegisteredCoverage::<D::Value>::draw(placement, (t, v))
+    })?;
+    let hidden = checked.m_activity_bits() > 0;
+    let masses =
+        records::receive_m_masses(hidden, placement, membership.as_ref(), channel, domain)?;
+    let mut registered = RegisteredCoverage::with_masses(
+        &*domain,
+        placement,
+        endpoints,
+        (membership, masses),
         &mut channel.transcript,
-        |t, vectors| RegisteredCoverage::register(&*domain, placement, endpoints, (t, vectors)),
     )?;
+    records::receive_m_neutral(&mut registered, channel, domain)?;
     let sources = checked.prepared_integer()?.composition().sources();
     if !registered
         .gathers()

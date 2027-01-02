@@ -50,9 +50,9 @@ citations below the table give the Rust place of every filled entry.
 | `events` | (v) | (v) | (v) | (v) | (v) | (v) |
 
 * (a) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-  `:173-180` (`verify_native_stream`) and `:181` (`register_ram`).
+  `:172-180` (`verify_native_stream`) and `:181` (`register_ram`).
 * (b) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-  `:164-167` (`RegisteredBigint::with_masses`).
+  `:164-166` (`RegisteredBigint::with_masses`).
 * (c) `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream`
   (`SparsePrologue::verify`). The front of M, or of Xbigint when it is on, adds the sparse
   prologue members.

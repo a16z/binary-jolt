@@ -5,7 +5,9 @@ import BinaryJoltQed.Spec.Full.Epoch1.ListFacts
 /-!
 # The Xbigint membership draws in Rust's draw shape
 
-Rust's `RegisteredBigint::with_masses` makes two draws for the membership gathers.
+Rust makes two draws for the membership gathers: `membership_points`
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:195-202`) draws the points, and
+`RegisteredBigint::with_masses` the coefficients.
 
 * The `BigintRegistration` phase draws, in one phase, $m_j$ scalars per class, in class order.
   Rust makes one scalar call per coordinate

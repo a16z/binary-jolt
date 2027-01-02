@@ -222,7 +222,7 @@ def mirrorSum (x : I) (d : O.Data) (τ : Fin V.logRecords → F128) (μ : Fin V.
   multilinearAt τ (V.residual x d μ)
 
 /-- **The input claim of the record member**, $\sum_j c_j W_j + \beta\,\mathrm{count}_M$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:176-187` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:228-239` -/
 def recordClaim (w : V.Mirrored) : F128 :=
   ∑ j, w.claims.claims.value j.castSucc * V.pushed w.claims.claims.claims.claims j +
     w.claims.claims.value (Fin.last n) * w.claims.claims.claims.value
@@ -353,19 +353,19 @@ def mCoverageCheckStage : Stage O I (Counted I) where
   errBound := 0
 
 /-- **The draw of the gather and coverage coefficients** $(c, \beta)$, one linear form.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:179-186` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:231-238` -/
 def combineDrawStage : Stage O (Counted I) (Combined I n) :=
   drawStage (Fin (n + 1) → F128) V.CountedPost V.CombinedPost
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **The draw of the certificate point** $\tau \in \mathbb{F}^m$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:188` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:240` -/
 def pointDrawStage : Stage O (Combined I n) V.Pointed :=
   drawStage (Fin V.logRecords → F128) V.CombinedPost V.PointedPost
     ((V.logRecords : ℝ≥0∞) / Fintype.card F128)
 
 /-- **The draw of the mirror coefficients** $\mu$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:189-190` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:241-242` -/
 def mirrorDrawStage : Stage O V.Pointed V.Mirrored :=
   drawStage (Fin V.mirrors → F128) V.PointedPost V.MirroredPost
     (Fintype.card F128 : ℝ≥0∞)⁻¹

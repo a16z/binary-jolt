@@ -6,7 +6,7 @@ use super::failure;
 use super::records::RecordShape;
 use super::weights::{Omega, WORD_BITS};
 use crate::bitz::bigint::{pointer::BigintPointer, BigintClassPlacement};
-use crate::domain::{StageDomain, Sum, TraceRead};
+use crate::domain::{ActivityRange, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{GroupKind, PhaseDraws, PhaseGroups};
 use crate::stages::link::pointer::MirrorCoefficients;
@@ -329,7 +329,15 @@ impl<V: Clone> BigintRecordReduction<V> {
             (self.certificate.activity_runs(point)?, values.last())
         {
             let activity = activity.clone();
-            domain.oblige_trace(|_| (activity, TraceRead::Activity { runs }));
+            domain.oblige_trace(|_| {
+                (
+                    activity,
+                    TraceRead::Activity {
+                        range: ActivityRange::Classes,
+                        runs,
+                    },
+                )
+            });
         }
         Ok(claims)
     }
