@@ -24,7 +24,7 @@ use binary_jolt_arith::{
     Bytecode, BytecodeError, BytecodeRow, Configuration, CycleFacts, Layout, TraceExponent, Variant,
 };
 use binary_jolt_isa::{decode_instruction, INSTRUCTION_BYTES};
-use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
+use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
 use binary_jolt_verifier::statement::{CheckedInputs, Statement};
@@ -402,24 +402,7 @@ fn words_fixture<
         program: mode,
         ..MachineConfig::default()
     };
-    // The committed RV64I counting-loop audits extend past the fixture's T20 limit.
-    let preprocessing = if matches!(program_kind, Program::CountingLoop)
-        && configuration == Configuration::RV64I
-        && mode == ProgramMode::Committed
-        && S::Scheme::BACKEND_ID == Some(1)
-        && log_T > 20
-    {
-        let row = rows::fixture(configuration, 2).unwrap();
-        let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
-        ProverPreprocessing::<S>::admitted(
-            Arc::clone(&bytecode),
-            image,
-            config,
-            (),
-            &admission,
-            RAM_START_ADDRESS,
-        )
-    } else if let Some((admission, _)) = advised {
+    let preprocessing = if let Some((admission, _)) = advised {
         let bytecode = Arc::clone(&bytecode);
         ProverPreprocessing::<S>::admitted(
             bytecode,

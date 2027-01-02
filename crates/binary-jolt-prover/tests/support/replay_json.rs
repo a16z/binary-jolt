@@ -5,7 +5,7 @@ use binary_jolt_prover::{
     commitment::BitsCommitmentProver, plane::BinaryJoltWitness, prover::ProverPreprocessing,
 };
 use binary_jolt_verifier::{
-    commitment::{BitsCommitmentScheme, BitsGeometry},
+    commitment::BitsGeometry,
     grinding::{PhaseTable, PlanEntry, RoundBatch},
     ids::{
         CommittedPolynomial as C, OpeningId, RelationId as R, Router, StaticPolynomial,
@@ -14,10 +14,7 @@ use binary_jolt_verifier::{
     statement::CheckedInputs,
     test_utils::dump::{Dump, Key, Value},
     test_utils::rejection::BATCHES,
-    whir::{
-        params::{LevelKind, OpeningSite, ParameterSet, Queries, TraceContext},
-        WhirBits,
-    },
+    whir::params::{LevelKind, OpeningSite, ParameterSet, Queries, TraceContext},
 };
 use jolt_field::F128;
 use serde_json::{json, Value as Json};
@@ -206,13 +203,9 @@ pub fn check_keys<S: BitsCommitmentProver>(dump: &Dump, checked: &CheckedInputs<
     };
     add("commit", "commitment instance session", 1);
     add("open", "trace.column trace.row", 1);
-    if S::BACKEND_ID == WhirBits::BACKEND_ID {
-        let set = checked
-            .preprocessing()
-            .admission()
-            .selected_row()
-            .fields()
-            .parameter_set;
+    let row = checked.preprocessing().admission().selected_row();
+    if row.fields().commitment_backend == 1 {
+        let set = row.fields().parameter_set;
         let schedule = TraceContext::new(
             BitsGeometry {
                 log_rows: checked.log_T(),

@@ -14,7 +14,7 @@ use super::{
 #[cfg(test)]
 use crate::{admission::descriptor::DomainError, error::ProofDecodeError};
 use crate::{
-    commitment::{BitsGeometry, BitsWire, ByteSink, StaticGeometry, StaticOpeningWire, StaticWire},
+    commitment::{BitsGeometry, BitsWire, ByteSink, StaticGeometry, StaticOpeningWire},
     grinding::GrindBits,
     native_nonce,
     sponge::extend_lanes,
@@ -226,7 +226,8 @@ impl StaticOpeningWire for StaticOpeningProof {
 }
 
 impl WhirCommitment {
-    fn write_canonical(&self, out: &mut impl ByteSink) {
+    /// The root, then the commit samples, without a parameter prefix.
+    pub fn write_canonical(&self, out: &mut impl ByteSink) {
         out.append(&self.root);
         for value in &self.samples {
             let mut bytes = [0; 16];
@@ -433,20 +434,6 @@ impl BitsWire for WhirCommitment {
     /// The public-mode grammar; [`WhirCommitment::read_for`] decodes either mode.
     fn read(bytes: &[u8], geometry: BitsGeometry) -> Option<Self> {
         Self::read_for(bytes, geometry, TraceOpening::Public)
-    }
-}
-
-impl StaticWire for WhirCommitment {
-    fn write(&self, out: &mut impl ByteSink) {
-        self.write_canonical(out);
-    }
-
-    fn read(bytes: &[u8], geometry: StaticGeometry) -> Option<Self> {
-        Self::decode(
-            bytes,
-            &Schedule::static_table(geometry).ok()?,
-            ParameterSet::UNPREFIXED,
-        )
     }
 }
 

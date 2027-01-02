@@ -406,6 +406,7 @@ fn whir(error: &WhirError) -> WhirCheck {
         | WhirError::MissingParameters { .. }
         | WhirError::IncompatibleTraceSource { .. }
         | WhirError::UnsupportedGeometry { .. }
+        | WhirError::UnsupportedBackend { .. }
         | WhirError::GeometryMismatch { .. }
         | WhirError::PointEvaluation(..)
         | WhirError::StaticGeometryMismatch { .. }

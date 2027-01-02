@@ -26,7 +26,7 @@ use binary_jolt_verifier::whir::merkle::TreeTag;
 use binary_jolt_verifier::whir::params::{OpeningParameters, Queries, Schedule};
 use binary_jolt_verifier::whir::verify::{Evidence, JointClaim, PrivateClaim, PrivateTrace};
 use binary_jolt_verifier::whir::wire::{JoinEntrance, WhirLevelMessage, WhirOpeningProof};
-use binary_jolt_verifier::whir::{WhirBits, WhirStaticState};
+use binary_jolt_verifier::whir::{WhirBits, WhirStaticKey, WhirStaticState};
 use jolt_field::{Field, One, Ring, Zero, F128};
 use std::cell::Cell;
 use std::ops::Range;
@@ -639,7 +639,7 @@ fn private_sources_and_the_static_table_open_through_one_join() {
     let keys = [rng.rows(10), rng.rows(10)].map(|rows| {
         let rows = Arc::new(rows.to_vec());
         let (key, state) = commit_static(geometry, &rows, &mut Recorded::new(b"key")).unwrap();
-        (key, state, packed_rows(&rows))
+        (key.into(), state, packed_rows(&rows))
     });
     messages.push(keys[0].2.clone());
     let prefix = lanes[0].prefix().get() as usize;
@@ -692,7 +692,7 @@ fn private_sources_and_the_static_table_open_through_one_join() {
     let bound = JoinWireBound::new(&join).unwrap();
     assert_eq!((bytes.len() - merkle) as u64, bound.fixed_bytes);
     assert!(merkle as u64 <= bound.merkle_bytes);
-    let verify = |bytes: &[u8], key| {
+    let verify = |bytes: &[u8], key: &WhirStaticKey| {
         let statics: WhirStaticState =
             WhirBits::verify_static_commit(&(), suite, geometry, key, &mut Recorded::new(b"key"))
                 .unwrap();

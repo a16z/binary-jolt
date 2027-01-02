@@ -18,7 +18,7 @@ use binary_jolt_verifier::{
         params::{ParameterSet, TraceOpening},
         test_utils::SelectedWhirBits,
         wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
-        WhirBits,
+        WhirBits, WhirStaticKey,
     },
 };
 use std::sync::Arc;
@@ -54,11 +54,12 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentProver
     fn commit_static<T: PreparedTranscript>(
         setup: &(),
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
-    ) -> Result<(WhirCommitment, StaticProverState), WhirError> {
-        WhirBits::commit_static(setup, suite, geometry, rows, transcript)
+    ) -> Result<(WhirStaticKey, StaticProverState), WhirError> {
+        WhirBits::commit_static(setup, suite, backend, geometry, rows, transcript)
     }
 
     fn open_static<T: PreparedTranscript>(

@@ -390,12 +390,13 @@ pub trait BitsWire: Sized {
 /// Canonical static-key encoding; readers check exact lengths before allocating.
 pub trait StaticWire: Sized {
     fn write(&self, out: &mut impl ByteSink);
-    fn read(bytes: &[u8], geometry: StaticGeometry) -> Option<Self>;
+    /// Decodes the key of a row of `backend`, which the scheme serves.
+    fn read(bytes: &[u8], geometry: StaticGeometry, backend: u16) -> Option<Self>;
 
-    /// The key under its row's guest advice convention `c`, or `None` when it declares
-    /// another (`specs/zk-formats.md`, S7). A key without a convention byte keeps itself.
-    fn under_convention(self, _c: u8) -> Option<Self> {
-        Some(self)
+    /// Whether the key belongs to its row's `backend` under guest advice convention
+    /// `c` (`specs/zk-formats.md`, S7). A key without a convention takes `c`.
+    fn admits(&mut self, _backend: u16, _c: u8) -> bool {
+        true
     }
 }
 /// Canonical static-opening encoding at the key geometry and public trace row exponent.
@@ -406,8 +407,8 @@ pub trait StaticOpeningWire: Sized {
 /// Authenticates a bit table and its multilinear opening through a transcript-coupled two-phase lifecycle.
 /// Commit absorption precedes all front-end challenges; opening consumes retained state after `columns` are absorbed and the column point is drawn.
 pub trait BitsCommitmentScheme {
-    /// The descriptor backend implemented by this scheme. An unnamed scheme admits no row.
-    const BACKEND_ID: Option<u16> = None;
+    /// The descriptor backends this scheme serves. A scheme that names none admits no row.
+    const BACKENDS: &'static [u16] = &[];
 
     /// Reads the root and samples selected by the admitted parameter set.
     fn read_stream_commitment(

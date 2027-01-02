@@ -51,7 +51,7 @@ use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::stages::spartan::lane::Output;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::wire::WhirCommitment;
+use binary_jolt_verifier::whir::WhirStaticKey;
 use jolt_program::preprocess::PublicIoMemory;
 use std::collections::BTreeSet;
 use std::error::Error as StdError;
@@ -1083,7 +1083,8 @@ impl CudaSession<'_> {
             let mut bytes = Vec::new();
             StaticWire::write(key.static_key(), &mut bytes);
             let geometry = key.metadata().geometry;
-            let expected = <WhirCommitment as StaticWire>::read(&bytes, geometry)
+            // The device binds clear (backend 1) static keys only.
+            let expected = <WhirStaticKey as StaticWire>::read(&bytes, geometry, 1)
                 .ok_or_else(|| device(FoldedWhirError::Binding))?;
             self.context
                 .whir_workspace()
@@ -1091,7 +1092,7 @@ impl CudaSession<'_> {
                     *preprocessing.program().binding_digest(),
                     geometry,
                     key.hash_suite(),
-                    expected.root,
+                    *expected.root(),
                 )
                 .map_err(device)?;
         }

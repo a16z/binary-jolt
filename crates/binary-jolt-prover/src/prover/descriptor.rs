@@ -204,11 +204,10 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
         VerifierSetup<S>: Clone,
     {
         let bytecode = bytecode.into();
-        let admission = if bytecode.grid().pad_index().is_some() {
-            Admission::chunk_fixture::<S::Scheme>(bytecode.configuration(), config.program)
-        } else {
-            Admission::fixture::<S::Scheme>(bytecode.configuration(), config.program)
-        };
+        let backend = S::FIXTURE_BACKEND.unwrap_or_else(Admission::fixture_backend::<S::Scheme>);
+        let chunks = bytecode.grid().pad_index().is_some();
+        let admission =
+            Admission::backend_fixture(backend, bytecode.configuration(), config.program, chunks);
         Self::admitted(bytecode, image, config, scheme, &admission, entry_pc)
     }
 
@@ -551,6 +550,9 @@ impl ProverPreprocessing<WhirBits> {
         entry_pc: u64,
     ) -> Result<(Self, PendingAdviceCommit), ProgramKeyError<WhirError>> {
         let metadata = scout_metadata(&bytecode, &image, entry_pc)?;
+        if admission.selected_row().fields().commitment_backend != 1 {
+            return Err(KeyError::Descriptor(DomainError::Context("commitment backend")).into());
+        }
         ProgramKey::<WhirBits>::check_descriptor_context(digest, &metadata, admission)?;
         let schedule =
             Schedule::static_table(metadata.geometry).map_err(ProgramKeyError::Commitment)?;

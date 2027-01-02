@@ -15,7 +15,7 @@ use super::{
 };
 #[cfg(any(test, feature = "test-utils"))]
 use crate::{
-    admission::descriptor::{ContinuationScope, SHA3_HASH_SUITE},
+    admission::descriptor::{ContinuationScope, HIDING_BACKEND, SHA3_HASH_SUITE},
     commitment::BitsCommitmentScheme,
     program::ProgramMode,
 };
@@ -47,7 +47,13 @@ impl Admission {
         configuration: Configuration,
         mode: ProgramMode,
     ) -> Self {
-        Self::fixture_under::<S>(configuration, mode, ContinuationScope::SingleOnly, None)
+        Self::backend_fixture(Self::fixture_backend::<S>(), configuration, mode, false)
+    }
+
+    /// [`Self::fixture`] on the hiding backend, for the zero-knowledge tests.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn hiding_fixture(configuration: Configuration, mode: ProgramMode) -> Self {
+        Self::backend_fixture(HIDING_BACKEND, configuration, mode, false)
     }
 
     /// Extends the Single fixture to cover a RAM exponent under test.
@@ -57,12 +63,8 @@ impl Admission {
         mode: ProgramMode,
         log_ram: u8,
     ) -> Self {
-        Self::fixture_under::<S>(
-            configuration,
-            mode,
-            ContinuationScope::SingleOnly,
-            Some(log_ram),
-        )
+        let (backend, scope) = (Self::fixture_backend::<S>(), ContinuationScope::SingleOnly);
+        Self::fixture_on(backend, configuration, mode, scope, Some(log_ram))
     }
 
     /// Native chunk tests need a separate scope because their release fixtures are Single-only.
@@ -71,20 +73,42 @@ impl Admission {
         configuration: Configuration,
         mode: ProgramMode,
     ) -> Self {
-        let scope = if configuration.m() || configuration.xbigint() {
-            ContinuationScope::SingleOnly
-        } else {
+        Self::backend_fixture(Self::fixture_backend::<S>(), configuration, mode, true)
+    }
+
+    /// The Single fixture of `backend`, or its chunk fixture when `chunks` is set.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn backend_fixture(
+        backend: u16,
+        configuration: Configuration,
+        mode: ProgramMode,
+        chunks: bool,
+    ) -> Self {
+        let scope = if chunks && !configuration.m() && !configuration.xbigint() {
             ContinuationScope::TestChunks
+        } else {
+            ContinuationScope::SingleOnly
         };
-        Self::fixture_under::<S>(configuration, mode, scope, None)
+        Self::fixture_on(backend, configuration, mode, scope, None)
+    }
+
+    /// The first backend `S` serves, which its fixtures use.
+    #[cfg(any(test, feature = "test-utils"))]
+    #[expect(
+        clippy::expect_used,
+        reason = "test fixtures require a registered scheme"
+    )]
+    pub fn fixture_backend<S: BitsCommitmentScheme>() -> u16 {
+        *S::BACKENDS.first().expect("fixture backend")
     }
 
     #[cfg(any(test, feature = "test-utils"))]
     #[expect(
         clippy::expect_used,
-        reason = "test fixtures require a registered scheme and configuration"
+        reason = "test fixtures require a registered configuration"
     )]
-    fn fixture_under<S: BitsCommitmentScheme>(
+    fn fixture_on(
+        backend: u16,
         configuration: Configuration,
         mode: ProgramMode,
         scope: ContinuationScope,
@@ -97,7 +121,7 @@ impl Admission {
             fields.sizes.ram_bits |= 1_u64.checked_shl(u32::from(bits)).expect("RAM exponent");
         }
         fields.continuation_scope = scope;
-        fields.commitment_backend = S::BACKEND_ID.expect("fixture backend");
+        fields.commitment_backend = backend;
         if fields.commitment_backend == 2 {
             // TransparentBits has no selectable trace parameters and binds the baseline transcript.
             fields.parameter_set = 1;

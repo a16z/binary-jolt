@@ -719,8 +719,7 @@ impl Schedule {
 
     /// Level-zero static commitment geometry, at rate 1/8, independent of trace size.
     pub fn static_table(geometry: StaticGeometry) -> Result<Self, WhirError> {
-        let mu = geometry.packed_variables();
-        Self::static_entrance(mu, 5.min(mu.saturating_sub(2)), Queries::All, None)
+        Self::static_key(geometry, false)
     }
 
     /// The level-0 width of a zero-knowledge key's static table, which the trace
@@ -730,9 +729,14 @@ impl Schedule {
     /// The static table of a zero-knowledge key, at [`Self::PRIVATE_STATIC_K`],
     /// below which it is the clear width.
     pub fn private_static(geometry: StaticGeometry) -> Result<Self, WhirError> {
+        Self::static_key(geometry, true)
+    }
+
+    /// The static table of a key, [`Self::private_static`] when it is `hiding`.
+    pub fn static_key(geometry: StaticGeometry, hiding: bool) -> Result<Self, WhirError> {
         let mu = geometry.packed_variables();
-        let k = Self::PRIVATE_STATIC_K.min(mu.saturating_sub(2));
-        Self::static_entrance(mu, k, Queries::All, None)
+        let k = if hiding { Self::PRIVATE_STATIC_K } else { 5 };
+        Self::static_entrance(mu, k.min(mu.saturating_sub(2)), Queries::All, None)
     }
 
     /// The level-zero static geometry of `mu` variables, `k` of them lane variables, at

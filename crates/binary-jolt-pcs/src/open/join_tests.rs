@@ -167,7 +167,7 @@ impl Fixture {
             &(),
             HashSuite::Sha3_256,
             self.static_geometry,
-            &self.key,
+            &self.key.clone().into(),
             &mut Recorded::new(b"slice-static"),
         )
         .unwrap()

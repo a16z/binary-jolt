@@ -22,7 +22,7 @@ use std::{
 pub type Clock = Arc<Mutex<[Duration; 2]>>;
 pub struct Timed<S>(PhantomData<S>);
 impl<S: BitsCommitmentScheme> BitsCommitmentScheme for Timed<S> {
-    const BACKEND_ID: Option<u16> = S::BACKEND_ID;
+    const BACKENDS: &'static [u16] = S::BACKENDS;
 
     fn read_stream_commitment(
         stream: &mut Stream<'_>,
@@ -259,11 +259,12 @@ impl<S: BitsCommitmentProver> BitsCommitmentProver for Timed<S> {
     fn commit_static<T: PreparedTranscript>(
         setup: &Self::ProverSetup,
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
     ) -> Result<(Self::StaticKey, Self::StaticProverState), Self::Error> {
-        S::commit_static(&setup.0, suite, geometry, rows, transcript)
+        S::commit_static(&setup.0, suite, backend, geometry, rows, transcript)
     }
 
     fn open_static<T: PreparedTranscript>(

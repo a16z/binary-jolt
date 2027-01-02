@@ -15,7 +15,7 @@ use crate::hash_suite::{HashSuite, SuiteHasher};
 use crate::program::ProgramMode;
 use crate::{
     commitment::{BitsCommitmentScheme, ByteSink, StaticGeometry, StaticWire},
-    transcript::BinaryJoltVerifierTranscript,
+    transcript::{BinaryJoltVerifierTranscript, SessionTranscript},
 };
 use binary_jolt_arith::{
     bytecode::ApertureError,
@@ -357,17 +357,19 @@ impl<S: BitsCommitmentScheme> ProgramKey<S> {
         setup: &S::VerifierSetup,
         program_digest: [u8; 32],
         metadata: ProgramMetadata,
-        static_key: S::StaticKey,
+        mut static_key: S::StaticKey,
         row: &RegistrationDescriptor,
     ) -> Result<Self, KeyError<S::Error>> {
         metadata.validate().map_err(KeyError::with_scheme)?;
         row.validate_metadata::<S>(&metadata, ProgramMode::Committed)?;
-        let static_key = static_key.under_convention(zk_key_convention(row));
-        let static_key = static_key.ok_or(DomainError::Context("key convention"))?;
+        if !static_key.admits(row.fields().commitment_backend, zk_key_convention(row)) {
+            return Err(DomainError::Context("key convention").into());
+        }
         let suite = row.hash_suite();
+        let session = staged::static_session(row, &program_digest, &metadata);
+        let session = session.map_err(KeyError::with_scheme)?;
         let mut transcript: BinaryJoltVerifierTranscript<'static> =
-            staged::static_transcript_admitted(row, &program_digest, &metadata)
-                .map_err(KeyError::with_scheme)?;
+            SessionTranscript::from_session(&session);
         let state = S::verify_static_commit(
             setup,
             suite,
@@ -496,7 +498,9 @@ impl<S: BitsCommitmentScheme> ProgramKey<S> {
         };
         metadata.validate().map_err(KeyError::with_scheme)?;
         row.validate_metadata::<S>(&metadata, ProgramMode::Committed)?;
-        let static_key = S::StaticKey::read(payload, geometry).ok_or(KeyError::StaticKeyLength)?;
+        let backend = row.fields().commitment_backend;
+        let static_key =
+            S::StaticKey::read(payload, geometry, backend).ok_or(KeyError::StaticKeyLength)?;
         Self::new_under(setup, *program_digest, metadata, static_key, row)
     }
 }

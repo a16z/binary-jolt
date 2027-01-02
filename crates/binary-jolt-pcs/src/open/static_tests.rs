@@ -100,7 +100,7 @@ impl Fixture {
             &(),
             HashSuite::Sha3_256,
             self.geometry,
-            &self.key,
+            &self.key.clone().into(),
             &mut Recorded::new(LABEL),
         )
         .unwrap()

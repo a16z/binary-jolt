@@ -311,7 +311,7 @@ impl StaticWire for TransparentOpening<Arc<Vec<BitsRow>>> {
     fn write(&self, out: &mut impl ByteSink) {
         self.write_canonical(out);
     }
-    fn read(bytes: &[u8], geometry: StaticGeometry) -> Option<Self> {
+    fn read(bytes: &[u8], geometry: StaticGeometry, _backend: u16) -> Option<Self> {
         TransparentCore::<25>::read_rows(bytes, geometry.table()).map(|rows| Self(Arc::new(rows)))
     }
 }
@@ -349,7 +349,7 @@ impl TransparentOpening {
 }
 
 impl BitsCommitmentScheme for TransparentBits {
-    const BACKEND_ID: Option<u16> = Some(2);
+    const BACKENDS: &'static [u16] = &[2];
 
     fn read_stream_commitment(
         stream: &mut Stream<'_>,
@@ -553,6 +553,7 @@ impl BitsCommitmentProver for TransparentBits {
     fn commit_static<T: PreparedTranscript>(
         _setup: &(),
         suite: HashSuite,
+        _backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,

@@ -29,11 +29,12 @@ pub trait BitsCommitmentProver: BitsCommitmentScheme {
     type StaticProverState;
     /// Verifier setup used to replay the derived key's static transcript.
     fn verifier_setup(setup: &Self::ProverSetup) -> &Self::VerifierSetup;
-    /// Commits the static rows using the static transcript, hashing under
-    /// `suite`.
+    /// Commits the static rows of a row of `backend` using the static
+    /// transcript, hashing under `suite`.
     fn commit_static<T: PreparedTranscript>(
         setup: &Self::ProverSetup,
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,

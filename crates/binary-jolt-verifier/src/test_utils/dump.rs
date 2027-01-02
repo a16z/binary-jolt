@@ -12,7 +12,6 @@ use crate::{
         error::WhirPhase,
         fold::FoldChallenges,
         params::{OpeningSite, ParameterSet, TraceContext},
-        WhirBits,
     },
 };
 use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
@@ -95,7 +94,8 @@ pub fn decoded_work<S: BitsCommitmentScheme>(
             }
         }
     }
-    if S::BACKEND_ID == WhirBits::BACKEND_ID {
+    let row = checked.preprocessing().admission().selected_row();
+    if row.fields().commitment_backend == 1 {
         let id = checked
             .families()
             .registration_parameter_set()

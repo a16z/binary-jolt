@@ -2,7 +2,6 @@ use super::*;
 #[cfg(test)]
 use crate::prover::backend::ClearSends;
 use crate::prover::backend::FrontOp;
-use binary_jolt_verifier::commitment::StaticWire;
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_transcript::ClearDomain;
 
@@ -296,7 +295,7 @@ impl IntegerRun {
                     } => (commitment, AuxiliaryPending::Device(state, Box::new(claim))),
                     AuxiliaryCommitted::Hidden { commitment, .. } => {
                         let mut bytes = Vec::new();
-                        commitment.write(&mut bytes);
+                        commitment.write_canonical(&mut bytes);
                         (bytes, AuxiliaryPending::Hidden)
                     }
                 };

@@ -4,6 +4,7 @@ use super::ports::has_staged_ports;
 use super::*;
 use crate::admission::bounds::MAX_FRONTEND_MEMBERS;
 use crate::admission::descriptor::envelope::REGISTERED_PREFIX_BYTES;
+use crate::admission::descriptor::{is_hiding_set, HIDING_BACKEND};
 use crate::admission::{descriptor::RegistrationDescriptor, wire_bound::BackendWireBound};
 #[cfg(all(test, feature = "test-utils"))]
 use crate::bitz::bigint::BigintHeader;
@@ -118,6 +119,9 @@ pub fn staged_integer_wire_bound<S: BitsCommitmentScheme>(
     let geometry = BitsGeometry {
         log_rows: families.placement().log_rows(),
     };
+    if is_hiding_set(parameter_set) && row.fields().commitment_backend != HIDING_BACKEND {
+        return Err(ProofDecodeError::Scheme.into());
+    }
     let backend = S::trace_backend_bound(geometry, statics, configuration, parameter_set)?
         .ok_or(ProofDecodeError::Scheme)?;
     let context = IntegerContext::staged(families, &prepared, shape, role);
