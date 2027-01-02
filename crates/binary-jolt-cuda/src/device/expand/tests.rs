@@ -1,5 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
+use binary_jolt_arith::Bytecode;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
@@ -34,6 +35,32 @@ fn region(plan: &ArenaPlan, name: &str) -> u64 {
 
 fn bare(log_t: u32) -> Shape {
     Shape::new(log_t, 1, Vec::new())
+}
+
+// keep: (e) a validated source must not authorize another program of the same length
+#[test]
+fn stream_rejects_foreign_bytecode_after_binding() {
+    let layout = Layout::new(3, 3, 0).unwrap();
+    let program = Arc::new(Bytecode::with_rows_for_test(Vec::new(), &layout));
+    let origin = TraceOrigin::new(&layout, program.rows());
+    let stream = StreamInputs::new(program.rows().into(), &origin);
+    let other = Arc::new(Bytecode::with_rows_for_test(
+        vec![BytecodeRow {
+            exit: true,
+            ..BytecodeRow::default()
+        }],
+        &layout,
+    ));
+    assert!(matches!(
+        stream.bind_source(&layout, &other),
+        Err(GpuError::Op(OpError::ForeignTable))
+    ));
+    assert_eq!(stream.bind_source(&layout, &program).unwrap(), origin);
+    assert!(matches!(
+        stream.bind_source(&layout, &other),
+        Err(GpuError::Op(OpError::ForeignTable))
+    ));
+    assert_eq!(stream.origin(&layout, program.rows()).unwrap(), origin);
 }
 
 // keep: (e) ExpandedTrace is not Clone so no handle can outlive the session lock

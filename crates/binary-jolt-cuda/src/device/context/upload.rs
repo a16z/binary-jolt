@@ -13,6 +13,91 @@ const CONSTANT_TAIL_SEED_BYTES: usize = 1 << 20;
 const MIN_ZERO_PREFIX_BYTES: usize = 4096;
 
 impl ProofContext {
+    /// Pipeline a replay download through both staging slots. The caller's
+    /// independent CPU work runs while the first two windows are in flight.
+    pub(in crate::device) fn read_host_vec_at<T: DeviceCopy, R>(
+        &self,
+        table: &DeviceTable<u64>,
+        offset: usize,
+        count: usize,
+        during: impl FnOnce() -> R,
+    ) -> Result<(Vec<T>, R), GpuError> {
+        let device = self.device();
+        let base = self.read_address(table, offset, byte_len::<T>(count)?)?;
+        let width = size_of::<T>();
+        let window = device.upload_slot_bytes().min(STAGE_CHUNK_BYTES) / width.max(1);
+        if width == 0
+            || window == 0
+            || device
+                .uploads
+                .iter()
+                .any(|s| s.host.is_null() || !s.host.cast::<T>().is_aligned())
+        {
+            return Err(OpError::Address.into());
+        }
+        let mut values = Vec::<T>::with_capacity(count);
+        let index = table.lease.index();
+        let _guard = device.upload_next.lock()?;
+        let queue = |first: usize| {
+            let slot = first / window % device.uploads.len();
+            let bytes = (count - first).min(window) * width;
+            self.wait_for_slot(slot)?;
+            self.selected(|device, state| {
+                let serial = state.copy_tail.checked_add(1).ok_or(OpError::Sequence)?;
+                let prior = state
+                    .prior_uses(index, &device.plan.tables[index])
+                    .map(|access| access.compute)
+                    .max()
+                    .unwrap_or(0);
+                state.order_copy_after_compute(device, prior)?;
+                // SAFETY: the checked range lies in the leased table. The guard
+                // excludes other slot users and the previous transfer completed.
+                let status = unsafe {
+                    cuda_memcpy_async(
+                        device.uploads[slot].host,
+                        base.wrapping_byte_add(first * width),
+                        bytes,
+                        MEMCPY_DEVICE_TO_HOST,
+                        device.copy,
+                    )
+                };
+                state.check("cudaMemcpyAsync", status)?;
+                let transfer = state.record_slot(device, slot, serial)?;
+                state.uses[index].copy = Some(transfer);
+                Ok(())
+            })
+        };
+        let mut pending = (0..count).step_by(window);
+        for first in pending.by_ref().take(device.uploads.len()) {
+            queue(first)?;
+        }
+        let result = during();
+        let task = (STAGE_FILL_BYTES / width).max(1);
+        for (i, dst) in values.spare_capacity_mut()[..count]
+            .chunks_mut(window)
+            .enumerate()
+        {
+            let slot = i % device.uploads.len();
+            self.wait_for_slot(slot)?;
+            // SAFETY: the slot event covers this exact window. DeviceCopy
+            // accepts all bits and the slot stays reserved through the join.
+            let src = unsafe {
+                std::slice::from_raw_parts(device.uploads[slot].host.cast::<T>(), dst.len())
+            };
+            dst.par_chunks_mut(task)
+                .zip(src.par_chunks(task))
+                .for_each(|(to, from)| {
+                    let _ = to.write_copy_of_slice(from);
+                });
+            if let Some(first) = pending.next() {
+                queue(first)?;
+            }
+        }
+        // SAFETY: every window, including the short last one, was initialized.
+        unsafe { values.set_len(count) };
+        Ok((values, result))
+    }
+
     /// Copies `words` to arena byte `offset` through the pinned upload slots,
     /// one slot at a time, ordering the copy and compute streams with CUDA
     /// events. Large constant-row tails (including zero padding sheets) are
