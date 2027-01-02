@@ -163,6 +163,12 @@ struct ForestWriter {
     return 0;
   }
 
+  // The row-pair coefficients use the first 20 fields per forest. Projection
+  // takes over this scratch only after the last selector.
+  BJC_BATCH F128* inverses() const {
+    return reinterpret_cast<F128*>(args.split[2])+20*b.forests;
+  }
+
   BJC_BATCH BatchStatus reduce(F128* slot_tile = nullptr) {
     const unsigned axes = b.axes[b.layer], phase = batch_phase(b,axes);
     const U last = args.batch[1]+b.forests*25*sizeof(F128);
@@ -177,10 +183,7 @@ struct ForestWriter {
     if (blockDim.x != bjc::REDUCE_THREADS || blockDim.y != 1 || blockDim.z != 1)
       return BatchStatus::Geometry;
     __shared__ BatchStatus status;
-    __shared__ F128 inverse;
-    // Keep the validation walk and the inverse in separate warps from metadata.
     if (batch_lane() == 32) status = batch_check_step(b,current,a,node.replies);
-    if (batch_lane() == 64 && phase != BatchRoundFinish) inverse = forest_inverse(point[b.next]);
     for (unsigned i = batch_lane(); i < b.forests; i += batch_width())
       metadata[i] = batch_metadata(b,i);
     if (phase == BatchRoundSlot) {
@@ -193,6 +196,7 @@ struct ForestWriter {
     if (status != BatchStatus::Ok) return status;
     if (phase != BatchRoundFinish) {
       const auto x = point[b.next];
+      const auto inverse = inverses()[b.next];
       for (unsigned j = batch_lane(); j < 25*(b.forests+1); j += batch_width()) {
         const unsigned i = j/25;
         const unsigned arity = i == b.forests ? 4 : batch_arity(b,i);
@@ -204,7 +208,7 @@ struct ForestWriter {
   }
 
   template<class Tape>
-  BJC_BATCH unsigned publish(Tape& tape) {
+  BJC_BATCH unsigned publish(Tape& tape, F128 target) {
     if (node.op == ResidentOp::Roots) {
       const auto status = tape.roots(b.roots,b.forests/2,point+b.columns,b.slot_log);
       if (status != Status::Ok) return unsigned(status);
@@ -212,7 +216,7 @@ struct ForestWriter {
           receipt(1,BatchSite::Columns,point,b.columns),
           receipt(2,BatchSite::Roots,b.roots,b.forests/2),
           receipt(3,BatchSite::Slots,point+b.columns,b.slot_log)};
-      return unsigned(batch_resident_head(b,*node.front,node.output,head));
+      return unsigned(batch_resident_head(b,*node.front,node.output,head,target));
     }
     return 0;
   }
@@ -298,7 +302,7 @@ extern "C" int binary_jolt_bitz_forest_init(cudaStream_t stream, void* workspace
   return int(cudaGetLastError());
 }
 
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 forest_project(ForestWriter* w, unsigned* fault, uint64_t pieces) {
   auto& n = w->node;
   auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(w->args.tape);
@@ -306,7 +310,8 @@ forest_project(ForestWriter* w, unsigned* fault, uint64_t pieces) {
   for (uint64_t first = 0; first < pieces;) {
     if (!forest_rank() && !*fault) {
       unsigned status = n.validate();
-      if (!status && n.front->input.fault != fault) status = unsigned(bjc_bitz::Status::Stale);
+      if (!status && (n.front->input.fault != fault || n.leases != w->leases))
+        status = unsigned(bjc_bitz::Status::Stale);
       if (!status && pieces != w->claim.count) status = unsigned(BatchStatus::Geometry);
       if (!status) status = w->prepare(tape,ResidentOp::Project,first);
       if (!status && n.admit(fault,unsigned(ResidentOp::Project))) status = n.issue_project();
@@ -317,7 +322,7 @@ forest_project(ForestWriter* w, unsigned* fault, uint64_t pieces) {
     forest_sync();
     if (!admitted) return;
     first += n.projection.jobs;
-    const auto status = n.front->run_split(block);
+    const auto status = n.front->run_split(block,n.leases);
     forest_sync();
     if (!forest_rank() && !*fault) {
       const unsigned result = status == bjc_bitz::Status::Ok ? n.finish_project() : unsigned(status);
@@ -337,14 +342,14 @@ static __device__ __noinline__ void forest_prepare_op(ForestWriter* w, unsigned*
   else w->node.admit(fault, unsigned(Op));
 }
 
-static __device__ __noinline__ void forest_publish_roots(ForestWriter* w, unsigned* fault) {
+static __device__ __noinline__ void forest_publish_roots(ForestWriter* w, unsigned* fault, F128 target) {
   auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(w->args.tape);
-  const auto published = w->publish(tape);
+  const auto published = w->publish(tape,target);
   if (published) bjc_records::latch(fault, published);
 }
 
 template<ResidentOp Op>
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
+__global__ void __launch_bounds__(bjc::REDUCE_THREADS, 1)
 forest_worker_op(ForestWriter* w, unsigned* fault, uint64_t index) {
   if (!forest_rank() && !*fault) forest_prepare_op<Op>(w, fault, index);
   forest_sync();
@@ -352,7 +357,8 @@ forest_worker_op(ForestWriter* w, unsigned* fault, uint64_t index) {
   forest_sync();
   if (!admitted) return;
   const auto valid = w->node.validate();
-  const auto status = valid ? valid : w->node.run_forest_op<Op>();
+  const auto status = valid ? valid : w->node.run_forest_op<Op>(
+      reinterpret_cast<F128*>(w->args.split[2]),fault);
   forest_sync();
   if (blockIdx.x) return;
   if (status) {
@@ -360,7 +366,8 @@ forest_worker_op(ForestWriter* w, unsigned* fault, uint64_t index) {
     return;
   }
   if constexpr (Op == ResidentOp::Roots) {
-    if (!batch_lane() && !*fault) forest_publish_roots(w, fault);
+    const auto target = batch_terminal<false>(w->b,*w->node.front);
+    if (!batch_lane() && !*fault) forest_publish_roots(w,fault,target);
   }
 }
 

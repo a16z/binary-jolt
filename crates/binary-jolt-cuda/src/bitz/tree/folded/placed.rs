@@ -199,7 +199,6 @@ fn forest_sizes(
     let mut banks = [top.layer.arity() * initial, 0];
     let mut patterns = [0; 2];
     let mut stripes = 0;
-    let mut stripe_map = 0;
     let mut jobs = initial.max(1);
     let mut equality = (lo + hi) as usize;
     let mut point = 0;
@@ -210,9 +209,10 @@ fn forest_sizes(
         equality = equality.max(equality_offset(vars, vars).ok_or(BitzTreeError::Geometry)?);
         let rounds = layer.packed_rounds();
         if layer.stripes(rounds) {
-            let tiles = columns.group(1 << LeafStripes::COLUMN_LOG)?;
-            stripes = (layer.rows * tiles.work as usize).div_ceil(8);
-            stripe_map = 2 * tiles.spans.len();
+            let tiles = generations
+                .get(LeafStripes::COLUMN_LOG as usize)
+                .ok_or(BitzTreeError::Geometry)?;
+            stripes = (layer.rows * tiles[0]).div_ceil(8);
         }
         let first = rounds.unwrap_or_default();
         let children = layer.rows >> layer.level;
@@ -238,11 +238,8 @@ fn forest_sizes(
     for (k, &[work, _, _]) in generations.iter().enumerate().skip(1) {
         banks[(k - 1) % 2] = banks[(k - 1) % 2].max(work);
     }
-    let maps = generations
-        .iter()
-        .map(|g| g[2])
-        .max()
-        .ok_or(BitzTreeError::Geometry)?;
+    let folded = generations.get(1..).ok_or(BitzTreeError::Geometry)?;
+    let spans = folded.iter().map(|g| g[2]).sum::<usize>();
     Ok([
         banks[0],
         banks[1],
@@ -254,11 +251,11 @@ fn forest_sizes(
         point,
         equality,
         stripes,
-        2 * maps,
-        2 * maps,
+        2 * spans,
+        (5 * folded.len()).div_ceil(2),
         2 * columns.spans.len(),
         2 * generations.len(),
-        stripe_map,
+        top.rows.div_ceil(16),
     ])
 }
 
@@ -308,12 +305,9 @@ fn declare_batch(
     schedule: Batch<'_>,
 ) -> Result<([TableId<F128>; 7], [usize; 7]), PlanError> {
     let count = schedule.forest_count().max(1);
-    let stages = schedule
-        .layers()
-        .last()
-        .map_or(1, |layer| layer.parent_vars() + 1);
-    let metadata = 2 * count * stages;
-    let matrices = (MATRIX_FIELDS * (count + 1) + count) * stages;
+    // A round consumes the previous replies before reusing the metadata and matrices.
+    let metadata = 2 * count;
+    let matrices = MATRIX_FIELDS * (count + 1) + count;
     let states = FOREST_STATE_FIELDS * count;
     let slots = ARITY * count;
     let global = GLOBAL_STATE_FIELDS;
@@ -341,11 +335,15 @@ impl PlacedForest {
         {
             return Err(BitzTreeError::Geometry);
         }
+        let mut spans = 0;
         for (k, &[jobs, reps, runs]) in self.generations.iter().enumerate() {
+            if k != 0 {
+                spans += runs;
+            }
             if jobs > (end as usize >> k)
                 || reps > jobs
                 || reps > runs
-                || 2 * runs > self.fields[10 + k % 2]
+                || 2 * spans > self.fields[10]
             {
                 return Err(BitzTreeError::Geometry);
             }

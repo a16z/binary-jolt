@@ -26,9 +26,9 @@ fn online_schedule_matches_the_retired_pinned_schedule() {
     assert_eq!(
         hashes,
         [
-            "f550d1434faa114a8d174349162b6a09601ebe18e451142be60a8694e72caa3b",
-            "1c9b283b0a78d5aec30cb49c63a0d17ae15054172ec38f23630fbcd9005d9683",
-            "c5a2c1b9d762a5c1a7ac1dfe18177cd65998851e81e73a4947f1d1f54e499c09",
+            "3e24807ee7c363a393fd6615e176288d154fc0a59e1e3c32605d901fa57fd1f2",
+            "d32770805d3a6dff01c9558f25c854f49f330f3a7c03cf450082663a52edd54f",
+            "5104447f32e6483753086e0d8fa71467892c693d53a4803c0a74b5a4bb74396e",
         ],
     );
 }

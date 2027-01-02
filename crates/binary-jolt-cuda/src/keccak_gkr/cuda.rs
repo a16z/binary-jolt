@@ -4,8 +4,8 @@
 use std::ffi::c_void;
 
 use super::launch::{
-    Address, BuildLaunch, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch, ProductsLaunch,
-    SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
+    Address, BuildLaunch, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch, PackPoint,
+    ProductsLaunch, SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
 use super::KeccakGkrError;
 use crate::device::{cuda_set_device, telemetry, DeviceTable};
@@ -15,18 +15,21 @@ unsafe extern "C" {
     fn bjk_cuda_upload(stream: u64, dst: u64, src: *const c_void, bytes: u64) -> i32;
     fn bjk_cuda_download(stream: u64, dst: *mut c_void, src: u64, bytes: u64) -> i32;
     fn bjk_cuda_zero(stream: u64, dst: u64, bytes: u64) -> i32;
-    fn bjk_cuda_synchronize(stream: u64) -> i32;
     fn bjk_cuda_witness(stream: u64, launch: *const WitnessLaunch) -> i32;
     fn bjk_cuda_walk(stream: u64, launch: *const WalkLaunch) -> i32;
     fn bjk_cuda_eq(stream: u64, launch: *const EqLaunch) -> i32;
     fn bjk_cuda_middle(stream: u64, launch: *const MiddleLaunch) -> i32;
     fn bjk_cuda_products(stream: u64, launch: *const ProductsLaunch) -> i32;
     fn bjk_cuda_skip(stream: u64, launch: *const SkipLaunch) -> i32;
-    fn bjk_cuda_build(stream: u64, launch: *const BuildLaunch) -> i32;
+    fn bjk_cuda_build(
+        stream: u64,
+        launch: *const BuildLaunch,
+        state: u64,
+        point: *const [[u64; 2]; 4],
+    ) -> i32;
     fn bjk_cuda_fold(stream: u64, launch: *const FoldLaunch) -> i32;
     fn bjk_cuda_inputs(stream: u64, launch: *const InputsLaunch) -> i32;
     fn bjk_cuda_shared_tick_init(stream: u64, state: u64, plan: *const SharedTickPlan) -> i32;
-    fn bjk_cuda_shared_tick_nibbles(stream: u64, state: u64) -> i32;
     fn bjk_cuda_shared_tick_fold(stream: u64, launch: *const FoldLaunch, rho_dev: u64) -> i32;
     fn bjk_cuda_shared_tick_step(stream: u64, state: u64, round: u32) -> i32;
     fn bjk_cuda_shared_tick_finish(stream: u64, state: u64) -> i32;
@@ -73,15 +76,8 @@ impl CudaDriver {
     }
 
     pub(super) fn upload(&mut self, dst: Address, bytes: &[u8]) -> Result<(), KeccakGkrError> {
-        self.upload_owned(dst, bytes.into())
-    }
-
-    pub(super) fn upload_owned(
-        &mut self,
-        dst: Address,
-        source: Box<[u8]>,
-    ) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        let source: Box<[u8]> = bytes.into();
         let (src, len) = (source.as_ptr(), source.len() as u64);
         self.staging.push(source);
         // SAFETY: `src` stays in `staging` until the stream synchronizes; the caller sizes `dst`.
@@ -114,7 +110,7 @@ impl CudaDriver {
         })
     }
 
-    pub(super) fn launch(&mut self, launch: &Launch) -> Result<(), KeccakGkrError> {
+    pub(super) fn launch(&mut self, launch: &Launch<'_>) -> Result<(), KeccakGkrError> {
         self.bind()?;
         let stream = self.stream();
         // SAFETY: every address in `launch` lies in this driver's live arena lease, and the
@@ -122,31 +118,20 @@ impl CudaDriver {
         let status = unsafe {
             match launch {
                 Launch::Witness(l) => bjk_cuda_witness(stream, l),
-                Launch::Walk(l) => {
-                    telemetry::called("cudaStreamSynchronize");
-                    bjk_cuda_walk(stream, l)
-                }
+                Launch::Walk(l) => bjk_cuda_walk(stream, l),
                 Launch::Eq(l) => bjk_cuda_eq(stream, l),
                 Launch::Middle(l) => bjk_cuda_middle(stream, l),
                 Launch::Products(l) => bjk_cuda_products(stream, l),
-                Launch::Skip(l) => bjk_cuda_skip(stream, l),
-                Launch::Build(l) => bjk_cuda_build(stream, l),
+                Launch::Skip(l) => bjk_cuda_skip(stream, *l),
+                Launch::Build(l, PackPoint::Bound(point)) => bjk_cuda_build(stream, l, 0, point),
+                Launch::Build(l, PackPoint::Shared(state)) => {
+                    bjk_cuda_build(stream, l, *state, std::ptr::null())
+                }
                 Launch::Fold(l) => bjk_cuda_fold(stream, l),
                 Launch::Inputs(l) => bjk_cuda_inputs(stream, l),
             }
         };
         check("kernel launch", status)
-    }
-
-    pub(super) fn synchronize(&mut self) -> Result<(), KeccakGkrError> {
-        self.bind()?;
-        telemetry::called("cudaStreamSynchronize");
-        // SAFETY: waits on the context's compute stream; no memory is touched.
-        check("cudaStreamSynchronize", unsafe {
-            bjk_cuda_synchronize(self.stream())
-        })?;
-        self.staging.clear();
-        Ok(())
     }
 
     pub(super) fn shared_tick_init(
@@ -159,14 +144,6 @@ impl CudaDriver {
         // `plan` is copied into kernel parameters before returning.
         check("bjk_cuda_shared_tick_init", unsafe {
             bjk_cuda_shared_tick_init(self.stream(), state, plan)
-        })
-    }
-
-    pub(super) fn shared_tick_nibbles(&mut self, state: Address) -> Result<(), KeccakGkrError> {
-        self.bind()?;
-        // SAFETY: `state` lies in this driver's live arena lease.
-        check("bjk_cuda_shared_tick_nibbles", unsafe {
-            bjk_cuda_shared_tick_nibbles(self.stream(), state)
         })
     }
 
