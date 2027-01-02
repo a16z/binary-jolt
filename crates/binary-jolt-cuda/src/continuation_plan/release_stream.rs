@@ -239,7 +239,7 @@ fn compile_working(
     shape.outer(1 << log_t.saturating_sub(12).max(6))?;
     shape.declare_strict_release_stream(
         &cut_families,
-        preprocessing.bytecode(),
+        preprocessing.shared_bytecode().bytecode(),
         *verifier.program().binding_digest(),
         Some(key.descriptor_digest()),
         verifier.hash_suite(),

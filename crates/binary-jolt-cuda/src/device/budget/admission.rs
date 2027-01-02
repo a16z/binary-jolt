@@ -312,15 +312,15 @@ mod tests {
         reason = "fixtures use admitted T26 stream shapes and known reservations"
     )]
 
-    use std::slice;
+    use std::{slice, sync::Arc};
 
     use super::*;
     use crate::continuation_plan::{
         working_envelope_bytes, working_growth_cap_bytes, SNAPSHOT_SLOTS,
     };
     use crate::device::whir::{admits, CODEWORD};
-    use crate::device::{ExpandCapacity, StreamArtifacts};
-    use binary_jolt_arith::{Addon, Bytecode, Configuration, FamilyKind, Layout};
+    use crate::device::{ExpandCapacity, StreamArtifacts, TraceOrigin};
+    use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, FamilyKind, Layout};
     use binary_jolt_pcs::backend::CheckedCommitShape;
     use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
     use binary_jolt_verifier::advice::AdviceRegion;
@@ -357,7 +357,7 @@ mod tests {
             meta.profile.configuration(),
         )
         .unwrap();
-        let bytecode = Bytecode::with_rows_for_test(Vec::new(), &layout);
+        let bytecode = Arc::new(Bytecode::with_rows_for_test(Vec::new(), &layout));
         let exponents: Vec<u8> = FamilyEntry::exponent_slots(&meta.families)
             .map(|(entry, slot)| match FamilyKind::from_code(entry.kind) {
                 Some(FamilyKind::StraddleLoad) => 16,
@@ -406,7 +406,7 @@ mod tests {
                 * SNAPSHOT_SLOTS as u64;
 
         let mut artifacts = StreamArtifacts::default();
-        let mut build_stream_cut = |families: &FamilyDescriptor| {
+        let mut build_stream_cut = |families: &FamilyDescriptor, source: &Arc<Bytecode>| {
             let log_rows = families.placement().log_rows();
             let commit = CheckedCommitShape::trace(
                 BitsGeometry { log_rows },
@@ -427,14 +427,14 @@ mod tests {
             let capacity = ExpandCapacity::for_stream_descriptors(
                 26,
                 config.zicclsm(),
-                bytecode.rows().len(),
+                source.rows().len(),
                 &cut_families,
             );
             shape.outer(1 << (26 - 12)).unwrap();
             shape
                 .declare_strict_release_stream(
                     &cut_families,
-                    &bytecode,
+                    source,
                     *preprocessing.program().binding_digest(),
                     Some(preprocessing.key().unwrap().descriptor_digest()),
                     HashSuite::Sha3_256,
@@ -444,10 +444,15 @@ mod tests {
                 .unwrap();
             shape.expand(capacity).unwrap();
             shape.memory_image(meta.geometry.log_image_words()).unwrap();
+            let inputs = shape.stream_inputs().unwrap();
+            assert_eq!(
+                inputs.origin(&layout, source.rows()).unwrap(),
+                TraceOrigin::new(&layout, source.rows())
+            );
             (fits(&shape).unwrap(), commit)
         };
 
-        let (plan, commit) = build_stream_cut(&active_cut);
+        let (plan, commit) = build_stream_cut(&active_cut, &bytecode);
         assert!(!plan
             .regions()
             .iter()
@@ -481,7 +486,16 @@ mod tests {
             (COMMIT, BITZ_FRONT)
         );
 
-        let (empty_plan, empty_commit) = build_stream_cut(&empty_cut);
+        let (empty_plan, empty_commit) = build_stream_cut(&empty_cut, &bytecode);
+        // A new owner under the same binding must invalidate the previous router source.
+        let changed = Arc::new(Bytecode::with_rows_for_test(
+            vec![BytecodeRow {
+                imm: 1,
+                ..BytecodeRow::default()
+            }],
+            &layout,
+        ));
+        let _ = build_stream_cut(&empty_cut, &changed);
         assert!(empty_plan
             .regions()
             .iter()

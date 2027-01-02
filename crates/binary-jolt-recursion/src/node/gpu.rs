@@ -435,19 +435,39 @@ impl NodeProver for GpuNodeProver {
             .checked_shl(checked.families().placement().log_committed_sheets() as u32)
             .ok_or(NodeRowsError::Overflow)?;
         let expansion = ExpandCapacity::for_descriptor(checked.families(), bytecode.rows().len());
-        let shape = tracing::info_span!(
+        let shape_span = tracing::info_span!(
             "recursion.node.shape",
             expanded_rows,
             cycles,
             committed_rows
-        )
-        .in_scope(|| {
-            let mut artifacts = node
+        );
+        let pack_span = tracing::info_span!("cuda.exec.pack");
+        // Packing needs the checked layout, but no tables from the device plan.
+        let pack = || -> NodeResult<_> {
+            let program = node
+                .exec_programs
+                .get(pre, checked.families().layout(), || {
+                    Ok(ExecRecordDomains::from_record_domains(
+                        &node.source.scout_domains.0,
+                    ))
+                })?;
+            let input = ExecChunkInput::from_segment_data(
+                &program, bytecode, &segments, data, cycles, final_pc,
+            )
+            .map_err(device)?;
+            Ok((program, input))
+        };
+        let (shape, packed) = {
+            let mut guard = node
                 .artifacts
                 .lock()
                 .map_err(|_| device("node planner poisoned"))?;
-            Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
-        })?;
+            let artifacts = &mut *guard;
+            let build = || Shape::strict_node(pre, &checked, region, expansion, artifacts);
+            rayon::join(|| shape_span.in_scope(build), || pack_span.in_scope(pack))
+        };
+        let shape = shape.map_err(device)?;
+        let (exec_program, exec_input) = packed?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
@@ -457,21 +477,6 @@ impl NodeProver for GpuNodeProver {
             shape,
         };
         drop(planning);
-        let _pack = tracing::info_span!("cuda.exec.pack").entered();
-        let exec_program = node.exec_programs.get(pre, plan.families.layout(), || {
-            Ok(ExecRecordDomains::from_record_domains(
-                &node.source.scout_domains.0,
-            ))
-        })?;
-        let exec_input = ExecChunkInput::from_segment_data(
-            &exec_program,
-            bytecode,
-            &segments,
-            data,
-            cycles,
-            final_pc,
-        )
-        .map_err(device)?;
         Ok(GpuNodeRequest {
             statement,
             advice: advice_bytes,
