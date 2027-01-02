@@ -225,6 +225,40 @@ impl DomainIndex {
     }
 }
 
+/// Groups of eight domains touched by a segment. Admission and the fragment
+/// prefix use the same mask, including the final short group.
+#[derive(Clone, Copy)]
+pub(super) struct RecordGroups(u64);
+
+impl RecordGroups {
+    const WIDTH: usize = 8;
+
+    fn all(added: &[u64]) -> Self {
+        Self((1_u64 << added.len().div_ceil(Self::WIDTH)) - 1)
+    }
+
+    #[inline]
+    pub(super) fn accumulate(mut self, totals: &mut [u64], added: &[u64]) {
+        let (counts, tail) = totals.as_chunks_mut::<{ Self::WIDTH }>();
+        let (chunks, rest) = added.as_chunks::<{ Self::WIDTH }>();
+        while self.0 != 0 {
+            let i = self.0.trailing_zeros() as usize;
+            self.0 &= self.0 - 1;
+            if i == chunks.len() {
+                for (total, &delta) in tail.iter_mut().zip(rest) {
+                    *total += delta;
+                }
+            } else {
+                for (total, &delta) in counts[i].iter_mut().zip(&chunks[i]) {
+                    *total += delta;
+                }
+            }
+        }
+    }
+}
+
+const _: () = assert!((RecordType::COUNT + 1).div_ceil(RecordGroups::WIDTH) < u64::BITS as usize);
+
 #[derive(Clone)]
 struct Limits {
     /// One limit per descriptor domain, then zero for records it cannot declare.
@@ -721,7 +755,7 @@ impl RecordBudget {
         census: &Census,
         added: &[u64],
         joint: &mut JointBudget,
-    ) -> Option<bool> {
+    ) -> Option<RecordGroups> {
         if !joint.checked || added.len() != self.counts.len() {
             return None;
         }
@@ -736,18 +770,16 @@ impl RecordBudget {
                 next
             }
         };
-        let mut any_added = false;
         let mut m_added = 0_u64;
-        let mut touched_chunks = 0_u64;
+        let mut groups = RecordGroups(0);
         let caps = r.capacities();
-        let (a_chunks, a_tail) = added.as_chunks::<8>();
+        let (a_chunks, a_tail) = added.as_chunks::<{ RecordGroups::WIDTH }>();
         for (chunk_idx, chunk) in a_chunks.iter().enumerate() {
             if chunk.iter().fold(0_u64, |acc, &v| acc | v) == 0 {
                 continue;
             }
-            any_added = true;
-            touched_chunks |= 1_u64 << chunk_idx;
-            let base = chunk_idx * 8;
+            groups.0 |= 1_u64 << chunk_idx;
+            let base = chunk_idx * RecordGroups::WIDTH;
             for (offset, &delta) in chunk.iter().enumerate() {
                 if delta == 0 {
                     continue;
@@ -763,10 +795,10 @@ impl RecordBudget {
                 }
             }
         }
-        let tail_base = a_chunks.len() * 8;
+        let tail_base = a_chunks.len() * RecordGroups::WIDTH;
         let tail_any = a_tail.iter().fold(0_u64, |acc, &v| acc | v) != 0;
         if tail_any {
-            any_added = true;
+            groups.0 |= 1_u64 << a_chunks.len();
             for (offset, &delta) in a_tail.iter().enumerate() {
                 if delta == 0 {
                     continue;
@@ -782,7 +814,7 @@ impl RecordBudget {
                 }
             }
         }
-        if any_added
+        if groups.0 != 0
             && self
                 .m_records
                 .checked_add(m_added)
@@ -796,23 +828,9 @@ impl RecordBudget {
             }
             ram.access = next_ram;
         }
-        if any_added {
-            let (c_chunks, c_tail) = self.counts.as_chunks_mut::<8>();
-            while touched_chunks != 0 {
-                let chunk_idx = touched_chunks.trailing_zeros() as usize;
-                touched_chunks &= touched_chunks - 1;
-                for (count, &delta) in c_chunks[chunk_idx].iter_mut().zip(&a_chunks[chunk_idx]) {
-                    *count += delta;
-                }
-            }
-            if tail_any {
-                for (count, &delta) in c_tail.iter_mut().zip(a_tail) {
-                    *count += delta;
-                }
-            }
-            self.m_records += m_added;
-        }
-        Some(any_added)
+        groups.accumulate(&mut self.counts, added);
+        self.m_records += m_added;
+        Some(groups)
     }
 
     pub(super) fn check_added(&self, added: &[u64], stable_bucket: bool) -> Option<u64> {

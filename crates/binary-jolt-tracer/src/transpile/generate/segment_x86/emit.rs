@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     fmt::Write,
 };
@@ -10,10 +11,11 @@ use jolt_riscv::SourceInstructionKind as Kind;
 use tracer::instruction::Instruction;
 
 use super::super::{access::width, segment::SegmentCodegen};
-use super::step::NO_DOMAIN_U32;
+use super::step::{access_flags, NO_DOMAIN_U32};
 use crate::transpile::TranspileError;
 
-pub(super) const X86_MAX_BB_LEN: usize = 16;
+// Bound the amount of interpreter work when a checkpoint splits a block.
+pub(super) const X86_MAX_BB_LEN: usize = 8;
 const MAX_JTAB_SLOTS: usize = 4_000_000;
 const BLOCKS_PER_SHARD: usize = 4096;
 
@@ -27,7 +29,7 @@ const OFF_STORE_WORDS_FAST: i32 = 32;
 const OFF_STORE_SPAN_FAST: i32 = 40;
 const OFF_STORE_REL_BIAS: i32 = 48;
 const OFF_REL_WORD_BIAS: i32 = 56;
-const OFF_MAX_REL: i32 = 64;
+const OFF_EXTRA_SPILL: i32 = 64;
 const OFF_DIRTY_MARKS: i32 = 72;
 const OFF_COUNTS: i32 = 80;
 const OFF_SHADOW_DEPTH: i32 = 88;
@@ -101,18 +103,14 @@ struct PhysReg {
     r8: &'static str,
 }
 
-const PINNED_POOL: [PhysReg; 8] = [
+// r15 holds the highest observed word relative to r14, or -1 before the first access.
+// The C helpers preserve it across calls. Changes to the RAM window rebase it.
+const PINNED_POOL: [PhysReg; 7] = [
     PhysReg {
         r64: "rbx",
         r32: "ebx",
         r16: "bx",
         r8: "bl",
-    },
-    PhysReg {
-        r64: "r15",
-        r32: "r15d",
-        r16: "r15w",
-        r8: "r15b",
     },
     PhysReg {
         r64: "rsi",
@@ -174,29 +172,19 @@ impl RegMap {
                 }
             }
         }
-        // Slight tie-breaker for RISC-V ABI workhorses when counts are equal.
-        let priority = |r: usize| -> u64 {
-            match r {
-                2 => 8,       // sp
-                10..=15 => 6, // a0..a5
-                1 => 5,       // ra
-                8 | 9 => 4,   // s0..s1
-                5..=7 => 3,   // t0..t2
-                _ => 0,
-            }
-        };
+        // Static counts underweight the temporaries in the guest dispatch loop.
         let mut regs: Vec<usize> = (1..32).collect();
-        regs.sort_by(|&a, &b| {
-            counts[b]
-                .cmp(&counts[a])
-                .then_with(|| priority(b).cmp(&priority(a)))
-                .then_with(|| a.cmp(&b))
+        regs.sort_by_key(|&r| {
+            let hot = matches!(r, 2 | 5..=7 | 10 | 11 | 13 | 17);
+            Reverse((hot && counts[r] != 0, counts[r]))
         });
 
         let mut locs = [RegLoc::Zero; 32];
         for (rank, &r) in regs.iter().enumerate() {
-            locs[r] = if rank < 8 {
-                RegLoc::Pinned(PINNED_POOL[rank])
+            locs[r] = if let Some(&reg) = PINNED_POOL.get(rank) {
+                RegLoc::Pinned(reg)
+            } else if rank == PINNED_POOL.len() {
+                RegLoc::Spilled(OFF_EXTRA_SPILL)
             } else if rank < 24 {
                 // 16 hot spilled registers in [rbp - 128 .. rbp - 8] (disp8).
                 RegLoc::Spilled(-128 + ((rank - 8) as i32) * 8)
@@ -1341,8 +1329,6 @@ fn emit_binary_multiply(
 
 fn cold_load_helper(kind: Kind) -> &'static str {
     match kind {
-        Kind::LBU => "jolt_x86_cold_load_lbu",
-        Kind::LB => "jolt_x86_cold_load_lb",
         Kind::LHU => "jolt_x86_cold_load_lhu",
         Kind::LH => "jolt_x86_cold_load_lh",
         Kind::LWU => "jolt_x86_cold_load_lwu",
@@ -1364,7 +1350,6 @@ fn reg64_to_32(reg: &str) -> Option<&'static str> {
         "r9" => Some("r9d"),
         "r10" => Some("r10d"),
         "r11" => Some("r11d"),
-        "r15" => Some("r15d"),
         _ => None,
     }
 }
@@ -1372,7 +1357,7 @@ fn reg64_to_32(reg: &str) -> Option<&'static str> {
 fn is_gpr32(reg: &str) -> bool {
     matches!(
         reg,
-        "eax" | "ebx" | "ecx" | "edx" | "esi" | "edi" | "r8d" | "r9d" | "r10d" | "r11d" | "r15d"
+        "eax" | "ebx" | "ecx" | "edx" | "esi" | "edi" | "r8d" | "r9d" | "r10d" | "r11d"
     )
 }
 
@@ -1503,6 +1488,11 @@ fn peephole_block(block: &str, out: &mut String) {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_max_word(out: &mut String, word: &str) {
+    writeln!(out, "cmp {word},r15\ncmovg r15,{word}").unwrap();
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "all static instruction facts for one load"
@@ -1531,13 +1521,12 @@ fn emit_load(
         emit_ea(out, rs1, imm, 0);
         writeln!(
             out,
-            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             cmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:",
+            "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}",
             mem64(OFF_LOAD_LO),
             mem64(OFF_LOAD_WORDS),
-            mem64(OFF_MAX_REL),
         )
         .unwrap();
+        emit_max_word(out, "rax");
         match rd {
             RegLoc::Pinned(p) => {
                 writeln!(
@@ -1566,8 +1555,11 @@ fn emit_load(
             mem64(OFF_LOAD_SPAN),
         )
         .unwrap();
-        if w > 1 || !matches!(rd, RegLoc::Zero) {
+        if w > 1 {
             out.push_str("mov ecx,eax\nand ecx,7\n");
+        } else if !matches!(rd, RegLoc::Zero) {
+            // SHRX uses only six bits. Both window bases are word aligned.
+            out.push_str("mov ecx,eax\n");
         }
         if w == 2 {
             if allow_misaligned {
@@ -1582,13 +1574,13 @@ fn emit_load(
                 writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
             }
         }
-        writeln!(
-            out,
-            "shr rax,3\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
+        out.push_str("shr rax,3\n");
+        emit_max_word(out, "rax");
+        out.push_str("mov rdx,[r14+rax*8]\n");
+        if w == 1 && domain.is_none() {
+            writeln!(out, ".L_byte_{id}:").unwrap();
+        }
+        out.push_str("mov [r13],rdx\nadd r13,8\n");
         if !matches!(rd, RegLoc::Zero) {
             out.push_str("shl ecx,3\nshrx rdx,rdx,rcx\n");
             match (w, signed) {
@@ -1612,15 +1604,23 @@ fn emit_load(
     }
 
     // Cold stubs in `.text.unlikely` and descriptor in `.rodata`.
-    writeln!(
-        cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
-         .L_cold_{id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_cold_{id}:").unwrap();
+    if w == 1 && domain.is_none() {
+        // The cached advice span excludes partial words. Until a RAM access
+        // establishes a higher maximum the general path must observe the word.
+        writeln!(
+            cold,
+            "add rax,{}\nsub rax,{}\ncmp rax,{}\njae 1f\ntest r15,r15\njs 1f\n\
+             mov ecx,eax\nand rax,-8\nadd rax,{}\nmov rdx,[rax]\njmp .L_byte_{id}\n1:",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_IO0_LO),
+            mem64(OFF_IO0_SPAN),
+            mem64(OFF_IO0_PTR),
+        )
+        .unwrap();
+    }
     emit_load_reg(cold, "rax", "eax", rs1);
-    if domain.is_none() {
+    if w > 1 && domain.is_none() {
         let helper = cold_load_helper(kind);
         writeln!(cold, "lea rcx,[rip+.L_desc_{id}]\ncall {helper}").unwrap();
     } else {
@@ -1646,8 +1646,13 @@ fn emit_load(
 // CF from cmp(word, 1) is [word == 0]. Accumulate old_zero - new_zero
 // in rcx across a whole run. Keep each tape write before its possibly aliased SD.
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
+fn emit_sd_preimage(out: &mut String, slot: &str, dst: &str) {
     writeln!(out, "mov rdx,{slot}\nmov {dst},rdx\ncmp rdx,1").unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
+    emit_sd_preimage(out, slot, dst);
     let value = match src {
         RegLoc::Zero => {
             writeln!(out, "mov qword ptr {slot},0\nadc rcx,-1").unwrap();
@@ -1659,6 +1664,11 @@ fn emit_sd_word(out: &mut String, slot: &str, dst: &str, src: RegLoc) {
             "rdx"
         }
     };
+    emit_sd_update(out, slot, value);
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_sd_update(out: &mut String, slot: &str, value: &str) {
     writeln!(
         out,
         "mov {slot},{value}\nadc rcx,0\ncmp {value},1\nsbb rcx,0"
@@ -1718,14 +1728,14 @@ fn emit_store(
         writeln!(
             out,
             "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_cold_{id}\n\
-             add rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             xor ecx,ecx",
+             add rax,{}",
             mem64(OFF_STORE_LO_FAST),
             mem64(OFF_STORE_WORDS_FAST),
             mem64(OFF_STORE_REL_BIAS),
-            mem64(OFF_MAX_REL),
         )
         .unwrap();
+        emit_max_word(out, "rax");
+        out.push_str("xor ecx,ecx\n");
         emit_sd_word(out, "[r14+rax*8]", "[r13]", rs2);
         out.push_str("add r13,8\n");
     } else {
@@ -1750,13 +1760,11 @@ fn emit_store(
                 writeln!(out, "test ecx,3\njnz .L_cold_{id}").unwrap();
             }
         }
+        writeln!(out, "shr rax,3\nadd rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+        emit_max_word(out, "rax");
         writeln!(
             out,
-            "shr rax,3\nadd rax,{}\ncmp rax,{}\njg .L_max_{id}\n.L_amax_{id}:\n\
-             mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\n\
-             mov {},rax\nshl ecx,3",
-            mem64(OFF_STORE_REL_BIAS),
-            mem64(OFF_MAX_REL),
+            "mov rdx,[r14+rax*8]\nmov [r13],rdx\nadd r13,8\nmov {},rax\nshl ecx,3",
             mem64(OFF_LOADED),
         )
         .unwrap();
@@ -1791,13 +1799,7 @@ fn emit_store(
     emit_count(out, domain);
     writeln!(out, ".L_adone_{id}:").unwrap();
 
-    writeln!(
-        cold,
-        ".L_max_{id}:\nmov {},rax\njmp .L_amax_{id}\n\
-         .L_cold_{id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_cold_{id}:").unwrap();
     emit_load_reg(cold, "rax", "eax", rs1);
     emit_load_reg(cold, "rdx", "edx", rs2);
     writeln!(
@@ -1812,6 +1814,144 @@ fn emit_store(
         imm as i32
     )
     .unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_run_bounds(
+    out: &mut String,
+    base: RegLoc,
+    min: i64,
+    span: u64,
+    lo: i32,
+    words: i32,
+    miss: &str,
+) {
+    emit_ea(out, base, min, 0);
+    writeln!(
+        out,
+        "sub rax,{}\nror rax,3\ncmp rax,{}\njae {miss}",
+        mem64(lo),
+        mem64(words)
+    )
+    .unwrap();
+    if span != 0 {
+        writeln!(
+            out,
+            "lea rcx,[rax+{span}]\ncmp rcx,{}\njae {miss}",
+            mem64(words)
+        )
+        .unwrap();
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_store_bounds(out: &mut String, base: RegLoc, min: i64, span: u64, miss: &str) {
+    emit_run_bounds(
+        out,
+        base,
+        min,
+        span,
+        OFF_STORE_LO_FAST,
+        OFF_STORE_WORDS_FAST,
+        miss,
+    );
+    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
+    if span != 0 {
+        writeln!(
+            out,
+            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span}]\n\
+             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne {miss}",
+            mem64(OFF_REL_WORD_BIAS),
+        )
+        .unwrap();
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_copy_run(
+    out: &mut String,
+    tail: &[(usize, &Instruction)],
+    segment: &SegmentCodegen,
+    regmap: &RegMap,
+    is_native_call: &impl Fn(&Instruction) -> bool,
+) -> usize {
+    let (pairs, _) = tail.as_chunks::<2>();
+    if pairs.len() < 3 {
+        return 0;
+    }
+    let (id, first) = tail[0];
+    let load = first.source_instruction().row().operands;
+    let store = tail[1].1.source_instruction().row().operands;
+    let tmp = load.rd.unwrap_or(0);
+    if tmp == 0 || load.rs1 == Some(tmp) || store.rs1 == Some(tmp) {
+        return 0;
+    }
+    let mut min = load.imm as i64;
+    let mut max = min;
+    let mut count = 0;
+    for &[(_, ld), (_, sd)] in pairs {
+        let l = ld.source_instruction().row().operands;
+        let s = sd.source_instruction().row().operands;
+        let offset = l.imm as i64;
+        if ld.source_instruction().kind() != Kind::LD
+            || sd.source_instruction().kind() != Kind::SD
+            || is_native_call(ld)
+            || is_native_call(sd)
+            || segment.domain(ld.address()).is_some()
+            || segment.domain(sd.address()).is_some()
+            || l.rd != Some(tmp)
+            || s.rs2 != Some(tmp)
+            || l.rs1 != load.rs1
+            || s.rs1 != store.rs1
+            || l.imm != s.imm
+            || offset % 8 != 0
+            || !(-2048..=2040).contains(&offset)
+        {
+            break;
+        }
+        min = min.min(offset);
+        max = max.max(offset);
+        count += 1;
+    }
+    if count < 3 {
+        return 0;
+    }
+
+    // Both guards precede all mutations. Stores span at most two dirty pages
+    // and one census bin. A jump into the run enters the scalar code below.
+    let miss = format!(".L_copy_miss_{id}");
+    let span = ((max - min) / 8) as u64;
+    emit_run_bounds(
+        out,
+        regmap.loc(load.rs1.unwrap_or(0)),
+        min,
+        span,
+        OFF_LOAD_LO,
+        OFF_LOAD_WORDS,
+        &miss,
+    );
+    out.push_str("movq xmm0,rax\n");
+    emit_store_bounds(out, regmap.loc(store.rs1.unwrap_or(0)), min, span, &miss);
+    writeln!(
+        out,
+        "movq rdx,xmm0\nmov rcx,rax\ncmp rcx,rdx\ncmovb rcx,rdx\n\
+        add rcx,{span}\ncmp rcx,r15\ncmovg r15,rcx\nxor ecx,ecx\n\
+        movq xmm0,r12\nlea r12,[r14+rdx*8]"
+    )
+    .unwrap();
+    for (i, pair) in pairs[..count].iter().enumerate() {
+        let offset = pair[0].1.source_instruction().row().operands.imm as i64 - min;
+        let slot = format!("[r14+rax*8+{offset}]");
+        // Preserve CF across the source read. Earlier stores can alias this load.
+        emit_sd_preimage(out, &slot, &format!("[r13+{}]", i * 16 + 8));
+        writeln!(out, "mov rdx,[r12+{offset}]\nmov [r13+{}],rdx", i * 16).unwrap();
+        emit_sd_update(out, &slot, "rdx");
+    }
+    emit_store_reg(out, regmap.loc(tmp), "rdx");
+    writeln!(out, "movq r12,xmm0\nadd r13,{}", count * 16).unwrap();
+    emit_store_census(out, span);
+    writeln!(out, ".pushsection .text.unlikely,\"ax\",@progbits\n{miss}:").unwrap();
+    count * 2
 }
 
 #[expect(
@@ -1830,35 +1970,21 @@ fn emit_ld_run(
     max_imm: i64,
     segment: &SegmentCodegen,
     regmap: &RegMap,
+    allow_misaligned: bool,
 ) {
     let first_id = run[0].0;
     let span_words = ((max_imm - min_imm) / 8) as u64;
-    emit_ea(out, rs1, min_imm, 0);
-    writeln!(
+    emit_run_bounds(
         out,
-        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rld_cold_{first_id}",
-        mem64(OFF_LOAD_LO),
-        mem64(OFF_LOAD_WORDS),
-    )
-    .unwrap();
-    if span_words != 0 {
-        writeln!(
-            out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rld_cold_{first_id}\n\
-             cmp rcx,{}\njg .L_rld_max_{first_id}",
-            mem64(OFF_LOAD_WORDS),
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-    } else {
-        writeln!(
-            out,
-            "cmp rax,{}\njg .L_rld_max_{first_id}",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
-    }
-    writeln!(out, ".L_rld_amax_{first_id}:\nlea rax,[r14+rax*8]").unwrap();
+        rs1,
+        min_imm,
+        span_words,
+        OFF_LOAD_LO,
+        OFF_LOAD_WORDS,
+        &format!(".L_rld_cold_{first_id}"),
+    );
+    emit_max_word(out, if span_words == 0 { "rax" } else { "rcx" });
+    writeln!(out, "lea rax,[r14+rax*8]\n.L_rld_body_{first_id}:").unwrap();
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -1888,15 +2014,53 @@ fn emit_ld_run(
     }
     writeln!(out, "add r13,{}\n.L_rld_done_{first_id}:", run.len() * 8).unwrap();
 
-    // Cold max update and per-instruction slow-access fallback.
-    let max_src = if span_words != 0 { "rcx" } else { "rax" };
-    writeln!(
-        cold,
-        ".L_rld_max_{first_id}:\nmov {},{max_src}\njmp .L_rld_amax_{first_id}\n\
-         .L_rld_cold_{first_id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_rld_cold_{first_id}:").unwrap();
+    // All offsets are multiples of eight, so a crossing run shares one
+    // byte offset. Loads to x0 can select a different straddle domain.
+    let class = |inst: &Instruction| {
+        let rd = inst.source_instruction().row().operands.rd.unwrap_or(0);
+        segment.access_metadata(inst.address(), Kind::LD, rd) >> 32
+    };
+    let selector = class(run[0].1);
+    if allow_misaligned && run.iter().all(|&(_, inst)| class(inst) == selector) {
+        emit_ea(cold, rs1, min_imm, 0);
+        writeln!(
+            cold,
+            "mov edx,{span_words}\ncall jolt_x86_ld_window\njc .L_rld_scalar_{first_id}\n\
+             test ecx,ecx\njz .L_rld_body_{first_id}"
+        )
+        .unwrap();
+        for (m, &(_, inst)) in run.iter().enumerate() {
+            let o = inst.source_instruction().row().operands;
+            let offset = o.imm as i64 - min_imm;
+            writeln!(
+                cold,
+                "movdqu xmm0,[rax+{offset}]\nmovdqu [r13+{}],xmm0",
+                m * 16
+            )
+            .unwrap();
+            let rd = regmap.loc(o.rd.unwrap_or(0));
+            if !matches!(rd, RegLoc::Zero) {
+                writeln!(cold, "mov rdx,[rax+rcx+{offset}]").unwrap();
+                emit_store_reg(cold, rd, "rdx");
+            }
+        }
+        let count = run.len();
+        writeln!(
+            cold,
+            "add r13,{}\nmov rdx,{}\nmov rdx,[rdx+{OFF_SEG_CENSUS}]\n\
+             add qword ptr [rdx+{OFF_CENSUS_STRADDLES}],{count}\n\
+             lea rax,[rip+jolt_x86_straddle_domains]\nmovzx edx,word ptr [rax+rcx*2+{}]\n\
+             cmp edx,{NO_DOMAIN_U32}\njae .L_rld_done_{first_id}\n\
+             mov rax,{}\nadd qword ptr [rax+rdx*8],{count}\njmp .L_rld_done_{first_id}\n\
+             .L_rld_scalar_{first_id}:",
+            count * 16,
+            mem64(OFF_SEG),
+            selector * 16,
+            mem64(OFF_COUNTS),
+        )
+        .unwrap();
+    }
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rd_u8 = o.rd.unwrap_or(0);
@@ -1942,42 +2106,20 @@ fn emit_sd_run(
 ) {
     let first_id = run[0].0;
     let span_words = ((max_imm - min_imm) / 8) as u64;
-    emit_ea(out, rs1, min_imm, 0);
-    writeln!(
+    emit_store_bounds(
         out,
-        "sub rax,{}\nror rax,3\ncmp rax,{}\njae .L_rsd_cold_{first_id}",
-        mem64(OFF_STORE_LO_FAST),
-        mem64(OFF_STORE_WORDS_FAST),
-    )
-    .unwrap();
+        rs1,
+        min_imm,
+        span_words,
+        &format!(".L_rsd_cold_{first_id}"),
+    );
     if span_words != 0 {
-        writeln!(
-            out,
-            "lea rcx,[rax+{span_words}]\ncmp rcx,{}\njae .L_rsd_cold_{first_id}",
-            mem64(OFF_STORE_WORDS_FAST),
-        )
-        .unwrap();
-    }
-    writeln!(out, "add rax,{}", mem64(OFF_STORE_REL_BIAS)).unwrap();
-    if span_words != 0 {
-        writeln!(
-            out,
-            "mov rdx,rax\nadd rdx,{}\nlea rcx,[rdx+{span_words}]\n\
-             lzcnt rdx,rdx\nlzcnt rcx,rcx\ncmp rdx,rcx\njne .L_rsd_cold_{first_id}\n\
-             lea rcx,[rax+{span_words}]\ncmp rcx,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_REL_WORD_BIAS),
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
+        writeln!(out, "lea rcx,[rax+{span_words}]").unwrap();
+        emit_max_word(out, "rcx");
     } else {
-        writeln!(
-            out,
-            "cmp rax,{}\njg .L_rsd_max_{first_id}",
-            mem64(OFF_MAX_REL),
-        )
-        .unwrap();
+        emit_max_word(out, "rax");
     }
-    writeln!(out, ".L_rsd_amax_{first_id}:\nxor ecx,ecx").unwrap();
+    out.push_str("xor ecx,ecx\n");
     for (m, &(_, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let byte_off = (o.imm as i64) - min_imm;
@@ -1999,15 +2141,7 @@ fn emit_sd_run(
     emit_store_census(out, span_words);
     writeln!(out, ".L_rsd_done_{first_id}:").unwrap();
 
-    // Cold max update and per-instruction slow-access fallback.
-    let max_src = if span_words != 0 { "rcx" } else { "rax" };
-    writeln!(
-        cold,
-        ".L_rsd_max_{first_id}:\nmov {},{max_src}\njmp .L_rsd_amax_{first_id}\n\
-         .L_rsd_cold_{first_id}:",
-        mem64(OFF_MAX_REL),
-    )
-    .unwrap();
+    writeln!(cold, ".L_rsd_cold_{first_id}:").unwrap();
     for (m, &(id, inst)) in run.iter().enumerate() {
         let o = inst.source_instruction().row().operands;
         let rs2 = regmap.loc(o.rs2.unwrap_or(0));
@@ -2121,6 +2255,7 @@ pub(super) fn emit_asm_shards(
 
             let block_slice = &ordinary[start..end];
             let mut j = 0_usize;
+            let mut copy_end = 0;
             while j < block_len {
                 let (index, instruction) = block_slice[j];
                 let source = instruction.source_instruction();
@@ -2151,8 +2286,19 @@ pub(super) fn emit_asm_shards(
                     cold.push_str("jmp jolt_x86_slow_step\n");
                 }
 
+                if j >= copy_end && kind == Kind::LD {
+                    copy_end = j + emit_copy_run(
+                        &mut block_buf,
+                        &block_slice[j..],
+                        segment,
+                        regmap,
+                        &is_native_call,
+                    );
+                }
+
                 // Coalesce runs of consecutive aligned LD or SD sharing one base register.
-                if !is_native_call(instruction)
+                if j >= copy_end
+                    && !is_native_call(instruction)
                     && matches!(kind, Kind::LD | Kind::SD)
                     && domain.is_none()
                     && rs1_u8 != 0
@@ -2203,6 +2349,7 @@ pub(super) fn emit_asm_shards(
                                 max_imm,
                                 segment,
                                 regmap,
+                                allow_misaligned,
                             );
                         } else {
                             emit_sd_run(
@@ -2292,11 +2439,7 @@ pub(super) fn emit_asm_shards(
                     .is_ok_and(|row| row.self_jump_repeats());
 
                 if is_load {
-                    let size = width(kind);
-                    let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
-                    let site = index as u64
-                        | (u64::from(size.trailing_zeros()) << 32)
-                        | (u64::from(signed) << 34);
+                    let site = index as u64 | (u64::from(access_flags(kind)) << 32);
                     let meta = segment.access_metadata(pc, kind, rd_u8);
                     emit_load(
                         &mut block_buf,
@@ -2319,9 +2462,7 @@ pub(super) fn emit_asm_shards(
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
                     }
                 } else if is_store {
-                    let size = width(kind);
-                    let site =
-                        index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
+                    let site = index as u64 | (u64::from(access_flags(kind)) << 32);
                     let meta = segment.access_metadata(pc, kind, 0);
                     emit_store(
                         &mut block_buf,
@@ -2339,6 +2480,13 @@ pub(super) fn emit_asm_shards(
                         allow_misaligned,
                         domain,
                     );
+                    if j == copy_end {
+                        writeln!(
+                            block_buf,
+                            "jmp .L_copy_done_{index}\n.popsection\n.L_copy_done_{index}:"
+                        )
+                        .unwrap();
+                    }
                     if is_last {
                         writeln!(block_buf, "sub r12,{block_len}").unwrap();
                         emit_edge(&mut block_buf, fallthrough, next_block_pc, block_starts);
@@ -2523,6 +2671,59 @@ pub(super) fn emit_asm_shards(
     Ok((dispatch, shards))
 }
 
+// The descriptor selects the table row, and rcx holds the byte offset. Clobbers r10 and r11.
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_crossing_count(s: &mut String) {
+    writeln!(
+        s,
+        "mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
+         mov r10,{}\nmov r10d,[r10+12]\nlea r10,[rcx+r10*8]\n\
+         lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
+         cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
+         mov r11,{}\ninc qword ptr [r11+r10*8]\n2:",
+        mem64(OFF_SEG),
+        mem64(OFF_COLD_DESC),
+        mem64(OFF_COUNTS),
+    )
+    .unwrap();
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn emit_crossing_store(s: &mut String) {
+    // Both words must fit the cached writable window before any observation changes.
+    writeln!(
+        s,
+        ".L_cross_store:\nsub r8,{}\njb .L_cold_to_c\nshr r8,3\n\
+         lea rax,[r8+1]\ncmp rax,{}\njae .L_cold_to_c\n\
+         add r8,{}\nlea rax,[r8+1]\ncmp rax,r15\ncmovg r15,rax\n\
+         lea r9,[r14+r8*8]\nmov eax,r11d",
+        mem64(OFF_STORE_LO_FAST),
+        mem64(OFF_STORE_WORDS_FAST),
+        mem64(OFF_STORE_REL_BIAS),
+    )
+    .unwrap();
+    emit_crossing_count(s);
+
+    // BZHI keeps all bits for SD. The high part shifts by (-8 * offset) mod 64.
+    writeln!(
+        s,
+        "shl eax,3\nmov rdx,-1\nbzhi rax,rdx,rax\nmov rdx,{}\nand rdx,rax\n\
+         shl ecx,3\nshlx r10,rax,rcx\nandn r10,r10,[r9]\nshlx r11,rdx,rcx\nor r10,r11\n\
+         neg ecx\nshrx rax,rax,rcx\nandn r11,rax,[r9+8]\nshrx rdx,rdx,rcx\nor r11,rdx",
+        mem64(OFF_COLD_B),
+    )
+    .unwrap();
+    // Adjacent words may be on different dirty pages or have different address widths.
+    for (word, value) in [(0, "r10"), (1, "r11")] {
+        let slot = format!("[r9+{}]", word * 8);
+        writeln!(s, "lea rax,[r8+{word}]\nxor ecx,ecx").unwrap();
+        emit_sd_preimage(s, &slot, &format!("[r13+{}]", word * 8));
+        emit_sd_update(s, &slot, value);
+        emit_store_census(s, 0);
+    }
+    s.push_str("add r13,16\njmp .L_cold_fast_ret\n");
+}
+
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 fn emit_dispatch_asm(
     ordinary: &[(usize, &Instruction)],
@@ -2695,14 +2896,13 @@ fn emit_dispatch_asm(
          mov eax,1\njmp jolt_x86_exit\n",
     );
 
-    // jolt_x86_flush_max: flushes OFF_MAX_REL into node->max_address (clobbers rax, rdx).
+    // jolt_x86_flush_max: flushes r15 into node->max_address (clobbers rax, rdx).
     writeln!(
         s,
         ".globl jolt_x86_flush_max\n.hidden jolt_x86_flush_max\njolt_x86_flush_max:\n\
-         mov rax,{}\ntest rax,rax\njs 1f\n\
+         mov rax,r15\ntest rax,rax\njs 1f\n\
          shl rax,3\nadd rax,{}\n\
          mov rdx,{}\ncmp rax,[rdx+{}]\njbe 1f\nmov [rdx+{}],rax\n1:\nret",
-        mem64(OFF_MAX_REL),
         mem64(OFF_LOAD_LO),
         mem64(OFF_BASE),
         off.max_addr,
@@ -2748,8 +2948,8 @@ fn emit_dispatch_asm(
          mov {},r10\n\
          .L_ro_max:\n\
          mov rax,[rdx+{}]\ncmp rax,rcx\njb .L_ro_max_neg\n\
-         sub rax,rcx\nshr rax,3\nmov {},rax\njmp .L_ro_io0\n\
-         .L_ro_max_neg:\nmov {},-1\n\
+         sub rax,rcx\nshr rax,3\nmov r15,rax\njmp .L_ro_io0\n\
+         .L_ro_max_neg:\nmov r15,-1\n\
          .L_ro_io0:\n\
          mov r10,[r9+{OFF_SEG_IO0}]\ntest r10,r10\njz .L_ro_io0_empty\n\
          mov r11,[r9+{}+8]\n\
@@ -2782,8 +2982,6 @@ fn emit_dispatch_asm(
         mem64(OFF_STORE_SPAN_FAST),
         mem64(OFF_STORE_WORDS_FAST),
         off.max_addr,
-        mem64(OFF_MAX_REL),
-        mem64(OFF_MAX_REL),
         OFF_SEG_IO0,
         OFF_SEG_IO0,
         off.min_addr,
@@ -2814,14 +3012,32 @@ fn emit_dispatch_asm(
          movdqa xmm0,xmm2\nret\n",
     );
 
+    if allow_misaligned {
+        // rax is the lowest guest address and rdx the span in words. Return
+        // the first complete word and byte offset, or carry before any update.
+        writeln!(
+            s,
+            ".globl jolt_x86_ld_window\n.hidden jolt_x86_ld_window\njolt_x86_ld_window:\n\
+             mov ecx,eax\nand ecx,7\nsub rax,{0}\njb .L_ld_window_io\n\
+             test ecx,ecx\njz .L_ld_window_miss\nshr rax,3\nlea rdx,[rax+rdx+1]\n\
+             cmp rdx,{1}\njae .L_ld_window_miss\ncmp rdx,r15\ncmovg r15,rdx\n\
+             lea rax,[r14+rax*8]\nclc\nret\n\
+             .L_ld_window_io:\nadd rax,{0}\nsub rax,{2}\njb .L_ld_window_miss\n\
+             lea rdx,[rdx*8+7]\nadd rdx,rax\njc .L_ld_window_miss\n\
+             cmp rdx,{3}\njae .L_ld_window_miss\ncmp r15,0\njl .L_ld_window_miss\n\
+             and rax,-8\nadd rax,{4}\nclc\nret\n.L_ld_window_miss:\nstc\nret",
+            mem64(OFF_LOAD_LO),
+            mem64(OFF_LOAD_WORDS),
+            mem64(OFF_IO0_LO),
+            mem64(OFF_IO0_SPAN),
+            mem64(OFF_IO0_PTR),
+        )
+        .unwrap();
+    }
+
     // Specialized zero-spill cold load helpers for `domain.is_none()` loads.
     // Use only scratch regs (`rax`, `rcx`, `rdx`) for L1 Zicclsm RAM straddles and L2 `io_regions[0]`.
-    s.push_str(
-        ".L_cl_fb:\n\
-         xor edx,edx\n\
-         jmp jolt_x86_cold_access\n\
-         .L_cl_fb_saved:\n",
-    );
+    s.push_str(".L_cl_fb_saved:\n");
     writeln!(
         s,
         "mov rax,{}\nmov rcx,{}\nxor edx,edx\njmp jolt_x86_cold_access",
@@ -2829,38 +3045,6 @@ fn emit_dispatch_asm(
         mem64(OFF_COLD_DESC),
     )
     .unwrap();
-    for (name, ext) in [("lbu", "movzx edx,dl"), ("lb", "movsx rdx,dl")] {
-        writeln!(
-            s,
-            ".globl jolt_x86_cold_load_{name}\n\
-             .hidden jolt_x86_cold_load_{name}\n\
-             jolt_x86_cold_load_{name}:\n\
-             movsxd rdx,dword ptr [rcx+24]\n\
-             add rdx,rax\n\
-             sub rdx,{}\n\
-             cmp rdx,{}\n\
-             jae .L_cl_fb\n\
-             cmp {},0\n\
-             jl .L_cl_fb\n\
-             mov rax,rdx\n\
-             and rax,-8\n\
-             add rax,{}\n\
-             mov rax,[rax]\n\
-             mov [r13],rax\n\
-             add r13,8\n\
-             and edx,7\n\
-             shl edx,3\n\
-             mov ecx,edx\n\
-             shrx rdx,rax,rcx\n\
-             {ext}\n\
-             ret",
-            mem64(OFF_IO0_LO),
-            mem64(OFF_IO0_SPAN),
-            mem64(OFF_MAX_REL),
-            mem64(OFF_IO0_PTR),
-        )
-        .unwrap();
-    }
     for (name, w, ext) in [
         ("lhu", 2_u32, "movzx edx,dx\n"),
         ("lh", 2_u32, "movsx rdx,dx\n"),
@@ -2882,48 +3066,34 @@ fn emit_dispatch_asm(
         )
         .unwrap();
         if allow_misaligned {
-            let straddle_chk = match w {
-                2 => "cmp ecx,7\njne .L_cl_fb_saved",
-                4 => "cmp ecx,4\njbe .L_cl_fb_saved",
-                8 => "test ecx,ecx\njz .L_cl_fb_saved",
-                _ => unreachable!(),
-            };
+            // Both words must be readable before the unaligned value and its tape
+            // pair can share a base. Partial advice words need the zero-padding path.
             writeln!(
                 s,
                 "mov rax,rdx\n\
                  sub rax,{}\n\
                  jb .L_cl_io_{name}\n\
-                 cmp rax,{}\n\
-                 jae .L_cl_fb_saved\n\
-                 lea rcx,[rax+{w}]\n\
-                 cmp rcx,{}\n\
-                 ja .L_cl_fb_saved\n\
                  mov ecx,eax\n\
                  and ecx,7\n\
-                 {straddle_chk}\n\
+                 cmp ecx,{}\n\
+                 jbe .L_cl_fb_saved\n\
                  shr rax,3\n\
                  lea rdx,[rax+1]\n\
                  cmp rdx,{}\n\
-                 jle 1f\n\
-                 mov {},rdx\n\
-                 1:\n\
-                 mov rdx,[r14+rax*8+8]\n\
-                 mov rax,[r14+rax*8]\n\
-                 mov [r13],rax\n\
-                 mov [r13+8],rdx\n\
+                 jae .L_cl_fb_saved\n\
+                 cmp rdx,r15\ncmovg r15,rdx\n\
+                 lea rax,[r14+rax*8]\n\
+                 .L_cl_pair_{name}:\n\
+                 movdqu xmm0,[rax]\n\
+                 movq xmm1,[rax+rcx]\n\
+                 movdqu [r13],xmm0\n\
                  add r13,16\n\
-                 shl ecx,3\n\
-                 shrd rax,rdx,cl\n\
-                 mov {},rax\n\
-                 shr ecx,3\n\
                  mov rdx,{}\n\
                  mov rdx,[rdx+{OFF_SEG_CENSUS}]\n\
                  inc qword ptr [rdx+{OFF_CENSUS_STRADDLES}]\n\
                  mov rdx,{}\n\
-                 mov rdx,[rdx+8]\n\
-                 shr rdx,32\n\
-                 shl rdx,3\n\
-                 add rdx,rcx\n\
+                 mov edx,[rdx+12]\n\
+                 lea rdx,[rcx+rdx*8]\n\
                  lea rax,[rip+jolt_x86_straddle_domains]\n\
                  movzx edx,word ptr [rax+rdx*2]\n\
                  cmp edx,{NO_DOMAIN_U32}\n\
@@ -2931,48 +3101,55 @@ fn emit_dispatch_asm(
                  mov rax,{}\n\
                  inc qword ptr [rax+rdx*8]\n\
                  2:\n\
-                 mov rdx,{}\n\
+                 movq rdx,xmm1\n\
                  {ext}ret",
                 mem64(OFF_LOAD_LO),
-                mem64(OFF_LOAD_SPAN),
-                mem64(OFF_LOAD_SPAN),
-                mem64(OFF_MAX_REL),
-                mem64(OFF_MAX_REL),
-                mem64(OFF_LOADED),
+                8 - w,
+                mem64(OFF_LOAD_WORDS),
                 mem64(OFF_SEG),
                 mem64(OFF_COLD_DESC),
                 mem64(OFF_COUNTS),
-                mem64(OFF_LOADED),
             )
             .unwrap();
         }
-        let io_align_chk = match (w, allow_misaligned) {
-            (8, _) => "test ecx,ecx\njnz .L_cl_fb_saved",
-            (4, true) => "cmp ecx,4\nja .L_cl_fb_saved",
-            (4, false) => "test ecx,3\njnz .L_cl_fb_saved",
-            (2, true) => "cmp ecx,6\nja .L_cl_fb_saved",
-            (2, false) => "test ecx,1\njnz .L_cl_fb_saved",
-            _ => unreachable!(),
-        };
         writeln!(
             s,
             ".L_cl_io_{name}:\n\
              mov ecx,edx\n\
              and ecx,7\n\
-             {io_align_chk}\n\
              sub rdx,{}\n\
              cmp rdx,{}\n\
              jae .L_cl_fb_saved\n\
-             cmp {},0\n\
+             cmp r15,0\n\
              jl .L_cl_fb_saved\n\
-             and rdx,-8\n\
-             add rdx,{}\n\
-             mov rdx,[rdx]\n\
-             mov [r13],rdx\n\
-             add r13,8",
+             and rdx,-8",
             mem64(OFF_IO0_LO),
             mem64(OFF_IO0_SPAN),
-            mem64(OFF_MAX_REL),
+        )
+        .unwrap();
+        if allow_misaligned {
+            writeln!(
+                s,
+                "cmp ecx,{}\n\
+                 jbe 3f\n\
+                 lea rax,[rdx+8]\n\
+                 cmp rax,{}\n\
+                 jae .L_cl_fb_saved\n\
+                 mov rax,rdx\n\
+                 add rax,{}\n\
+                 jmp .L_cl_pair_{name}\n\
+                 3:",
+                8 - w,
+                mem64(OFF_IO0_SPAN),
+                mem64(OFF_IO0_PTR),
+            )
+            .unwrap();
+        } else {
+            writeln!(s, "test ecx,{}\njnz .L_cl_fb_saved", w - 1).unwrap();
+        }
+        writeln!(
+            s,
+            "add rdx,{}\nmov rdx,[rdx]\nmov [r13],rdx\nadd r13,8",
             mem64(OFF_IO0_PTR),
         )
         .unwrap();
@@ -2984,8 +3161,6 @@ fn emit_dispatch_asm(
     }
 
     // jolt_x86_cold_access: rax = a, rdx = b, rcx = &X86AccessDesc -> rdx = loaded (or exits on error)
-    // Pure-asm fast paths handle Zicclsm RAM straddle loads, io_regions[0] aligned loads,
-    // and .data/.bss non-straddling stores without spilling to C.
     writeln!(
         s,
         ".globl jolt_x86_cold_access\n.hidden jolt_x86_cold_access\njolt_x86_cold_access:\n\
@@ -3012,26 +3187,16 @@ fn emit_dispatch_asm(
              cmp r10,{}\njae .L_cold_to_c\n\
              lea rax,[r10+r11]\ncmp rax,{}\nja .L_cold_to_c\n\
              mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\njbe .L_cold_to_c\n\
-             shr r10,3\nlea rax,[r10+1]\ncmp rax,{}\njle 1f\nmov {},rax\n1:\n\
+             shr r10,3\nlea rax,[r10+1]\ncmp rax,r15\ncmovg r15,rax\n\
              mov rax,[r14+r10*8]\nmov rdx,[r14+r10*8+8]\n\
-             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16\n\
-             mov r10,{}\nmov r10,[r10+{OFF_SEG_CENSUS}]\ninc qword ptr [r10+{OFF_CENSUS_STRADDLES}]\n\
-             mov r10,{}\nmov r10,[r10+8]\nshr r10,32\nshl r10,3\nadd r10,rcx\n\
-             lea r11,[rip+jolt_x86_straddle_domains]\nmovzx r10d,word ptr [r11+r10*2]\n\
-             cmp r10d,{NO_DOMAIN_U32}\njae 2f\n\
-             mov r11,{}\ninc qword ptr [r11+r10*8]\n2:\n\
-             shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\n\
-             jmp .L_cold_extract",
+             mov [r13],rax\nmov [r13+8],rdx\nadd r13,16",
             mem64(OFF_LOAD_LO),
             mem64(OFF_LOAD_SPAN),
             mem64(OFF_LOAD_SPAN),
-            mem64(OFF_MAX_REL),
-            mem64(OFF_MAX_REL),
-            mem64(OFF_SEG),
-            mem64(OFF_COLD_DESC),
-            mem64(OFF_COUNTS),
         )
         .unwrap();
+        emit_crossing_count(&mut s);
+        s.push_str("shl ecx,3\nshrd rax,rdx,cl\nmov rdx,rax\njmp .L_cold_extract\n");
     }
     // Sub-case L2: io_regions[0] non-straddling load via frame-cached bounds.
     s.push_str(".L_cold_try_io:\n");
@@ -3042,7 +3207,7 @@ fn emit_dispatch_asm(
         s,
         "mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cold_to_c\n\
          mov rax,r8\nsub rax,{}\ncmp rax,{}\njae .L_cold_to_c\n\
-         cmp {},0\njl .L_cold_to_c\n\
+         cmp r15,0\njl .L_cold_to_c\n\
          and rax,-8\n\
          mov r10,{}\nmov rdx,[r10+rax]\n\
          mov [r13],rdx\nadd r13,8\n\
@@ -3061,7 +3226,6 @@ fn emit_dispatch_asm(
          mov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\nret",
         mem64(OFF_IO0_LO),
         mem64(OFF_IO0_SPAN),
-        mem64(OFF_MAX_REL),
         mem64(OFF_IO0_PTR),
         mem64(OFF_COLD_DESC),
         mem64(OFF_COUNTS),
@@ -3072,15 +3236,16 @@ fn emit_dispatch_asm(
     )
     .unwrap();
 
-    // Sub-case S1: .data/.bss non-straddling store.
     s.push_str(".L_cold_store:\n");
-    if !allow_misaligned {
-        s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\n");
+    if allow_misaligned {
+        s.push_str("mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cross_store\n");
+    } else {
+        s.push_str("lea eax,[r11-1]\ntest r8d,eax\njnz .L_cold_to_c\nmov ecx,r8d\nand ecx,7\n");
     }
+    // Non-crossing store to .data or .bss.
     writeln!(
         s,
-        "mov ecx,r8d\nand ecx,7\nlea eax,[rcx+r11]\ncmp eax,8\nja .L_cold_to_c\n\
-         mov r10,{}\ncmp r8,[r10+{OFF_SEG_DATA_LO}]\njb .L_cold_to_c\n\
+        "mov r10,{}\ncmp r8,[r10+{OFF_SEG_DATA_LO}]\njb .L_cold_to_c\n\
          cmp r8,[r10+{OFF_SEG_DATA_HI}]\njae .L_cold_to_c\n\
          mov rdx,r8\nand rdx,-8\n\
          mov rax,{}\ncmp rdx,[rax+{}]\njb .L_cold_to_c\n\
@@ -3124,7 +3289,10 @@ fn emit_dispatch_asm(
     )
     .unwrap();
 
-    // C fallback for all remaining cold accesses (min_address drops, io tails, straddle stores, faults).
+    if allow_misaligned {
+        emit_crossing_store(&mut s);
+    }
+    // The general handler also updates the cached window after a new minimum address.
     writeln!(
         s,
         ".L_cold_to_c:\n\
@@ -3185,8 +3353,7 @@ fn emit_dispatch_asm(
          mov rax,[rdx+{}]\ncmp rax,{}\njne .L_port_refresh\n\
          mov rax,[rdx+{}]\ncmp rax,{}\njne .L_port_refresh\n\
          mov rax,[rdx+{}]\nmov rcx,{}\ncmp rax,rcx\njb .L_port_after_obs\n\
-         sub rax,rcx\nshr rax,3\ncmp rax,{}\njle .L_port_after_obs\n\
-         mov {},rax\njmp .L_port_after_obs\n\
+         sub rax,rcx\nshr rax,3\ncmp rax,r15\ncmovg r15,rax\njmp .L_port_after_obs\n\
          .L_port_refresh:\n\
          call jolt_x86_refresh_obs\n\
          .L_port_after_obs:\n\
@@ -3224,8 +3391,6 @@ fn emit_dispatch_asm(
         mem64(OFF_COLD_B),
         off.max_addr,
         mem64(OFF_LOAD_LO),
-        mem64(OFF_MAX_REL),
-        mem64(OFF_MAX_REL),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),
         mem64(OFF_SAVE_REGS + 16),
@@ -3279,8 +3444,8 @@ fn emit_dispatch_asm(
          mov rax,[rdx+{}]\ncmp rax,{}\njne .L_step_refresh\n\
          mov rax,[rdx+{}]\ncmp rax,{}\njne .L_step_refresh\n\
          mov rax,[rdx+{}]\nmov rcx,{}\ncmp rax,rcx\njb .L_step_max_neg\n\
-         sub rax,rcx\nshr rax,3\nmov {},rax\njmp .L_step_after_obs\n\
-         .L_step_max_neg:\nmov {},-1\njmp .L_step_after_obs\n\
+         sub rax,rcx\nshr rax,3\nmov r15,rax\njmp .L_step_after_obs\n\
+         .L_step_max_neg:\nmov r15,-1\njmp .L_step_after_obs\n\
          .L_step_refresh:\ncall jolt_x86_refresh_obs\n\
          .L_step_after_obs:\n\
          mov rdx,{}\nmov rcx,[rdx+256]",
@@ -3308,8 +3473,6 @@ fn emit_dispatch_asm(
         mem64(OFF_COLD_B),
         off.max_addr,
         mem64(OFF_LOAD_LO),
-        mem64(OFF_MAX_REL),
-        mem64(OFF_MAX_REL),
         mem64(OFF_STATE),
     )
     .unwrap();
@@ -3396,7 +3559,7 @@ fn emit_dispatch_asm(
          mov rdx,{}\nmov rax,[rdx+{OFF_SEG_COUNTS}]\nmov {},rax\n\
          mov rax,[rdx+{OFF_SEG_CENSUS}]\nadd rax,{nz_off}\nmov {},rax\n\
          mov rdx,{}\nmov r12,{}\nmov rax,[rdx+{}]\nsub rax,r12\nmov {},rax\n\
-         mov {},-1\nmov rcx,{}\n\
+         mov r15,-1\nmov rcx,{}\n\
          mov rsi,{}\nmov rdi,{}\nmov r8,{}\nmov r9,{}\nmov r10,{}\nmov r11,{}\n\
          jmp jolt_x86_dispatch\n\
          .L_exit_spill:\n\
@@ -3411,7 +3574,6 @@ fn emit_dispatch_asm(
         mem64(OFF_BUDGET),
         off.source_row,
         mem64(OFF_START_ROW),
-        mem64(OFF_MAX_REL),
         mem64(OFF_BATCH_PC),
         mem64(OFF_SAVE_REGS),
         mem64(OFF_SAVE_REGS + 8),

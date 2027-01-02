@@ -12,7 +12,7 @@ use super::{
     info_span, lower, mem, split_last_segment, Arc, BitsCommitmentProver, Bytecode, ChunkEnd,
     ChunkRam, ChunkingError, CutChunk, ExecutionPlan, ExpandTableCache, FragmentCounts,
     HaltSuccessor, Image, PlannedChunk, PlannedFragment, PortEvent, Scout, ScoutCutter,
-    ScoutedExecution, SegmentData, SEGMENTS_PER_TASK,
+    ScoutedExecution, SegmentData,
 };
 
 struct Slab {
@@ -191,11 +191,7 @@ impl Forward {
             let offset = (self.position.checkpoint.row - self.plan.start.row) as usize;
             let exit = slab.exit;
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
-            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-                self.plan
-                    .fragment_record_offsets
-                    .extend_from_slice(&self.plan.counts);
-            }
+            self.plan.record_fragment_start();
             self.plan.fragments.push(PlannedFragment {
                 counts: FragmentCounts::Boundary(slab.counts.clone().into_boxed_slice()),
                 data: Some(Arc::clone(&slab.data)),
@@ -299,11 +295,7 @@ impl Forward {
                 return Err(ChunkingError::Dimension);
             }
             let ports = slab.port(&self.position)?..slab.port(&exit)?;
-            if self.plan.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-                self.plan
-                    .fragment_record_offsets
-                    .extend_from_slice(&self.plan.counts);
-            }
+            self.plan.record_fragment_start();
             let counts = if complete {
                 slab.counts.clone().into_boxed_slice()
             } else {

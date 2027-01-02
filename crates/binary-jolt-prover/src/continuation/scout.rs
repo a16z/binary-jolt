@@ -76,8 +76,6 @@ mod expand;
 mod forward;
 mod image;
 use image::Image;
-#[cfg(feature = "test-utils")]
-mod fixture;
 #[expect(
     dead_code,
     reason = "the strict planner is private until the resident stream consumes its receipts"
@@ -1104,7 +1102,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 Err(error) => break Err(error),
             };
             for i in 0..produced {
-                let segment = batch_segments[i];
+                let segment = &batch_segments[i];
                 let seg_start = base_start.map(|start| SegmentStart {
                     entry: start.entry + i as u64,
                     ..start
@@ -1147,7 +1145,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                     let Some(start) = seg_start else {
                                         return Err(ChunkingError::Dimension.into());
                                     };
-                                    batch.segments.push((segment, start));
+                                    batch.segments.push((*segment, start));
                                     rejected_batch = Some(batch);
                                 }
                             }
@@ -1158,19 +1156,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 return Err(ChunkingError::Dimension.into());
                             };
                             match self.cutter.classify_deferred_segment(census, added) {
-                                DeferredSegment::FastAccepted { any_added } => {
+                                DeferredSegment::FastAccepted { groups } => {
                                     if let Some(batch) = pending_batch.as_mut() {
                                         let Some(start) = seg_start else {
                                             return Err(ChunkingError::Dimension.into());
                                         };
-                                        batch.segments.push((segment, start));
+                                        batch.segments.push((*segment, start));
                                     }
-                                    plan.add_fragment(
-                                        &segment,
-                                        entry_row,
-                                        None,
-                                        any_added.then_some(added),
-                                    )?;
+                                    plan.add_fragment(segment, entry_row, None, None)?;
+                                    groups.accumulate(&mut plan.counts, added);
                                     if pending_batch.is_some() && pool.has_ready() {
                                         pool.poll_nonblocking();
                                         if pool.worker_failed || pool.rejected {
@@ -1203,13 +1197,13 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         ));
                                     }
                                     if let Some(batch) = pending_batch.as_mut() {
-                                        batch.segments.push((segment, start));
+                                        batch.segments.push((*segment, start));
                                     }
                                     if !self.cutter.commit_deferred_segment(census, added, m_added)
                                     {
                                         return Err(ChunkingError::Dimension.into());
                                     }
-                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                                    plan.add_fragment(segment, entry_row, None, Some(added))?;
                                     pool.submit_probes(joint, probes);
                                     deferred_handled = true;
                                 }
@@ -1218,7 +1212,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         return Err(ChunkingError::Dimension.into());
                                     };
                                     let job =
-                                        build_replay_job(&segment, scout.data(), entry_row, state)?;
+                                        build_replay_job(segment, scout.data(), entry_row, state)?;
                                     if pending_batch.is_none() {
                                         pending_batch = Some(PendingBatch::capture_reusing(
                                             &self.cutter,
@@ -1227,13 +1221,13 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         ));
                                     }
                                     if let Some(batch) = pending_batch.as_mut() {
-                                        batch.segments.push((segment, start));
+                                        batch.segments.push((*segment, start));
                                     }
                                     if !self.cutter.commit_deferred_segment(census, added, m_added)
                                     {
                                         return Err(ChunkingError::Dimension.into());
                                     }
-                                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                                    plan.add_fragment(segment, entry_row, None, Some(added))?;
                                     pool.submit_replay(job);
                                     deferred_handled = true;
                                 }
@@ -1257,7 +1251,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                                 let Some(start) = seg_start else {
                                                     return Err(ChunkingError::Dimension.into());
                                                 };
-                                                batch.segments.push((segment, start));
+                                                batch.segments.push((*segment, start));
                                                 rejected_batch = Some(batch);
                                             }
                                         }
@@ -1378,7 +1372,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 };
                 let try_started = sampler.start_try();
                 if !seg_has_refusal && self.cutter.try_segment(census, added) {
-                    plan.add_fragment(&segment, entry_row, None, Some(added))?;
+                    plan.add_fragment(segment, entry_row, None, Some(added))?;
                     sampler.end_try(try_started);
                     continue;
                 }
@@ -1434,7 +1428,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 plan.boundary_replays += 1;
                 timings.boundary_replays += 1;
                 let replayed = scout
-                    .replay_boundary(&segment, |row, replay| {
+                    .replay_boundary(segment, |row, replay| {
                         let (fact, straddle) =
                             lower(self.bytecode, cycle, &row.row, row.second_word)?;
                         cycle += 1;
@@ -1462,7 +1456,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         .record_counts
                         .get(from..)
                         .ok_or(ChunkingError::Dimension)?;
-                    plan.add_fragment(&segment, entry_row, None, Some(counts))?;
+                    plan.add_fragment(segment, entry_row, None, Some(counts))?;
                     continue;
                 }
                 let (tail, remainder, remaining_records) = {
@@ -1470,7 +1464,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     let (mut data, mut versions) =
                         scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
                     chunk_slab.add(&data);
-                    let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
+                    let (mut tail, mut remainder) = split_last_segment(&mut data, *segment)?;
                     let first_cut = tail.checkpoints.len() as u64;
                     tail.checkpoints
                         .extend(cuts.iter().map(|(_, end)| *end.checkpoint()));
@@ -1569,8 +1563,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
             }
             if let Some(pool) = probe_pool.as_mut() {
-                // A sparse ladder crossing may require a complete placement search.
-                // Publish it in this native batch so later segments hide that work.
                 pool.flush_staged();
             }
         };
@@ -2084,12 +2076,12 @@ impl ScoutProbePool {
                 RecordPlacement::with_selection_cache(true, || {
                     let mut replay_state = expander.replay_state();
                     loop {
-                        let work = {
+                        let (work, wake_peer) = {
                             let mut guard =
                                 shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
                             loop {
                                 if let Some(work) = guard.jobs.pop_front() {
-                                    break work;
+                                    break (work, guard.waiting != 0 && !guard.jobs.is_empty());
                                 }
                                 if guard.stop {
                                     return;
@@ -2102,6 +2094,9 @@ impl ScoutProbePool {
                                 guard.waiting -= 1;
                             }
                         };
+                        if wake_peer {
+                            shared.notify.notify_one();
+                        }
                         let job_guard = ProbeJobGuard {
                             shared: &shared,
                             tx: &result_tx,
@@ -2165,20 +2160,19 @@ impl ScoutProbePool {
         if self.staged.is_empty() {
             return;
         }
-        let count = self.staged.len();
         let wake = {
             let mut guard = self
                 .shared
                 .queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
+            let idle = guard.jobs.is_empty() && guard.waiting != 0;
             guard.jobs.extend(self.staged.drain(..));
-            guard.waiting.min(count)
+            idle
         };
-        if wake == 1 {
+        // Each check stays stealable. Workers wake their peers while jobs remain.
+        if wake {
             self.shared.notify.notify_one();
-        } else if wake > 1 {
-            self.shared.notify.notify_all();
         }
     }
 
@@ -2456,6 +2450,12 @@ struct ExecutionPlan {
 }
 
 impl ExecutionPlan {
+    fn record_fragment_start(&mut self) {
+        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
+            self.fragment_record_offsets.extend_from_slice(&self.counts);
+        }
+    }
+
     fn add_fragment(
         &mut self,
         fragment: &Segment,
@@ -2469,9 +2469,7 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
-        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-            self.fragment_record_offsets.extend_from_slice(&self.counts);
-        }
+        self.record_fragment_start();
         let source = if data.is_some() {
             FragmentCounts::Boundary(counts.ok_or(ChunkingError::Dimension)?.into())
         } else {
@@ -2521,9 +2519,7 @@ impl ExecutionPlan {
         else {
             return Err(ChunkingError::Dimension);
         };
-        if self.fragments.len().is_multiple_of(SEGMENTS_PER_TASK) {
-            self.fragment_record_offsets.extend_from_slice(&self.counts);
-        }
+        self.record_fragment_start();
         self.fragments.push(PlannedFragment {
             counts: FragmentCounts::Boundary(counts.into()),
             data: Some(data),

@@ -165,12 +165,6 @@ pub(super) fn write_segment_ports<'a>(
         .collect();
     if calls
         .values()
-        .any(|call| matches!(call, PortCall::Keccak(_)))
-    {
-        out.push_str(include_str!("segment/keccak.h"));
-    }
-    if calls
-        .values()
         .any(|call| matches!(call, PortCall::Bigint(_)))
     {
         write_segment_bigint(out);
@@ -222,20 +216,39 @@ pub(super) fn write_segment_ports<'a>(
         }
         writeln!(out, "*writer={writer};").unwrap();
         match call {
-            PortCall::Keccak(flavour) => {
-                let (state, message) = match flavour {
-                    KeccakCall::KeccakF => (ports[0].words, 0),
-                    KeccakCall::KeccakFXor => (ports[0].words, ports[1].words),
-                    KeccakCall::Sha3_256_64 | KeccakCall::Keccak256_64 => {
-                        (0, ports[0].words + ports[1].words)
-                    }
-                };
-                let second = if ports.len() > 1 { "p1" } else { "NULL" };
+            PortCall::Keccak(KeccakCall::KeccakF | KeccakCall::KeccakFXor) => {
                 writeln!(
                     out,
-                    "jolt_segment_keccak(post,p0,{second},{state},{message},{},{});",
+                    "__builtin_memcpy(post,p0,{} * sizeof(*post));",
+                    ports[0].words
+                )
+                .unwrap();
+                if let Some(message) = ports.get(1) {
+                    writeln!(
+                        out,
+                        "for(unsigned i=0;i<{};++i)post[i]^=p1[i];",
+                        message.words
+                    )
+                    .unwrap();
+                }
+                out.push_str("base->segment->permute(post);\n");
+            }
+            PortCall::Keccak(flavour @ (KeccakCall::Sha3_256_64 | KeccakCall::Keccak256_64)) => {
+                // Only the four digest words fit in the post record.
+                writeln!(
+                    out,
+                    "uint64_t state[25]={{0}};\n\
+                     __builtin_memcpy(state,p0,{} * sizeof(*state));\n\
+                     __builtin_memcpy(state+{},p1,{} * sizeof(*state));\n\
+                     state[8]={};state[16]={};\n\
+                     base->segment->permute(state);\n\
+                     __builtin_memcpy(post,state,{} * sizeof(*post));",
+                    ports[0].words,
+                    ports[1].record_first_word,
+                    ports[1].words,
                     literal(flavour.initialization_constant(8)),
                     literal(flavour.initialization_constant(16)),
+                    ports[writer].words,
                 )
                 .unwrap();
             }

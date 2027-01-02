@@ -74,7 +74,6 @@ static inline void segment_mul_4x4(uint64_t out[8], const uint64_t a[4], const u
         "mulxq 0(%[b]), %[lo], %[hi]\n\t"
         "adcxq %[lo], %[r3]\n\t"
         "adoxq %[hi], %[r4]\n\t"
-        "movq %[r3], 24(%[out])\n\t"
         "mulxq 8(%[b]), %[lo], %[hi]\n\t"
         "adcxq %[lo], %[r4]\n\t"
         "adoxq %[hi], %[r0]\n\t"
@@ -86,15 +85,17 @@ static inline void segment_mul_4x4(uint64_t out[8], const uint64_t a[4], const u
         "adoxq %[hi], %[r2]\n\t"
         "movl $0, %k[lo]\n\t"
         "adcxq %[lo], %[r2]\n\t"
-        "movq %[r4], 32(%[out])\n\t"
-        "movq %[r0], 40(%[out])\n\t"
-        "movq %[r1], 48(%[out])\n\t"
-        "movq %[r2], 56(%[out])\n\t"
         : [r0] "=&r" (r0), [r1] "=&r" (r1), [r2] "=&r" (r2),
           [r3] "=&r" (r3), [r4] "=&r" (r4), [lo] "=&r" (lo), [hi] "=&r" (hi)
         : [out] "r" (out), [a] "r" (a), [b] "r" (b)
         : "rdx", "cc", "memory"
     );
+    // Reduction reads the high limbs immediately, including limb 3 for a shifted modulus.
+    out[3] = r3;
+    out[4] = r4;
+    out[5] = r0;
+    out[6] = r1;
+    out[7] = r2;
 }
 
 static inline void segment_mul_4x4_lo5(uint64_t out[5], const uint64_t a[4], const uint64_t b[4]) {
@@ -305,43 +306,43 @@ typedef struct { int64_t u, v, q, r; } SegmentTrans2x2;
 // |q|+|r| <= 2^62 with u*f0+v*g0 == q*f0+r*g0 == 0 (mod 2^62).
 static __attribute__((noinline)) int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
                                                                  SegmentTrans2x2 *t) {
-    // inv256[i] = -(2*i + 1)^(-1) mod 256.
-    static const uint8_t inv256[128] = {
-        0xFF, 0x55, 0x33, 0x49, 0xC7, 0x5D, 0x3B, 0x11, 0x0F, 0xE5, 0xC3, 0x59, 0xD7, 0xED, 0xCB, 0x21,
-        0x1F, 0x75, 0x53, 0x69, 0xE7, 0x7D, 0x5B, 0x31, 0x2F, 0x05, 0xE3, 0x79, 0xF7, 0x0D, 0xEB, 0x41,
-        0x3F, 0x95, 0x73, 0x89, 0x07, 0x9D, 0x7B, 0x51, 0x4F, 0x25, 0x03, 0x99, 0x17, 0x2D, 0x0B, 0x61,
-        0x5F, 0xB5, 0x93, 0xA9, 0x27, 0xBD, 0x9B, 0x71, 0x6F, 0x45, 0x23, 0xB9, 0x37, 0x4D, 0x2B, 0x81,
-        0x7F, 0xD5, 0xB3, 0xC9, 0x47, 0xDD, 0xBB, 0x91, 0x8F, 0x65, 0x43, 0xD9, 0x57, 0x6D, 0x4B, 0xA1,
-        0x9F, 0xF5, 0xD3, 0xE9, 0x67, 0xFD, 0xDB, 0xB1, 0xAF, 0x85, 0x63, 0xF9, 0x77, 0x8D, 0x6B, 0xC1,
-        0xBF, 0x15, 0xF3, 0x09, 0x87, 0x1D, 0xFB, 0xD1, 0xCF, 0xA5, 0x83, 0x19, 0x97, 0xAD, 0x8B, 0xE1,
-        0xDF, 0x35, 0x13, 0x29, 0xA7, 0x3D, 0x1B, 0xF1, 0xEF, 0xC5, 0xA3, 0x39, 0xB7, 0xCD, 0xAB, 0x01,
+    // The multiplier uses at most six bits of -(2*i + 1)^(-1).
+    static const uint8_t inv64[32] = {
+        63, 21, 51, 9, 7, 29, 59, 17, 15, 37, 3, 25, 23, 45, 11, 33,
+        31, 53, 19, 41, 39, 61, 27, 49, 47, 5, 35, 57, 55, 13, 43, 1,
     };
     uint64_t u = 1, v = 0, q = 0, r = 1;
     uint64_t f = f0, g = g0;
-    uint8_t finv = inv256[(f >> 1) & 127];
     int i = 62;
+    #pragma clang loop unroll_count(2)
     for (;;) {
-        const int zeros = __builtin_ctzll(g | (UINT64_C(1) << i));
+        const int zeros = g ? __builtin_ctzll(g) : 64;
+        if (zeros >= i) {
+            u <<= i;
+            v <<= i;
+            eta -= i;
+            break;
+        }
         g >>= zeros;
         u <<= zeros;
         v <<= zeros;
         eta -= zeros;
         i -= zeros;
-        if (i == 0) break;
-        if (eta < 0) {
-            uint64_t tmp;
-            eta = -eta;
-            tmp = f; f = g; g = -tmp;
-            tmp = u; u = q; q = -tmp;
-            tmp = v; v = r; r = -tmp;
-            finv = inv256[(f >> 1) & 127];
-        }
+        const int swap = eta < 0;
+        eta = swap ? -eta : eta;
+        const uint64_t old_f = f, old_u = u, old_v = v;
+        f = swap ? g : f;
+        g = swap ? -old_f : g;
+        u = swap ? q : u;
+        q = swap ? -old_u : q;
+        v = swap ? r : v;
+        r = swap ? -old_v : r;
         int limit = (int)eta + 1;
         if (limit < 2) limit = 2;
         if (limit > 6) limit = 6;
         if (limit > i) limit = i;
         const unsigned shift = 64 - (unsigned)limit;
-        const uint64_t w = (uint64_t)((int64_t)((g * finv) << shift) >> shift);
+        const uint64_t w = (uint64_t)((int64_t)((g * inv64[(f >> 1) & 31]) << shift) >> shift);
         g += w * f;
         q += w * u;
         r += w * v;

@@ -210,6 +210,23 @@ impl DynamicRam {
 mod tests {
     use super::*;
 
+    // keep: (c) replay after a refused window must see the original RAM image counts
+    #[test]
+    fn rejected_delta_preserves_all_bins() {
+        for (bin, count, delta) in [(14, 0, -1), (14, i64::MAX, 1), (64, 1, -2)] {
+            let mut ram = DynamicRam::new(1, u64::MAX);
+            ram.nonzero[bin] = count;
+            let before = ram.nonzero;
+            let mut added = [0; 65];
+            added[2] = 1;
+            added[10] = 3;
+            added[63] = 2;
+            added[bin] = delta;
+            assert!(!ram.apply_delta(&added));
+            assert_eq!(ram.nonzero, before);
+        }
+    }
+
     // keep: (b) a hole in the RAM mask must not force an early cut or mutate a bulk probe
     #[test]
     fn access_across_mask_hole() {

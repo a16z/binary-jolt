@@ -18,6 +18,44 @@ use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use jolt_program::execution::TraceInputs;
 use jolt_riscv::JOLT_SUCCESS_WORD;
 
+// keep: (c) the admitted groups must give the same fragment prefix as a dense sum
+#[test]
+fn scout_record_prefix_covers_sparse_domains_and_tail() -> Result<(), Box<dyn Error>> {
+    let row = rows::scoped_eth_block(Configuration::ALL_ON.with(Addon::Xbigint))?;
+    let policy = DescriptorPolicy {
+        catalogue: CataloguePolicy::TestUnlisted,
+        ..DescriptorPolicy::with_continuations(row.fields().statement_caps.chunk_count_max)
+    };
+    let (prep, statement) = joint_fixture(&row, policy);
+    let trace = TraceExponent::literal::<26>();
+    let code = prep.bytecode().rows();
+    let mut budget = RecordBudget::new(code, &row, 26)?.with_ladder(trace);
+    let mut joint = JointBudget::new(row, prep.verifier(), code, &statement, trace, Some(10));
+    let mut prefix = budget.counts.clone();
+    let mut expected = prefix.clone();
+    let reservation = budget.reservation.as_mut().unwrap();
+    for domain in 0..budget.domain_types.len() {
+        reservation.commit(domain, 8);
+    }
+    joint.checked = true;
+    for residue in 0..=5 {
+        let mut added = vec![0; prefix.len()];
+        for domain in 0..budget.domain_types.len() {
+            if domain % 5 == residue {
+                added[domain] = 1;
+                expected[domain] += 1;
+            }
+        }
+        let groups = budget
+            .try_fast_accept_segment(&Census::default(), &added, &mut joint)
+            .unwrap();
+        groups.accumulate(&mut prefix, &added);
+        assert_eq!(prefix, expected);
+        assert_eq!(budget.counts, expected);
+    }
+    Ok(())
+}
+
 // keep: (b) The same reservations cost 56 cycles at every edge, not their 96-cycle ceilings.
 #[test]
 fn fit_and_scout_charge_declared_arithmetic() -> Result<(), Box<dyn Error>> {
