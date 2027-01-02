@@ -2,7 +2,6 @@ use std::{
     iter, mem,
     path::{Path, PathBuf},
     sync::Arc,
-    thread::{self, Builder},
 };
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -129,6 +128,7 @@ impl GpuNodeProver {
             Some(&guest.key),
         )?;
         let node = image.prepared;
+        let key = node.preprocessing.key().ok_or("missing node key")?;
         let _ = NativeSegmentProgram::build_prebuilt_dir(
             directory,
             &node.source.program,
@@ -137,7 +137,9 @@ impl GpuNodeProver {
             Some(node.source.protected),
             &node.source.scout_domains.0,
             NativeSegmentOptions::default(),
+            Some(*key.program_digest()),
         )?;
+        let _ = crate::guest::write_scout_key(directory, &node.source.program, key)?;
         Ok(())
     }
 
@@ -199,57 +201,33 @@ impl NodeProver for GpuNodeProver {
             .as_deref()
             .ok_or("missing prebuilt node scout directory")?;
         let (guest, memory, protected, pending, admission) =
-            Guest::prepare_node_scout(&image.elf, &image.traps, kind, &row, key)?;
-        let prepare_source = || -> PipelineResult<NodeSource> {
-            // Admission decoded this ELF under the registration's profile. The
-            // scout consumes only its source and bytecode, never the pending key.
-            let (mut source, scout) = NodeSource::new(
-                image.elf,
-                guest,
-                memory,
-                protected,
-                |elf, image, profile| {
-                    BinaryJoltProgram::from_predecoded_with_mode(
-                        elf,
-                        image,
-                        profile,
-                        DecodeMode::DataHoles,
-                    )
-                },
-            )?;
-            let load = tracing::info_span!("recursion.node.scout.load")
-                .in_scope(|| source.load_segment(directory, scout.bytecode()));
-            source.program.join_prebuilt_segment_source()?;
-            load?;
-            Ok(source)
-        };
-        // The commitment uses Rayon. Never block a worker waiting for work
-        // that may need the same pool.
-        let (source, preprocessing) = if rayon::current_thread_index().is_some() {
-            (prepare_source()?, pending.finish(&admission)?)
-        } else {
-            let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            thread::scope(|scope| -> PipelineResult<_> {
-                let commitment =
-                    Builder::new()
-                        .name("node-key".into())
-                        .spawn_scoped(scope, move || {
-                            tracing::dispatcher::with_default(&dispatch, || {
-                                pending.finish(&admission)
-                            })
-                        })?;
-                let source = prepare_source();
-                let key = commitment.join();
-                let source = source?;
-                let preprocessing = key.map_err(|_| "node key worker panicked")??;
-                Ok((source, preprocessing))
-            })?
-        };
-        let loaded = HostNode::bind(source, preprocessing, kind, row)?;
-        if key.is_some_and(|expected| expected != loaded.key) {
-            return Err("node key disagrees with admitted ELF".into());
-        }
-        Ok(loaded)
+            Guest::prepare_node_scout(&image.elf, &image.traps, kind, &row)?;
+        let (mut source, scout) = NodeSource::new(
+            image.elf,
+            guest,
+            memory,
+            protected,
+            |elf, image, profile| {
+                BinaryJoltProgram::from_predecoded_with_mode(
+                    elf,
+                    image,
+                    profile,
+                    DecodeMode::DataHoles,
+                )
+            },
+        )?;
+        let preprocessing = crate::block_stream::cuda::device_key(
+            pending,
+            &admission,
+            &source.program,
+            Some(directory),
+            key,
+        );
+        let load = tracing::info_span!("recursion.node.scout.load")
+            .in_scope(|| source.load_segment(directory, scout.bytecode()));
+        source.program.join_prebuilt_segment_source()?;
+        load?;
+        HostNode::bind(source, preprocessing?, kind, row)
     }
 
     #[expect(non_snake_case, reason = "dimension names follow the cycle layout")]

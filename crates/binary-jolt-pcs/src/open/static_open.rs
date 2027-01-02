@@ -135,8 +135,8 @@ fn open_static_body<T: PreparedTranscript>(
     let source = static_source(state, opening, schedule, None)?;
     let program = Program::statics(source.context.schedule(), opening.image.is_some())?;
     inspect(
-        state.shared.codeword.as_deref().unwrap_or_default(),
-        &state.shared.tree,
+        state.host()?.codeword.as_deref().unwrap_or_default(),
+        &state.host()?.tree,
     );
     let mut spans = Spans::default();
     let mut observe = |event| spans.observe(event);
@@ -161,7 +161,7 @@ pub(super) fn static_source<'a>(
     if let Some(oracle_binding) = binding {
         return Ok(Source {
             context: OracleContext::Geometry(schedule),
-            suite: state.shared.core.suite,
+            suite: state.hash_suite(),
             oracle: Current::BackendOracle { oracle_binding },
             bridge: Bridge::Snapshot {
                 rows: OpeningRows::Backend(state.rows().len()),
@@ -175,13 +175,13 @@ pub(super) fn static_source<'a>(
     let values = retained_values(state)?;
     Ok(Source {
         context: OracleContext::Geometry(schedule),
-        suite: state.shared.core.suite,
+        suite: state.hash_suite(),
         oracle: Current::Host(Oracle {
             values,
-            tree: OracleTree::Shared(&state.shared.tree),
+            tree: OracleTree::Shared(&state.host()?.tree),
         }),
         bridge: Bridge::Static(StaticBridge {
-            rows: &state.shared.core.rows,
+            rows: &state.host()?.core.rows,
             points: [bytecode, image],
             queued: QueuedFirstRound::default(),
         }),
@@ -204,8 +204,8 @@ pub(super) fn check_static_geometry(
 /// The retained static codeword, or its rows to reencode when the commit
 /// streamed it.
 fn retained_values(state: &StaticProverState) -> Result<OracleValues<'_>, WhirError> {
-    let core = &state.shared.core;
-    Ok(match &state.shared.codeword {
+    let core = &state.host()?.core;
+    Ok(match &state.host()?.codeword {
         Some(codeword) => OracleValues::Shared(codeword),
         None => OracleValues::Deferred(DeferredRows::borrowed(
             core.rows.as_slice(),
@@ -225,7 +225,7 @@ pub(super) fn static_queries(
     let plan = QueryPlan::with_capacity(level, 0, positions, capacity)?;
     let oracle = Oracle {
         values: retained_values(state)?,
-        tree: OracleTree::Shared(&state.shared.tree),
+        tree: OracleTree::Shared(&state.host()?.tree),
     };
-    oracle.query(state.shared.core.suite, &plan)
+    oracle.query(state.hash_suite(), &plan)
 }

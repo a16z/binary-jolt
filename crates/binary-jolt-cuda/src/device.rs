@@ -53,6 +53,7 @@ pub(crate) use table::bytes_of;
 pub use table::{DeviceCopy, DeviceTable};
 pub use telemetry::DeviceTelemetry;
 pub use upload::{PinnedUpload, StagedUpload};
+pub use whir::static_rows::static_program_root;
 
 /// Running device memory peaks captured when the isolated VRAM audit is active.
 #[cfg(any(test, feature = "test-utils"))]

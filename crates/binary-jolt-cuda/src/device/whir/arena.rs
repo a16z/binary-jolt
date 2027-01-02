@@ -434,14 +434,18 @@ impl WhirArena {
         launches: &[ArenaLaunch],
         map: impl Fn(Bank) -> Bank,
     ) -> Result<(), FoldedWhirError> {
-        let message_log = self.layout.logs().0;
+        Self::admit_launches(launches, self.layout.logs().0, |bank| self.span(map(bank)))
+    }
+
+    pub(super) fn admit_launches(
+        launches: &[ArenaLaunch],
+        message_log: u32,
+        region: impl Fn(Bank) -> Option<Span>,
+    ) -> Result<(), FoldedWhirError> {
         for launch in launches {
             let spans = launch.spans(message_log);
             for &(bank, offset, bytes) in &spans {
-                if !self
-                    .span(map(bank))
-                    .is_some_and(|span| span.holds(offset, bytes))
-                {
+                if !region(bank).is_some_and(|span| span.holds(offset, bytes)) {
                     return Err(FoldedWhirError::Outside { offset, bytes });
                 }
             }

@@ -233,17 +233,16 @@ theorem imageRowWord_lt (adm : Admitted) (r : Fin (2 ^ (adm.program.logImageWord
 
 /-- **The RAM word stored as word `w` of image row `r`**: `image_start + 4 r + w`. The key puts
 image word `index` at row `(index - image_start) / 4`, word `(index - image_start) % 4`.
-`crates/binary-jolt-prover/src/key.rs:475-480` -/
+`crates/binary-jolt-prover/src/key.rs::fill_static_rows` -/
 def imageRowWord (adm : Admitted) (r : Fin (2 ^ (adm.program.logImageWords - 2))) (w : Fin 4) :
     Fin (2 ^ adm.logKRam) :=
   ⟨adm.program.imageStart + 4 * r.val + w.val, imageRowWord_lt adm r w⟩
 
 /-- **The table is the table of the honest key of the admitted program.** Row `k` of the bytecode
 face is the packed sheet row `k` of the admitted rows, and column `64 w + i` of image row `r` is bit
-`i` of the image word at RAM word `image_start + 4 r + w`. Rust packs a row of four words lane by
-lane, lane `ℓ` in bit `ℓ % 64` of word `ℓ / 64` (`crates/binary-jolt-arith/src/codec.rs:288`); the
-key fills the bytecode face with the encoded rows and the image face with the image words
-(`fill_static_rows`, `crates/binary-jolt-prover/src/key.rs:464-484`). The relation holds for every
+`i` of the image word at RAM word `image_start + 4 r + w`. Rust stores lane `ℓ` in bit `ℓ % 64` of
+word `ℓ / 64` (`crates/binary-jolt-arith/src/codec.rs::Codec::write`). The key fills the bytecode face with the encoded rows and the image face with the image words
+(`crates/binary-jolt-prover/src/key.rs::fill_static_rows`). The relation holds for every
 committed data `d`: the key is fixed before the proof. It speaks of the ideal table that the static
 oracle reads, not of the serialized key: it does not fix the key's static commitment, its program
 digest or its metadata words, which the key digest binds

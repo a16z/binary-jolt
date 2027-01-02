@@ -393,20 +393,32 @@ impl CommittedAdvice {
     ) -> Result<Self, E> {
         let _span = tracing::info_span!("rv64i.advice.commit").entered();
         let region = AdviceRegion::new(layout, bytes.len() as u64)?;
-        let mut rows = vec![[0_u64; ROW_WORDS]; 1 << region.geometry().log_rows];
-        let words = rows.as_flattened_mut();
-        let (chunks, tail) = bytes.as_chunks::<8>();
-        for (word, &chunk) in words.iter_mut().zip(chunks) {
-            *word = u64::from_le_bytes(chunk);
+        let pack = tracing::info_span!("rv64i.advice.pack").entered();
+        const ROW_BYTES: usize = ROW_WORDS * 8;
+        let count = 1 << region.geometry().log_rows;
+        if bytes.len().div_ceil(ROW_BYTES) > count {
+            return Err(AdviceError::Region.into());
         }
-        if !tail.is_empty() {
-            let mut packed = [0; 8];
-            packed[..tail.len()].copy_from_slice(tail);
-            *words.get_mut(chunks.len()).ok_or(AdviceError::Region)? = u64::from_le_bytes(packed);
-        }
-        let rows = Arc::from(rows);
+        let (full, tail) = bytes.as_chunks::<ROW_BYTES>();
+        let mut last = [0; ROW_BYTES];
+        last[..tail.len()].copy_from_slice(tail);
+        let decode = |row: &[u8; ROW_BYTES]| {
+            let words = row.as_chunks::<8>().0;
+            std::array::from_fn(|i| u64::from_le_bytes(words[i]))
+        };
+        // An exact-length iterator lets Arc initialize its own storage on the
+        // caller while the first scout cut runs, without a second row buffer.
+        let rows: Arc<[[u64; ROW_WORDS]]> = full
+            .iter()
+            .map(decode)
+            .chain(iter::once(decode(&last)))
+            .chain(iter::repeat([0; ROW_WORDS]))
+            .take(count)
+            .collect();
+        drop(pack);
         let mut transcript: T = region.commit_session()?;
-        let (commitment, state) = commit(region, &rows, &mut transcript)?;
+        let (commitment, state) = tracing::info_span!("rv64i.advice.backend")
+            .in_scope(|| commit(region, &rows, &mut transcript))?;
         let identity = AdviceIdentity::new(region, commitment)?;
         Ok(Self {
             source: CommittedSource::Host(AdviceReplay { identity, rows }),

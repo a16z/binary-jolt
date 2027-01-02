@@ -145,6 +145,10 @@ impl NativeSegmentProgram {
 
     /// Builds a portable prebuilt native scout shared object and its binding manifest
     /// into `dir`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the optional CPU digest belongs to the artifact, not the native execution options"
+    )]
     pub fn build_prebuilt_dir<'a>(
         dir: &Path,
         program: &BinaryJoltProgram,
@@ -153,6 +157,7 @@ impl NativeSegmentProgram {
         protected_words: Option<ProtectedWords>,
         domains: &RecordDomains,
         options: NativeSegmentOptions<'_>,
+        program_digest: Option<[u8; 32]>,
     ) -> Result<PrebuiltScoutArtifact, TranspileError> {
         let plan = plan.into();
         let optimization = Self::validate_inputs(program, plan, options)?;
@@ -188,8 +193,12 @@ impl NativeSegmentProgram {
         )?;
         let timings = native.timings();
         let (object_sha256, object_bytes) = sha256_file_hex(&object_path)?;
-        let manifest =
-            PrebuiltScoutManifest::for_key(key, PREBUILT_OBJECT_FILE.to_owned(), object_sha256);
+        let manifest = PrebuiltScoutManifest::for_key(
+            key,
+            PREBUILT_OBJECT_FILE.to_owned(),
+            object_sha256,
+            program_digest.map(|digest| (plan.configuration(), digest)),
+        );
         let manifest_path = write_manifest_atomic(&directory, &manifest)?;
         Ok(PrebuiltScoutArtifact {
             directory,

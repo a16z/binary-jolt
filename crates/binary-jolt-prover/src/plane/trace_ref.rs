@@ -666,7 +666,7 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
             TraceInputRef::Host(witness) => ReplayInput::Host(Arc::clone(&witness.trace)),
             TraceInputRef::DeviceOnly(device) => ReplayInput::DeviceOnly {
                 layout: Arc::clone(&device.trace_layout),
-                bytecode: Arc::clone(&device.bytecode_view),
+                bytecode_rows: device.bytecode().rows().len(),
                 cycles: device.cycles,
                 decode_plan: device.decode_plan.clone(),
             },

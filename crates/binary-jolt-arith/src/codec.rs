@@ -1,7 +1,5 @@
 //! Checked linear static-bytecode encoding for the configuration's lane table.
 
-use std::ops::Range;
-
 use thiserror::Error;
 
 use crate::bytecode::Mode;
@@ -156,18 +154,14 @@ impl Codec {
         {
             return Err(CodecError::RegisterPair);
         }
-        for (register, hidden) in [(row.rs1, false), (row.rs2, true), (row.rd, true)] {
-            if !(hidden || register < 32)
-                || !self
-                    .configuration
-                    .register_names()
-                    .any(|name| name == register)
-            {
+        for register in [row.rs1, row.rs2, row.rd] {
+            if usize::from(register) >= self.configuration.register_count() {
                 return Err(CodecError::RegisterOutOfRange { register });
             }
         }
-        self.check_line(row, variant)?;
-        let access = variant.line_for(self.configuration).access.is_some();
+        let line = variant.line_for(self.configuration);
+        self.check_line(row, variant, &line)?;
+        let access = line.access.is_some();
         let upper = (row.imm >> 32) as u32;
         if access {
             let raw = row.imm.wrapping_add(self.lowest_address) as i64;
@@ -182,19 +176,17 @@ impl Codec {
         }
         let lanes = LaneLayout::new(self.configuration);
         Self::write(&mut bits, lanes.variant.start + selector, true);
-        for (range, register) in [(lanes.rs1.clone(), row.rs1), (lanes.rs2.clone(), row.rs2)] {
-            for (lane, name) in range.zip(self.configuration.register_names().skip(1)) {
-                Self::write(&mut bits, lane, register == name);
+        // The three one-hot ranges omit x0. Register numbers are dense.
+        for (start, register) in [
+            (lanes.rs1.start, row.rs1),
+            (lanes.rs2.start, row.rs2),
+            (lanes.rd.start, row.rd),
+        ] {
+            if register != 0 {
+                Self::write(&mut bits, start + usize::from(register) - 1, true);
             }
         }
-        for (lane, name) in lanes
-            .rd
-            .clone()
-            .zip(self.configuration.register_names().skip(1))
-        {
-            Self::write(&mut bits, lane, row.rd == name);
-        }
-        Self::write_word(&mut bits, lanes.imm_low, row.imm);
+        Self::write_word(&mut bits, lanes.imm_low.start, row.imm as u32);
         Self::write(
             &mut bits,
             lanes.sign_nonmem,
@@ -214,7 +206,11 @@ impl Codec {
         if row.pc_plus_imm != row.pc && !Self::reads_pc_plus_imm(self.configuration, row) {
             return Err(CodecError::PcPlusImmUnread);
         }
-        Self::write_word(&mut bits, lanes.pc_plus_imm_low, row.pc_plus_imm);
+        Self::write_word(
+            &mut bits,
+            lanes.pc_plus_imm_low.start,
+            row.pc_plus_imm as u32,
+        );
         if let Some(flag) = window.checked_sub(1) {
             Self::write(&mut bits, lanes.pc_plus_imm_high.start + flag, true);
         }
@@ -227,9 +223,7 @@ impl Codec {
         Ok(bits)
     }
 
-    fn check_line(&self, row: &BytecodeRow, variant: Variant) -> Result<(), CodecError> {
-        let line = variant.line_for(self.configuration);
-        let expansion_row = Stride::FULL.is_odd_pc(row.pc);
+    fn straight(line: &Line) -> bool {
         // Row 74 replaces this scan with `straddle::can_straddle` when it rebuilds the guest ELFs.
         let no_straddle = line.access.is_none_or(|access| {
             access.kind.map_or(access.width == 1, |kind| {
@@ -238,7 +232,7 @@ impl Codec {
                 })
             })
         });
-        let reads_pc_imm = Self::line_reads_pc_plus_imm(&line);
+        let reads_pc_imm = Self::line_reads_pc_plus_imm(line);
         let fall_through = line.next_pc_expected.len() == 1
             && line.next_pc_expected.first().is_some_and(|term| {
                 term.source() == Source::FallThroughPC
@@ -247,12 +241,23 @@ impl Codec {
                     && term.length() == 64
                     && !term.fill()
             });
-        let straight = fall_through && line.branch.is_none() && !reads_pc_imm && no_straddle;
-        if row.exit && (!self.configuration.ap() || !straight) {
-            return Err(CodecError::ExitLine);
-        }
-        if expansion_row && (!self.configuration.ap() || !straight) {
-            return Err(CodecError::ExpansionLine);
+        fall_through && line.branch.is_none() && !reads_pc_imm && no_straddle
+    }
+
+    fn check_line(
+        &self,
+        row: &BytecodeRow,
+        variant: Variant,
+        line: &Line,
+    ) -> Result<(), CodecError> {
+        if (row.exit || Stride::FULL.is_odd_pc(row.pc))
+            && (!self.configuration.ap() || !Self::straight(line))
+        {
+            return Err(if row.exit {
+                CodecError::ExitLine
+            } else {
+                CodecError::ExpansionLine
+            });
         }
         let advice_valid = match (variant, row.mode, row.call) {
             (Variant::ADVICE, Some(mode), None) => {
@@ -274,9 +279,17 @@ impl Codec {
         Ok(())
     }
 
-    fn write_word(bits: &mut BitsRow, lanes: Range<usize>, value: u64) {
-        for (bit, lane) in lanes.enumerate() {
-            Self::write(bits, lane, value >> bit & 1 != 0);
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "both 32-bit ranges end within the configuration's 256 lanes"
+    )]
+    fn write_word(bits: &mut BitsRow, start: usize, value: u32) {
+        let word = start / 64;
+        let shift = start % 64;
+        let low = u64::from(value);
+        bits[word] |= low << shift;
+        if shift > 32 {
+            bits[word + 1] |= low >> (64 - shift);
         }
     }
 

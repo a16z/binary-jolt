@@ -1223,7 +1223,7 @@ fn device_only_cpu_arms_return_errors() {
     // 6. Direct ReplayInput::DeviceOnly fails closed on host()
     let replay = ReplayInput::<u64>::DeviceOnly {
         layout: Arc::new(TraceLayout::new(witness.layout())),
-        bytecode: Arc::clone(&witness.bytecode_view),
+        bytecode_rows: witness.bytecode().rows().len(),
         cycles: witness.cycle_count(),
         decode_plan: witness.decode_plan.clone(),
     };

@@ -15,10 +15,14 @@ pub use builder::CensusGuestBuilder;
 mod frame;
 pub(crate) use frame::ScopedFrameInput;
 mod prebuilt;
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+mod scout_key;
 pub use prebuilt::{
     NodeGuestManifest, PrebuiltGuest, BUILD_RECORD_FILE, ELF_FILE, KEY_FILE, MANIFEST_FILE,
     TRAPS_FILE,
 };
+#[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+pub use scout_key::{read_scout_key, write_scout_key};
 
 #[derive(Clone)]
 pub struct GuestImage {

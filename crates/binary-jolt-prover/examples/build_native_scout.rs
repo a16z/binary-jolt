@@ -1,4 +1,5 @@
 //! Build a portable prebuilt native scout directory and manifest for an Ethereum block guest ELF.
+//! Production kits include both hash suites' keys for the same scout object.
 //!
 //! ```sh
 //! cargo run --locked --profile gpu-bench -p binary-jolt-prover --example build_native_scout -- \
@@ -18,7 +19,7 @@ use std::{
 use binary_jolt_arith::{Addon, Configuration, LOG_T_MAX};
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{continuation::RecordBudget, prover::ProverPreprocessing};
-use binary_jolt_recursion::ETHEREUM_BLOCK_MEMORY;
+use binary_jolt_recursion::{guest::write_scout_key, ETHEREUM_BLOCK_MEMORY};
 use binary_jolt_tracer::{
     transpile::{NativeSegmentOptions, NativeSegmentProgram},
     BinaryJoltProgram,
@@ -142,19 +143,22 @@ fn admit(
 
 fn main() -> Result<(), Box<dyn Error>> {
     let options = Options::parse(env::args_os().skip(1))?;
-    let admission = admit(options.row, options.suite, options.configuration)?;
+    let preprocess = |elf: &[u8], suite| -> Result<_, Box<dyn Error>> {
+        let admission = admit(options.row, suite, options.configuration)?;
+        Ok(ProverPreprocessing::<WhirBits>::new_advice_descriptor(
+            elf,
+            ETHEREUM_BLOCK_MEMORY,
+            DecodeMode::DataHoles,
+            (),
+            options.configuration.ap(),
+            options.configuration,
+            &admission,
+        )?)
+    };
 
     let started = Instant::now();
     let elf = fs::read(&options.elf)?;
-    let (preprocessing, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
-        &elf,
-        ETHEREUM_BLOCK_MEMORY,
-        DecodeMode::DataHoles,
-        (),
-        options.configuration.ap(),
-        options.configuration,
-        &admission,
-    )?;
+    let (preprocessing, admitted) = preprocess(&elf, options.suite)?;
     let (mut decoded, _memory, protected) = admitted.into_parts();
     decoded.memory_init = Vec::new();
     let source = BinaryJoltProgram::from_rv64_image_with_mode(
@@ -164,6 +168,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         preprocessing.bytecode().configuration().source_profile(),
         DecodeMode::DataHoles,
     );
+    let key = preprocessing.key().ok_or("missing committed scout key")?;
+    let program_digest = *key.program_digest();
     let domains = RecordBudget::scout_domains_for(&preprocessing, options.log_t)?;
     let segment_options = NativeSegmentOptions::default();
     let compile_flags = NativeSegmentProgram::compile_flags_for(segment_options);
@@ -175,9 +181,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(protected),
         &domains,
         segment_options,
+        Some(program_digest),
     )?;
     let manifest_bytes = fs::metadata(&artifact.manifest_path)?.len();
-    let dir_bytes = artifact.object_bytes.saturating_add(manifest_bytes);
+    let mut key_bytes = write_scout_key(&options.out, &source, key)?;
+    drop(preprocessing);
+    if options.row == RowKind::Production {
+        for suite in HashSuite::ALL {
+            if suite == options.suite {
+                continue;
+            }
+            let (other, _) = preprocess(source.elf_bytes(), suite)?;
+            let key = other.key().ok_or("missing committed scout key")?;
+            if *key.program_digest() != program_digest {
+                return Err("scout program digest differs between hash suites".into());
+            }
+            key_bytes += write_scout_key(&options.out, &source, key)?;
+        }
+    }
+    let dir_bytes = artifact
+        .object_bytes
+        .saturating_add(manifest_bytes)
+        .saturating_add(key_bytes);
     let total_seconds = started.elapsed().as_secs_f64();
 
     let mut out_handle = stdout().lock();
@@ -189,6 +214,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "object_path": artifact.object_path,
             "object_bytes": artifact.object_bytes,
             "manifest_bytes": manifest_bytes,
+            "key_bytes": key_bytes,
             "dir_bytes": dir_bytes,
             "configuration_mask": options.configuration.mask(),
             "log_t": options.log_t,
@@ -197,6 +223,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "manifest": {
                 "format_version": artifact.manifest.format_version,
                 "elf_blake3": artifact.manifest.elf_blake3,
+                "program_digest": hex::encode(program_digest),
                 "plan_blake3": artifact.manifest.plan_blake3,
                 "capture_blake3": artifact.manifest.capture_blake3,
                 "generator_fingerprint": artifact.manifest.generator_fingerprint,

@@ -1001,6 +1001,100 @@ fn streaming_release_mixed_families_match_cpu_across_seam() -> PipelineResult<()
     super::cuda::check_seam(request, &admission)
 }
 
+// keep: (d) the scout kit restores CPU rows and key bytes under both suites and rejects stale files.
+#[cfg(all(
+    feature = "test-utils",
+    unix,
+    any(target_arch = "aarch64", target_arch = "x86_64")
+))]
+#[test]
+fn scout_keys_match_cpu() -> PipelineResult<()> {
+    use crate::guest::{read_scout_key, write_scout_key};
+    use binary_jolt_prover::key::ProgramKeyError;
+    use binary_jolt_verifier::whir::error::WhirError;
+    use std::fs;
+
+    let directory = tempfile::tempdir()?;
+    let dir = directory.path();
+    let mut guest = BlockGuest::new();
+    guest.pad_to(128);
+    let request = guest.request(RV64IM_ALL_XBIGINT, LOG_T, b"advised");
+    for suite in HashSuite::ALL {
+        let row = rows::scoped_eth_block_for(request.configuration, suite)?;
+        let admission = Admission::admit(DescriptorPolicy::release(), &row.encode())?;
+        let cpu = BlockProgram::admit(
+            request.program.clone(),
+            request.memory,
+            request.configuration,
+            &admission,
+        )
+        .unwrap();
+        let key = cpu.preprocessing.key().unwrap();
+        // This fixture runs without a native compiler on the GPU host.
+        let hash = cpu.source.elf_hash().to_hex();
+        let mask = request.configuration.mask();
+        let digest = hex::encode(key.program_digest());
+        fs::write(
+            dir.join("manifest"),
+            format!(
+                "format_version=1\nelf_blake3={hash}\nprogram_digest={mask}:{digest}\n\
+             plan_blake3={hash}\ncapture_blake3={hash}\ngenerator_fingerprint={hash}\n\
+             arch=x86_64\nos=linux\nsegment_rows=1024\nobject=scout.so\nobject_sha256={hash}\n"
+            ),
+        )?;
+        let _ = write_scout_key(dir, &cpu.source, key)?;
+        let load = || read_scout_key(dir, &cpu.source, &admission, None);
+        let (_, pending, _) = ProverPreprocessing::prepare_advice_scout(
+            &request.program,
+            request.memory,
+            DecodeMode::DataHoles,
+            request.configuration.ap(),
+            request.configuration,
+            &admission,
+        )?;
+        let device = pending.finish_device(
+            &admission,
+            || load().map(Some),
+            |_, _, _| -> PipelineResult<_> {
+                panic!("a packaged key cannot require a second commitment")
+            },
+        )?;
+        assert_eq!(device.key().unwrap().to_bytes(), key.to_bytes());
+        assert_eq!(device.statics().rows, cpu.preprocessing.statics().rows);
+        let other = BinaryJoltProgram::from_elf_bytes_with_profile(
+            Vec::new(),
+            request.configuration.source_profile(),
+        );
+        assert!(read_scout_key(dir, &other, &admission, None).is_err());
+        let mut wrong = *key.program_digest();
+        wrong[0] ^= 1;
+        let altered = ProgramKey::<WhirBits>::new_descriptor(
+            &(),
+            row.digest(),
+            wrong,
+            key.metadata().clone(),
+            key.static_key().clone(),
+            &admission,
+        )?;
+        assert_eq!(altered.metadata(), key.metadata());
+        assert_eq!(altered.static_key(), key.static_key());
+        assert_ne!(altered.program_digest(), key.program_digest());
+        let _ = write_scout_key(dir, &cpu.source, &altered)?;
+        let error = load().err().ok_or("accepted a digest-only mismatch")?;
+        assert!(matches!(
+            error.downcast_ref::<ProgramKeyError<WhirError>>(),
+            Some(ProgramKeyError::CachedProgram)
+        ));
+        let _ = write_scout_key(dir, &cpu.source, key)?;
+        let file = dir.join(format!("key-{}.bin", hex::encode(row.digest().0)));
+        let mut bytes = fs::read(&file)?;
+        bytes[0] ^= 1;
+        fs::write(&file, bytes)?;
+        assert!(load().is_err());
+    }
+    Ok(())
+}
+
 // keep: (e) prebuilt native scout matches interpreter proof bytes and fails closed on missing or tampered objects
 #[cfg(all(
     feature = "test-utils",
@@ -1045,7 +1139,14 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
         Some(program.protected.clone()),
         &domains,
         NativeSegmentOptions::default(),
+        Some(*program.preprocessing.key().unwrap().program_digest()),
     )?;
+    let _ = crate::guest::write_scout_key(
+        scout_dir.path(),
+        &program.source,
+        program.preprocessing.key().unwrap(),
+    )?;
+    let _ = crate::guest::read_scout_key(scout_dir.path(), &program.source, &admission, None)?;
 
     let mut interpreter_wire = Vec::new();
     base_request

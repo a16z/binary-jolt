@@ -6,18 +6,20 @@ use crate::commitment::{
     BitsCommitmentProver,
 };
 use crate::key::{
-    check_raw_source, derive_from_bytecode_descriptor, AdviceKeyError, ProgramKeyError,
-    ProverStatic, StaticBytecode,
+    check_raw_source, derive_from_bytecode_descriptor, encode_program_rows, AdviceKeyError,
+    ProgramKeyError, ProverStatic, StaticBytecode,
 };
 use binary_jolt_arith::bytecode::ImageBytecodeError;
-use binary_jolt_arith::{Bytecode, BytecodeError, Configuration, WORD_BYTES};
+use binary_jolt_arith::{BitsRow, Bytecode, BytecodeError, Configuration, WORD_BYTES};
 use binary_jolt_isa::{AdmittedAdviceElf, DecodeMode, ImageWords};
+use binary_jolt_pcs::commit::StaticProverState;
 use binary_jolt_verifier::{
     admission::descriptor::{admission::Admission, DescriptorDigest, DomainError},
     commitment::StaticGeometry,
+    hash_suite::HashSuite,
     key::{FamilyEntry, KeyError, ProgramKey, ProgramMetadata, StaticProfile},
     preprocessing::VerifierPreprocessing,
-    program::{MachineConfig, ProgramError, ProgramMode, PublicProgram},
+    program::{describe, MachineConfig, ProgramError, ProgramMode, PublicProgram},
     whir::{
         error::WhirError,
         params::{ParameterSet, Schedule},
@@ -35,13 +37,27 @@ use std::sync::Arc;
 
 type AdviceProgram = (Arc<Bytecode>, Vec<(u64, u64)>, AdmittedAdviceElf);
 
-/// Decoded advised program awaiting its program digest, host bytecode view,
-/// and static WHIR commitment.
+/// An admitted program and its checked static geometry, shared with the scout.
 pub struct PendingAdviceCommit {
     bytecode: Arc<Bytecode>,
     image: Arc<Vec<(u64, u64)>>,
-    entry_pc: u64,
+    metadata: ProgramMetadata,
     digest: DescriptorDigest,
+}
+
+/// A packaged key checked against the CPU digest in the trusted scout manifest.
+pub struct PinnedProgramKey(ProgramKey<WhirBits>);
+
+impl PinnedProgramKey {
+    pub fn new(
+        key: ProgramKey<WhirBits>,
+        expected: [u8; 32],
+    ) -> Result<Self, ProgramKeyError<WhirError>> {
+        if key.program_digest() != &expected {
+            return Err(ProgramKeyError::CachedProgram);
+        }
+        Ok(Self(key))
+    }
 }
 
 impl PendingAdviceCommit {
@@ -58,10 +74,79 @@ impl PendingAdviceCommit {
             self.image,
             self.digest,
             admission,
-            self.entry_pc,
+            self.metadata.entry_pc,
         )?;
         let verifier = VerifierPreprocessing::committed(key, (), admission);
         let _row = verifier.registration().map_err(KeyError::Descriptor)?;
+        Ok(ProverPreprocessing {
+            verifier,
+            scheme: (),
+            statics,
+        })
+    }
+
+    /// Use a key from the trusted preprocessing kit or derive one on the
+    /// device for an unpackaged program. The opening must check the root.
+    pub fn finish_device<E>(
+        self,
+        admission: &Admission,
+        load: impl FnOnce() -> Result<Option<PinnedProgramKey>, E>,
+        commit: impl FnOnce(StaticGeometry, HashSuite, &[BitsRow]) -> Result<[u8; 32], E>,
+    ) -> Result<ProverPreprocessing<WhirBits>, E>
+    where
+        E: From<ProgramKeyError<WhirError>>,
+    {
+        if self.digest != admission.selected_row().digest() {
+            return Err(ProgramKeyError::CachedMetadata.into());
+        }
+        // Encoding overlaps the scout's ELF hash, which the key loader needs.
+        let rows = encode_program_rows(&self.bytecode, &self.image, &self.metadata)?;
+        let geometry = self.metadata.geometry;
+        let suite = admission.selected_row().hash_suite();
+        let key = if let Some(PinnedProgramKey(key)) = load()? {
+            if key.descriptor_digest() != self.digest || key.metadata() != &self.metadata {
+                return Err(ProgramKeyError::CachedMetadata.into());
+            }
+            key
+        } else {
+            let description = tracing::info_span!("continuation.block.pre.describe")
+                .in_scope(|| describe(&self.bytecode, &self.image, self.metadata.entry_pc))
+                .map_err(ProgramKeyError::Program)?;
+            let root = commit(geometry, suite, &rows)?;
+            let commitment = WhirCommitment {
+                parameters: ParameterSet::UNPREFIXED,
+                root,
+                samples: Vec::new(),
+            };
+            ProgramKey::<WhirBits>::new_descriptor(
+                &(),
+                self.digest,
+                description.program_digest,
+                self.metadata,
+                commitment,
+                admission,
+            )
+            .map_err(ProgramKeyError::Key)?
+        };
+        let state = StaticProverState::for_device(
+            geometry,
+            suite,
+            key.static_key().root,
+            Arc::clone(&rows),
+        )
+        .map_err(ProgramKeyError::Commitment)?;
+        let verifier = VerifierPreprocessing::committed(key, (), admission);
+        let _row = verifier
+            .registration()
+            .map_err(KeyError::Descriptor)
+            .map_err(ProgramKeyError::Key)?;
+        let statics = ProverStatic {
+            rows,
+            state: Some(state),
+            bytecode: StaticBytecode::decoded(self.bytecode),
+            image: self.image,
+            routes: Default::default(),
+        };
         Ok(ProverPreprocessing {
             verifier,
             scheme: (),
@@ -187,7 +272,8 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
         self.image_words().collect()
     }
 
-    pub(crate) fn image_slice(&self) -> &[(u64, u64)] {
+    /// Borrow the canonical nonzero words without copying the program image.
+    pub fn image_slice(&self) -> &[(u64, u64)] {
         &self.statics.image
     }
 
@@ -563,7 +649,7 @@ impl ProverPreprocessing<WhirBits> {
             &(),
             digest,
             [0; 32],
-            metadata,
+            metadata.clone(),
             placeholder,
             admission,
         )?;
@@ -574,14 +660,14 @@ impl ProverPreprocessing<WhirBits> {
             verifier,
             scheme: (),
             statics: ProverStatic::scout_only(
-                StaticBytecode::scout_only(Arc::clone(&bytecode)),
+                StaticBytecode::decoded(Arc::clone(&bytecode)),
                 Arc::clone(&image),
             ),
         };
         let pending = PendingAdviceCommit {
             bytecode,
             image,
-            entry_pc,
+            metadata,
             digest,
         };
         Ok((scout, pending))

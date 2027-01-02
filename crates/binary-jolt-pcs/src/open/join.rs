@@ -292,10 +292,10 @@ fn open_selected_impl<
 ) -> Result<D::Committed, PcsExecutionError<E>> {
     let core = core.into_committed()?;
     let suite = core.suite;
-    if static_state.shared.core.suite != suite {
+    if static_state.hash_suite() != suite {
         return Err(WhirError::HashSuiteMismatch {
             expected: suite,
-            actual: static_state.shared.core.suite,
+            actual: static_state.hash_suite(),
         }
         .into());
     }

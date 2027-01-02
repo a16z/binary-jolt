@@ -315,7 +315,7 @@ impl<D: DigitWord> BinaryProofState<D> {
         if let ReplayInput::Host(trace) = &self.trace {
             self.trace = ReplayInput::DeviceOnly {
                 layout: Arc::clone(trace.layout()),
-                bytecode: Arc::clone(trace.bytecode()),
+                bytecode_rows: trace.bytecode().rows(),
                 cycles: trace.cycles(),
                 decode_plan: trace.decode_plan(),
             };

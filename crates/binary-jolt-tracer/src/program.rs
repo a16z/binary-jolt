@@ -437,7 +437,8 @@ impl BinaryJoltProgram {
     }
 
     #[cfg(feature = "transpile-experimental")]
-    pub(crate) fn elf_hash(&self) -> Hash {
+    /// BLAKE3 checksum shared by the native scout and its companion artifacts.
+    pub fn elf_hash(&self) -> Hash {
         *self
             .elf_hash
             .get_or_init(|| blake3::hash(self.program.elf_bytes()))

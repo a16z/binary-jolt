@@ -9,7 +9,7 @@ selector, whose digits are its kind, branch and store fields, and one indicator 
 name. These are the fields `StoresRow` asks of a bytecode row, so every valid row stores the row
 with that variant, those register names and the row's immediate and `PCImm`. Rust's codec writes
 the variant lane and the register lanes of a row in
-`crates/binary-jolt-arith/src/codec.rs:183-195` (`Codec::encode`).
+`crates/binary-jolt-arith/src/codec.rs::Codec::encode`.
 
 With `validSelection`, a cycle whose bytecode chunks are one-hot and whose row-1 lane residual
 vanishes fetches a row that stores some bytecode row.

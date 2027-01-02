@@ -68,6 +68,22 @@ fn fixture(prover: &mut GpuNodeProver) -> (HostNode, Vec<u8>, Vec<u8>) {
     (node, input.public, input.advice)
 }
 
+fn cpu_fixture(node: &HostNode) -> HostNode {
+    let cpu = HostNode::load(
+        synthetic_image(4, true),
+        NodeKind::Upper,
+        node.row.clone(),
+        Some(&node.key),
+    )
+    .unwrap();
+    assert_eq!(cpu.key, node.key);
+    assert_eq!(
+        cpu.prepared.preprocessing.statics().rows,
+        node.preprocessing.statics().rows
+    );
+    cpu.prepared
+}
+
 fn scout_tempdir() -> TempDir {
     Builder::new()
         .permissions(Permissions::from_mode(0o700))
@@ -142,7 +158,7 @@ fn prebuilt_node_scout_binds_guest() {
     });
     assert_eq!(worker_key, node.key);
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
-    let cpu = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
+    let cpu = CpuNodeProver::prepare(&cpu_fixture(&node), &public, &advice).unwrap();
     assert_eq!(request.statement, cpu.statement);
     assert_eq!(request.expanded_rows, cpu.expanded_rows);
     assert!(prover
@@ -155,6 +171,8 @@ fn prebuilt_node_scout_binds_guest() {
         .is_err());
     let damaged = scout_tempdir();
     let _ = fs::copy(dir.join("manifest"), damaged.path().join("manifest")).unwrap();
+    let key_name = format!("key-{}.bin", hex::encode(node.row.digest().0));
+    let _ = fs::copy(dir.join(&key_name), damaged.path().join(&key_name)).unwrap();
     let object = damaged.path().join("scout.so");
     fs::write(&object, b"truncated").unwrap();
     fs::set_permissions(object, Permissions::from_mode(0o600)).unwrap();
@@ -183,7 +201,8 @@ fn gpu_node_authenticates_children() {
             Some(&node.key)
         )
         .is_err());
-    let cpu_request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
+    let cpu_node = cpu_fixture(&node);
+    let cpu_request = CpuNodeProver::prepare(&cpu_node, &public, &advice).unwrap();
     let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
     assert_eq!(request.cycles, 1 << 14);
     assert_eq!(request.cycles, cpu_request.witness.cycle_count());
@@ -212,7 +231,7 @@ fn gpu_node_authenticates_children() {
         request.exec_input.cycles() as usize,
         cpu_request.witness.cycle_count()
     );
-    let proof = CpuNodeProver.dispatch(&node, cpu_request).unwrap();
+    let proof = CpuNodeProver.dispatch(&cpu_node, cpu_request).unwrap();
     let header = inspect(&proof.wire, node.preprocessing.verifier(), &proof.statement).unwrap();
     assert_eq!(header.records(), &request.records);
     assert_eq!(
@@ -275,10 +294,11 @@ fn gpu_node_matches_cpu() {
     let tmp = scout_tempdir();
     let mut prover = fixture_prover(tmp.path());
     let (node, public, advice) = fixture(&mut prover);
-    let request = CpuNodeProver::prepare(&node, &public, &advice).unwrap();
-    let proof = CpuNodeProver.dispatch(&node, request).unwrap();
+    let cpu_node = cpu_fixture(&node);
+    let request = CpuNodeProver::prepare(&cpu_node, &public, &advice).unwrap();
+    let proof = CpuNodeProver.dispatch(&cpu_node, request).unwrap();
     let wire = proof.wire.clone();
-    let cpu = CpuNodeProver::verify(&node, proof).unwrap();
+    let cpu = CpuNodeProver::verify(&cpu_node, proof).unwrap();
     assert_eq!(cpu.expanded_rows.next_power_of_two(), 1 << 14);
     for _ in 0..2 {
         let request = GpuNodeProver::prepare(&node, &public, &advice).unwrap();
