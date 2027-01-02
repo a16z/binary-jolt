@@ -272,10 +272,6 @@ impl<'a, S: BitsCommitmentScheme> UnportedInputs<'a, S> {
     ) -> Result<CheckedInputs<'a, S>, BinaryJoltVerifierError> {
         self.0.with_key_port_families()
     }
-
-    fn set_admitted_registration(&mut self, row: Option<RegistrationDescriptor>) {
-        self.0.admit_row(row);
-    }
 }
 
 struct SparseInputWords {
@@ -738,7 +734,7 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             log_K_ram,
             final_pc,
         )?;
-        Self::pack_header(preprocessing, statement, final_pc, families).map(UnportedInputs)
+        Self::pack_header(preprocessing, statement, final_pc, families, None).map(UnportedInputs)
     }
 
     /// Public-memory, image, continuation and PC checks. The I/O bounds come from the
@@ -780,16 +776,19 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         statement: &'a Statement,
         final_pc: u64,
         families: FamilyDescriptor,
+        row: Option<RegistrationDescriptor>,
     ) -> Result<Self, BinaryJoltVerifierError> {
-        Self::pack_io(preprocessing, statement, final_pc, families)?.with_key_port_plan(None)
+        Self::pack_io(preprocessing, statement, final_pc, families, row)?.with_key_port_plan(None)
     }
 
-    /// Packs the statement's public I/O over `families`, with an empty port plan.
+    /// Packs the statement's public I/O over `families` under the admitted `row`, with an
+    /// empty port plan.
     fn pack_io(
         preprocessing: &'a VerifierPreprocessing<S>,
         statement: &'a Statement,
         final_pc: u64,
         families: FamilyDescriptor,
+        row: Option<RegistrationDescriptor>,
     ) -> Result<Self, BinaryJoltVerifierError> {
         let device = &statement.device;
         let io = PublicIoMemory::new(device).map_err(BinaryJoltVerifierError::PublicIo)?;
@@ -805,8 +804,7 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             } else {
                 None
             };
-        let shape = (statement.role(), statement.continuation.as_ref());
-        let shape = Shape::new(Policy::CLEAR, shape, final_pc, families.log_T);
+        let shape = Shape::new(row.as_ref(), statement, final_pc, families.log_T);
         Ok(Self {
             preprocessing,
             statement,
@@ -816,7 +814,7 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             final_pc,
             families,
             structural_hosting: OnceLock::new(),
-            admitted_registration: None,
+            admitted_registration: row,
             shape,
             integer: None,
             ports: Arc::new(RamPortPlan::default()),
@@ -930,18 +928,15 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         self.admitted_registration.as_ref()
     }
 
+    /// Admits `row` and fixes the shape from its policy; an absent row is clear.
     pub(crate) fn set_admitted_registration(&mut self, row: Option<RegistrationDescriptor>) {
         let _ = self.records.take();
-        self.admit_row(row);
-    }
-
-    /// Admits `row` and fixes the shape from its policy; an absent row is clear.
-    fn admit_row(&mut self, row: Option<RegistrationDescriptor>) {
-        let policy = row
-            .as_ref()
-            .map_or(Policy::CLEAR, RegistrationDescriptor::policy);
-        let shape = (self.role(), self.continuation());
-        self.shape = Shape::new(policy, shape, self.final_pc, self.families.log_T);
+        self.shape = Shape::new(
+            row.as_ref(),
+            self.statement,
+            self.final_pc,
+            self.families.log_T,
+        );
         self.admitted_registration = row;
     }
 

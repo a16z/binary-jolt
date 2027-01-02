@@ -310,7 +310,7 @@ fn draw_family<S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: StageDomain
         family_claims.ok_or(BinaryJoltVerifierError::ProofShape(
             ProofDecodeError::ProofShape,
         ))?,
-        (checked.family_terminal.as_deref(), checked.shape().policy.activity),
+        checked.family_terminal.as_deref(),
         (
             checked.log_T(),
             checked.families().placement().log_committed_sheets(),

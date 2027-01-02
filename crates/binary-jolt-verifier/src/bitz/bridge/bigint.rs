@@ -23,7 +23,7 @@ use crate::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
 use binary_jolt_transcript::sumcheck::separate_phase;
 
 use crate::stages::reduce::ports::PortError;
-use crate::statement::FamilyDescriptor;
+use crate::statement::{FamilyDescriptor, Visibility};
 use binary_jolt_arith::bytecode::bigint_lane_tags;
 use binary_jolt_arith::family::pointer::Pointer;
 use binary_jolt_isa::{BigintFlavour, PortCall};
@@ -131,7 +131,10 @@ impl BigintBridgeProof {
         bound.fields(1 + BigintCycleValues::field_count(families)?)?;
         bound.fields(field_count(ported_count(families)?))?;
         for class in placement(families)?.classes() {
-            bound.fields(BigintRecordReduction::planned_claim_count(class))?;
+            bound.fields(BigintRecordReduction::planned_claim_count(
+                class,
+                Visibility::Public,
+            ))?;
         }
         Ok(bound.bytes())
     }

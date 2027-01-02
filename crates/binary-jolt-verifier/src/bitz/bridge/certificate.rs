@@ -19,6 +19,8 @@ use binary_jolt_arith::integer::placement::RecordPlacement;
 use jolt_field::F128;
 use jolt_transcript::{ClaimDomain, ClearDomain};
 use jolt_verifier::VerifierError;
+#[cfg(not(any(test, feature = "shape-replay", feature = "prover")))]
+use std::convert::Infallible;
 use std::{ops::Range, sync::Arc};
 
 /// The P7 one-hot, mirror and padding relation of one affine-digit pointer at
@@ -96,51 +98,15 @@ pub struct PointerCertificate {
 }
 
 /// A reserved Xbigint class's activity `a(u)` (`specs/zk-hidden-shape.md`, "Public weights
-/// and hidden products"): the records-host rank of its first record and `eq(r, 0)`.
-#[cfg(any(test, feature = "shape-replay", feature = "prover"))]
+/// and hidden products"): the records-host rank of its first record and `eq(r, 0)`. Only a
+/// build that replays or proves kind-8 rows activates a class. Elsewhere the empty field leaves
+/// no value, so the activated layouts compile away.
 #[derive(Clone, Copy, Debug)]
 struct Activity {
     host: u64,
     origin: F128,
-}
-
-/// Only a build that replays or proves kind-8 rows activates a class. Elsewhere no value
-/// exists, so the activated layouts compile away.
-#[cfg(not(any(test, feature = "shape-replay", feature = "prover")))]
-#[derive(Clone, Copy, Debug)]
-enum Activity {}
-
-#[cfg(any(test, feature = "shape-replay", feature = "prover"))]
-impl Activity {
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "a build without kind-8 rows refuses here"
-    )]
-    fn new(host: u64, origin: F128) -> Result<Self, VerifierError> {
-        Ok(Self { host, origin })
-    }
-    fn host(self) -> u64 {
-        self.host
-    }
-    fn origin(self) -> F128 {
-        self.origin
-    }
-}
-
-#[cfg(not(any(test, feature = "shape-replay", feature = "prover")))]
-impl Activity {
-    fn new(_host: u64, _origin: F128) -> Result<Self, VerifierError> {
-        Err(VerifierError::ProtocolAxisUnimplemented {
-            axis: "hidden bigint activity",
-            pending: "a verifier built with shape-replay",
-        })
-    }
-    fn host(self) -> u64 {
-        match self {}
-    }
-    fn origin(self) -> F128 {
-        match self {}
-    }
+    #[cfg(not(any(test, feature = "shape-replay", feature = "prover")))]
+    _never: Infallible,
 }
 
 impl PointerCertificate {

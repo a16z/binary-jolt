@@ -131,8 +131,8 @@ pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>)
     }
     let classes = checked.families().bigint_placement().map_or(&[][..], |p| p.classes());
     classes.iter().try_fold(0usize, |bytes, class| {
-        let hidden = BigintRecordReduction::hidden_claim_count(class);
-        let extra = hidden.checked_sub(BigintRecordReduction::planned_claim_count(class))?;
+        let width = |activity| BigintRecordReduction::planned_claim_count(class, activity);
+        let extra = width(Visibility::Hidden).checked_sub(width(Visibility::Public))?;
         bytes.checked_add(extra.checked_mul(16)?)
     })
 }

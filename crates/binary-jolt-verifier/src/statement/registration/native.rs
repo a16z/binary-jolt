@@ -157,14 +157,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         families: FamilyDescriptor,
         row: Option<&RegistrationDescriptor>,
     ) -> Result<UnportedInputs<'a, S>, BinaryJoltVerifierError> {
-        let mut checked = UnportedInputs(Self::pack_header(
-            preprocessing,
-            statement,
-            final_pc,
-            families,
-        )?);
-        checked.set_admitted_registration(row.cloned());
-        Ok(checked)
+        Self::pack_header(preprocessing, statement, final_pc, families, row.cloned())
+            .map(UnportedInputs)
     }
 
     /// Admits a Single with advice. The caller-scoped row limits declarations and placement.

@@ -6,7 +6,7 @@ use super::super::weights::{weighted_prefix_mass, Omega};
 use super::{failure, prefix_mass, Activity, PointerCertificate, PointerRelation};
 use crate::domain::{ActivityRuns, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
-use crate::points::{dyadic_span, eq, eq_index};
+use crate::points::{dyadic_span, eq};
 use crate::stages::link::binary::gf::term_sum;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_arith::family::pointer::packed::RecordRects;
@@ -43,19 +43,32 @@ impl PointerCertificate {
 
     /// Reads the records host's activity at `host`, the rank of the class's first record: the
     /// prefix covers the capacity, and the terminal adds `eq(r,0) w(u) (1 − a(u))` for the
-    /// `a(u)` sent after the reads.
+    /// `a(u)` sent after the reads. Only a verifier built with `shape-replay` or `prover`
+    /// activates a class; any other build returns `ProtocolAxisUnimplemented`, because it
+    /// admits no kind-8 row.
+    #[cfg_attr(
+        not(any(test, feature = "shape-replay", feature = "prover")),
+        expect(unused_variables, reason = "such a build refuses before reading them")
+    )]
     pub fn activate(&mut self, host: u64, cycle: &[F128]) -> Result<(), VerifierError> {
-        let origin = eq_index(cycle, 0).map_err(|e| failure(e.to_string()))?;
-        let activity = Activity::new(host, origin)?;
-        let capacity = usize::try_from(self.rects.ranks());
-        self.live = capacity.map_err(|_| failure("bigint capacity overflow"))?;
-        self.activity = Some(activity);
-        Ok(())
+        #[cfg(not(any(test, feature = "shape-replay", feature = "prover")))]
+        return Err(VerifierError::ProtocolAxisUnimplemented {
+            axis: "hidden bigint activity",
+            pending: "a verifier built with shape-replay",
+        });
+        #[cfg(any(test, feature = "shape-replay", feature = "prover"))]
+        {
+            let origin = crate::points::eq_index(cycle, 0).map_err(|e| failure(e.to_string()))?;
+            let capacity = usize::try_from(self.rects.ranks());
+            self.live = capacity.map_err(|_| failure("bigint capacity overflow"))?;
+            self.activity = Some(Activity { host, origin });
+            Ok(())
+        }
     }
 
     /// `eq(r, 0)` of an activated class.
     pub fn origin(&self) -> Option<F128> {
-        self.activity.map(Activity::origin)
+        self.activity.map(|activity| activity.origin)
     }
 
     /// The sent reads and, under activity, the trailing `a(u)`.
@@ -72,7 +85,7 @@ impl PointerCertificate {
         &self,
         point: &[F128],
     ) -> Result<Option<ActivityRuns>, VerifierError> {
-        let Some(host) = self.activity.map(Activity::host) else {
+        let Some(Activity { host, .. }) = self.activity else {
             return Ok(None);
         };
         let runs = self.rects.rank_spans().map(|(first, log)| {

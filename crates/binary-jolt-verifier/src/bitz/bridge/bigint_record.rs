@@ -11,6 +11,7 @@ use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::{GroupKind, PhaseDraws, PhaseGroups};
 use crate::stages::link::pointer::MirrorCoefficients;
 use crate::stages::reduce::cycles::family::TensorClaim;
+use crate::statement::Visibility;
 use binary_jolt_arith::family::capacity::check_capacity;
 use binary_jolt_arith::family::pointer::Pointer;
 use jolt_field::F128;
@@ -47,17 +48,12 @@ pub struct BigintRecordReduction<V = F128> {
 }
 
 impl BigintRecordReduction {
-    pub fn planned_claim_count(placement: &BigintClassPlacement) -> usize {
+    /// The fields a placed class sends under `activity`; hidden activity activates it.
+    pub fn planned_claim_count(placement: &BigintClassPlacement, activity: Visibility) -> usize {
+        let activated = activity == Visibility::Hidden;
         placement
             .pointer()
-            .map_or(0, |placed| Self::claim_count_for(placed.pointer(), false))
-    }
-
-    /// The fields a zero-knowledge row's activated class sends.
-    pub fn hidden_claim_count(placement: &BigintClassPlacement) -> usize {
-        placement
-            .pointer()
-            .map_or(0, |placed| Self::wire_width(placed.pointer(), true))
+            .map_or(0, |placed| Self::wire_width(placed.pointer(), activated))
     }
 
     /// The fields a class sends: the direct digits and the combined read, or once activated,
@@ -440,7 +436,7 @@ mod tests {
         let claims = reduction.claims(&[], &values).unwrap();
         assert_eq!(
             claims.len(),
-            BigintRecordReduction::planned_claim_count(&placement)
+            BigintRecordReduction::planned_claim_count(&placement, Visibility::Public)
         );
         for claim in &claims {
             let opened = cells

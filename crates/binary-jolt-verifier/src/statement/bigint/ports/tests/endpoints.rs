@@ -81,8 +81,8 @@ fn xbigint_port_endpoint_sends_one_padding_field_per_base() {
     };
     assert_padding_fields(&mulmod.family, 5, 8, 3);
 
-    let plan =
-        FamilyTerminalPlan::compile(standalone.families(), standalone.port_families()).unwrap();
+    let (families, ports) = (standalone.families(), standalone.port_families());
+    let plan = FamilyTerminalPlan::compile(families, ports, Visibility::Hidden).unwrap();
     let class = &classes(&standalone)[0];
     let records = BigintRecordReduction::claim_count_for(class.pointer().unwrap().pointer(), true);
     let family = deferred(mulmod, 5);
@@ -96,12 +96,7 @@ fn xbigint_port_endpoint_sends_one_padding_field_per_base() {
         claims.extend_bigint(tensors.collect()).unwrap();
         claims.extend_deferred((!sent).then(|| (FamilyKind::Bigint, family.clone())));
         let mut transcript = recorded_fixture(b"split");
-        FamilyMember::draw_admitted::<Counted, _>(
-            claims,
-            (Some(&plan), Visibility::Hidden),
-            dimensions,
-            &mut transcript,
-        )
+        FamilyMember::draw_admitted::<Counted, _>(claims, Some(&plan), dimensions, &mut transcript)
     };
     for sent in [true, false] {
         let member = draw(records, sent).unwrap();

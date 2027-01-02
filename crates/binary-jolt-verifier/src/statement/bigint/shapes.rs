@@ -97,6 +97,7 @@ impl ShapePlan {
         let family_terminal = Arc::new(FamilyTerminalPlan::compile(
             &checked.families,
             &checked.port_families,
+            checked.shape.policy.activity,
         )?);
         let bigint_advice = checked
             .bigint_arithmetic()
@@ -135,9 +136,9 @@ impl ShapePlan {
         final_pc: u64,
         row: &RegistrationDescriptor,
     ) -> Result<CheckedInputs<'a, S>, BinaryJoltVerifierError> {
+        let (families, row) = (self.families.clone(), Some(row.clone()));
         let mut checked =
-            CheckedInputs::pack_io(preprocessing, statement, final_pc, self.families.clone())?;
-        checked.admit_row(Some(row.clone()));
+            CheckedInputs::pack_io(preprocessing, statement, final_pc, families, row)?;
         checked.integer.clone_from(&self.integer);
         checked.ports.clone_from(&self.ports);
         checked.port_families.clone_from(&self.port_families);

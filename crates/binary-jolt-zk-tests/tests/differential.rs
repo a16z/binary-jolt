@@ -23,6 +23,7 @@ use binary_jolt_trace as segment_replay;
 
 use bigint_fixture::{Call, MBlock};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
+use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
 use binary_jolt_isa::decode_instruction;
@@ -972,11 +973,11 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
         let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
         let shape = (header.log_T, header.log_K_ram);
         let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-        let mut activity = header
-            .reservations
-            .iter()
-            .map(|&r| front.shape().activity(r));
-        assert!(activity.all(|activity| activity == Some(Activity::Hidden)));
+        let mut reservations = header.reservations.iter();
+        assert!(reservations
+            .clone()
+            .any(|r| r.ty() == RecordType::M(MOpcode::MUL)));
+        assert!(reservations.all(|&r| front.shape().activity(r) == Some(Activity::Hidden)));
         let plan = front.plan().unwrap();
         assert_eq!(plan.obligations().len(), 72);
         verify(&proof, &context, verifier).unwrap();

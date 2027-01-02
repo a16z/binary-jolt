@@ -1,8 +1,9 @@
 //! The execution shape of an admitted proof: the row policy and the checked values
 //! that select its stages (`specs/zk-integration.md`, "Shape").
 
+use super::Statement;
+use crate::admission::descriptor::RegistrationDescriptor;
 use crate::advice::AdviceRegion;
-use crate::continuation::{Continuation, Role};
 use binary_jolt_arith::family::capacity::Declared;
 use binary_jolt_arith::TraceExponent;
 
@@ -96,15 +97,17 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// The shape of `statement` under the policy of `row`; an absent row is clear.
     pub(crate) fn new(
-        policy: Policy,
-        (role, continuation): (Role, Option<&Continuation>),
+        row: Option<&RegistrationDescriptor>,
+        statement: &Statement,
         final_pc: u64,
         log_T: TraceExponent,
     ) -> Self {
+        let policy = row.map_or(Policy::CLEAR, RegistrationDescriptor::policy);
         let (halt, cut) = match policy.halt {
             Visibility::Public => {
-                let cut = continuation.and_then(|block| {
+                let cut = statement.continuation.as_ref().and_then(|block| {
                     let t_c = block.short_cut(log_T.get())?;
                     Some(Cut::Public {
                         t_c,
@@ -113,7 +116,10 @@ impl Shape {
                 });
                 (Halt::Padded { final_pc }, cut)
             }
-            Visibility::Hidden => (Halt::Hidden, role.has_output().then_some(Cut::Hidden)),
+            Visibility::Hidden => (
+                Halt::Hidden,
+                statement.role().has_output().then_some(Cut::Hidden),
+            ),
         };
         Self { policy, halt, cut }
     }

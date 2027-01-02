@@ -360,10 +360,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
                 }
                 families
             };
-            let mut checked =
-                Self::pack_header(preprocessing, statement, header.final_pc, families)?;
-            checked.set_admitted_registration(registration.cloned());
-            checked
+            let row = registration.cloned();
+            Self::pack_header(preprocessing, statement, header.final_pc, families, row)?
                 .with_key_port_families()?
                 .prepare_admitted_integer(preparation)
         };

@@ -21,6 +21,7 @@ use binary_jolt_verifier::bitz::bridge::weights::Omega;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
+use binary_jolt_verifier::statement::Visibility;
 use jolt_field::{One, Zero, F128};
 
 use super::view::ResidentBigintPortView;
@@ -258,7 +259,8 @@ impl BigintRecordProjectionPlan {
     ) -> Result<Self, ScheduleError> {
         let invalid = || ScheduleError::at(0, Failure::TableShape);
         let pointer = class_placement.pointer().ok_or_else(invalid)?.clone();
-        let expected_fields = BigintRecordReduction::planned_claim_count(class_placement);
+        let expected_fields =
+            BigintRecordReduction::planned_claim_count(class_placement, Visibility::Public);
         let planned_degrees =
             BigintRecordReduction::planned_degrees(class_placement).map_err(|_| invalid())?;
         let log_records = planned_degrees.len();

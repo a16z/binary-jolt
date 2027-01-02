@@ -4,7 +4,6 @@ use super::{FamilyClaims, FamilyTerminalPlan};
 use crate::{domain::StageDomain, error::BinaryJoltVerifierError};
 use crate::stages::engine::Endpoint;
 use crate::stages::reduce::ports::DeferredPortFamily;
-use crate::statement::Visibility;
 use binary_jolt_arith::family::segments::has_growth;
 use binary_jolt_arith::SHEET_COLUMNS;
 use jolt_field::{Zero, F128};
@@ -75,7 +74,7 @@ impl<V> FamilyMember<V> {
 
     pub(crate) fn draw_admitted<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
         claims: FamilyClaims<V>,
-        (plan, activity): (Option<&FamilyTerminalPlan>, Visibility),
+        plan: Option<&FamilyTerminalPlan>,
         dimensions: (usize, usize, usize),
         transcript: &mut T,
     ) -> Result<Self, BinaryJoltVerifierError> {
@@ -97,7 +96,7 @@ impl<V> FamilyMember<V> {
                 transcript,
             );
         };
-        let (claims, terminal, deferred_ports, draw_schedule) = plan.bind::<D>(claims, activity)?;
+        let (claims, terminal, deferred_ports, draw_schedule) = plan.bind::<D>(claims)?;
         Self::bind(
             claims,
             terminal,

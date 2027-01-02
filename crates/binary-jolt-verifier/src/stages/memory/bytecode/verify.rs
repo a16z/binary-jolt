@@ -645,10 +645,7 @@ impl Group {
                 class: class.ordinal(),
             },
             vec![degrees],
-            match activity {
-                Visibility::Public => BigintRecordReduction::planned_claim_count(class),
-                Visibility::Hidden => BigintRecordReduction::hidden_claim_count(class),
-            },
+            BigintRecordReduction::planned_claim_count(class, activity),
         ))
     }
 

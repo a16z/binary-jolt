@@ -17,6 +17,8 @@ use binary_jolt_arith::{
     integer::MOpcode,
     TraceExponent,
 };
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::statement::Shape;
 use binary_jolt_verifier::{
     admission::descriptor::{
         contains, envelope, ContinuationScope, DescriptorDigest, DomainError,
@@ -41,7 +43,7 @@ use binary_jolt_verifier::{
         Header as ClearHeader,
     },
     stages::memory::{bytecode::lookup::wire_allowance, prefix, records::hosted},
-    statement::{CheckedInputs, Shape, Statement},
+    statement::{CheckedInputs, Statement},
     transcript::{
         BinaryJoltVerifierTranscript, Identity, ProgramMode, Session, SessionTranscript,
         ShapeReplayTranscript,
@@ -624,6 +626,7 @@ impl<'s> Front<'s> {
     }
 
     /// The shape of the admitted row and the checked header.
+    #[cfg(feature = "test-utils")]
     pub fn shape(&self) -> Shape {
         self.checked.shape()
     }

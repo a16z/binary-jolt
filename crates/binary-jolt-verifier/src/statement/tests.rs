@@ -426,7 +426,7 @@ fn the_final_pc_comes_from_the_header_or_the_endpoint() {
         .clone();
     (fields.commitment_backend, fields.parameter_set) = (3, 128);
     let mut zk = checked();
-    zk.admit_row(Some(RegistrationDescriptor::from_fields_unchecked(fields)));
+    zk.set_admitted_registration(Some(RegistrationDescriptor::from_fields_unchecked(fields)));
     zk.final_pc = RAM_START_ADDRESS + 4;
     let stall = F128::from_raw(9);
     let lanes = [endpoint_bits(&zk).unwrap(), vec![stall]].concat();

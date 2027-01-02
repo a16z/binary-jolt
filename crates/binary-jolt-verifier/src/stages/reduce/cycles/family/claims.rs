@@ -215,10 +215,9 @@ impl FamilyClaims {
 pub(crate) struct FamilyTerminalPlan {
     dimensions: (usize, usize),
     prefix: BTreeMap<u16, PlannedClaims>,
+    /// The Xbigint suffix holds S4's split reads under hidden activity, else the digits and
+    /// the combined read, followed by the port claims.
     suffix: BTreeMap<u16, PlannedClaims>,
-    /// The Xbigint suffix with S4's split reads, which hidden activity sends, followed by the
-    /// port claims as in `suffix`.
-    split: Option<PlannedClaims>,
 }
 
 struct PlannedClaims {
@@ -230,6 +229,7 @@ impl FamilyTerminalPlan {
     pub(crate) fn compile(
         families: &FamilyDescriptor,
         ports: &PortFamilies,
+        activity: Visibility,
     ) -> Result<Self, BinaryJoltVerifierError> {
         let dimensions = (
             families.log_T(),
@@ -252,18 +252,15 @@ impl FamilyTerminalPlan {
                 }),
             );
         }
-        let (mut tail, mut split) = (ports.terminal_counts()?, None);
+        let mut tail = ports.terminal_counts()?;
         if let Some(placement) = families.bigint_placement() {
-            let mut reads = tail.get(&FamilyKind::Bigint.code()).copied().unwrap_or_default();
             for class in placement.classes() {
                 let pointer = (class.pointer())
                     .ok_or_else(|| failure("missing bigint pointer placement"))?
                     .pointer();
                 *tail.entry(FamilyKind::Bigint.code()).or_default() +=
-                    BigintRecordReduction::claim_count_for(pointer, false);
-                reads += BigintRecordReduction::claim_count_for(pointer, true);
+                    BigintRecordReduction::claim_count_for(pointer, activity == Visibility::Hidden);
             }
-            split = Some(PlannedClaims::new(reads));
         }
         for keccak in families.keccak_ports() {
             *tail.entry(FamilyKind::Keccak.code()).or_default() +=
@@ -277,7 +274,6 @@ impl FamilyTerminalPlan {
             dimensions,
             prefix,
             suffix,
-            split,
         })
     }
 
@@ -288,7 +284,6 @@ impl FamilyTerminalPlan {
     pub(super) fn bind<D: StageDomain>(
         &self,
         mut claims: FamilyClaims<D::Value>,
-        activity: Visibility,
     ) -> Result<
         (
             Vec<TensorClaim<D::Value>>,
@@ -320,12 +315,7 @@ impl FamilyTerminalPlan {
             let tensor_end = first + tensor_len;
             let logical_end = tensor_end + deferred_count;
             let prefix = self.prefix.get(&kind);
-            let suffix = match &self.split {
-                Some(split) if kind == FamilyKind::Bigint.code() && activity == Visibility::Hidden => {
-                    Some(split)
-                }
-                _ => self.suffix.get(&kind),
-            };
+            let suffix = self.suffix.get(&kind);
             let after_prefix = prefix.map_or(first, |plan| first + plan.count);
             let Some(before_suffix) = logical_end
                 .checked_sub(suffix.map_or(0, |plan| plan.count))
@@ -426,7 +416,6 @@ impl PlannedClaims {
 #[expect(clippy::unwrap_used, reason = "the fixture covers aligned rank spans")]
 fn bigint_terminal_suffix_excludes_variable_claims() {
     use super::{FamilyMember, TensorRead, Window};
-    use crate::statement::Visibility;
     use crate::transcript::recorded_fixture;
     use binary_jolt_arith::family::segments::Rect;
     use jolt_field::F128;
@@ -470,7 +459,7 @@ fn bigint_terminal_suffix_excludes_variable_claims() {
         groups.extend_bigint(claims).unwrap();
         let member = FamilyMember::draw_admitted::<ClearDomain, _>(
             groups,
-            (Some(&plan), Visibility::Public),
+            Some(&plan),
             (4, 0, 0),
             &mut transcript,
         )

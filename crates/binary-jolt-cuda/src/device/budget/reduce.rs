@@ -28,7 +28,7 @@ use binary_jolt_verifier::stages::reduce::ports::{
     PortClaims, PortEndpoint, PortGeometry, PortPoints, PortReads, StraddlePoints,
 };
 use binary_jolt_verifier::stages::router::cycles::straddle::LinkDraws;
-use binary_jolt_verifier::statement::FamilyDescriptor;
+use binary_jolt_verifier::statement::{FamilyDescriptor, Visibility};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
@@ -362,7 +362,10 @@ pub(crate) fn placed_reduce_program(
                 &cursor.point(draws),
             )
             .map_err(BinaryJoltVerifierError::from)?;
-            let values = vec![F128::zero(); BigintRecordReduction::planned_claim_count(class)];
+            let values = vec![
+                F128::zero();
+                BigintRecordReduction::planned_claim_count(class, Visibility::Public)
+            ];
             reads.extend(
                 cert.bigint_claims(&cursor.point(log_records), &values)
                     .map_err(BinaryJoltVerifierError::from)?,

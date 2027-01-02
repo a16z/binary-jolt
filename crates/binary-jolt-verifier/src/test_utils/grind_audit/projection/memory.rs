@@ -37,7 +37,7 @@ use crate::stages::link::binary::{shapes, BinaryRecordShape};
 use crate::stages::memory::bytecode::MemoryBytecodeBatchSumchecks;
 use crate::stages::memory::read::RamPortFields;
 use crate::stages::reduce::ports::{PortContribution, PortSchedule};
-use crate::statement::{CheckedInputs, FamilyDescriptor};
+use crate::statement::{CheckedInputs, FamilyDescriptor, Visibility};
 use crate::test_utils::grind_audit::{BinaryPhase, Phase};
 use ingress::{AddressOccupancy, MemoryIngress};
 use jolt_field::F128;
@@ -63,7 +63,7 @@ impl MemoryClass {
             live: class.live(),
             height: degrees.len(),
             degrees,
-            fields: BigintRecordReduction::planned_claim_count(class),
+            fields: BigintRecordReduction::planned_claim_count(class, Visibility::Public),
             port: None,
             exponents: Vec::new(),
         })

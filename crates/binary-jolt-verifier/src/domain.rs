@@ -112,7 +112,7 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// Reads a public value as its field element. The row's activity, not this constant, picks
     /// the Bigint layout: an activated class sends S4's split reads, and any other the combined
     /// read, which weights each mirror by its digit. A combined read in a domain without it is
-    /// [`ProtocolAxisUnimplemented`](BinaryJoltVerifierError::ProtocolAxisUnimplemented).
+    /// [`ProtocolAxisUnimplemented`](VerifierError::ProtocolAxisUnimplemented).
     const PUBLIC_DIGIT: Option<fn(&Self::Value) -> F128> = None;
 
     fn private(&mut self, wire: F128) -> Read<Self::Value>;

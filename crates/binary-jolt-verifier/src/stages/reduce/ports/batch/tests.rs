@@ -22,7 +22,6 @@ use crate::stages::reduce::ports::{
     PortSegments, Selector, TileTable, WordSegment, WordSource,
 };
 use crate::stages::router::cycles::ports::PortLinks;
-use crate::statement::Visibility;
 use crate::transcript::{recorded_fixture, RecordedTranscript};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::keccak::KeccakPartition;
@@ -594,7 +593,7 @@ fn check_deferred_terminal(span_logs: &[u32], log_t: usize) {
         FamilyMember::draw(claims, log_t, log_sheets, log_sheets, &mut transcript()).unwrap();
     let deferred_member = FamilyMember::draw_admitted::<ClearDomain, _>(
         deferred_claims,
-        (None, Visibility::Public),
+        None,
         (log_t, log_sheets, log_sheets),
         &mut transcript(),
     )
@@ -803,7 +802,7 @@ fn deferred_suffix_correction_matches_materialized_with_shared_segment_blocks() 
     .unwrap();
     let deferred_member = FamilyMember::draw_admitted::<ClearDomain, _>(
         deferred_claims,
-        (None, Visibility::Public),
+        None,
         (log_t, log_sheets, log_sheets),
         &mut transcript(),
     )
