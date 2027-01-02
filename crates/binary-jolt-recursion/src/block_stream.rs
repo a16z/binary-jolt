@@ -4,7 +4,9 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
     continuation::{
-        capacity::CapacityProfile, ChunkAssembler, ChunkBuilder, PlannedChunk, ScoutedExecution,
+        capacity::CapacityProfile,
+        scheduler::{self, Task},
+        ChunkAssembler, ChunkBuilder, PlannedChunk, ScoutedExecution,
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
@@ -37,7 +39,7 @@ use std::{
     cell::RefCell,
     error::Error,
     path::Path,
-    sync::mpsc::{sync_channel, Receiver},
+    sync::mpsc::{channel, Receiver},
     thread,
     time::{Duration, Instant},
 };
@@ -46,6 +48,8 @@ use tracing::field::Empty;
 use crate::{guest::fixture::FixtureExecution, tree::check_chunks, PipelineResult};
 #[cfg(feature = "cuda")]
 pub(crate) mod cuda;
+#[cfg(feature = "cuda")]
+use cuda::PendingPlan;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub use cuda::ReleaseStreamError;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
@@ -195,15 +199,15 @@ pub struct AdmittedBlockProgram {
     configuration: Configuration,
 }
 
-#[cfg(feature = "cuda")]
-struct FirstCut {
+struct ReadyCut {
     cut: PlannedChunk,
-    rest: Receiver<PlannedChunk>,
+    #[cfg(feature = "cuda")]
+    pending: Option<PendingPlan>,
 }
 
 #[cfg(feature = "cuda")]
 pub(super) struct PreStartedScout {
-    receive: Receiver<StreamResult<FirstCut>>,
+    receive: Receiver<StreamResult<ReadyCut>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
@@ -808,6 +812,12 @@ impl<'a> ScoutSource<'a> {
     }
 }
 
+enum PreparedScout {
+    Interpreter,
+    #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+    Prebuilt(Box<NativeSegmentProgram>, Duration),
+}
+
 struct NativeScoutStatus {
     used_native: bool,
     reason: &'static str,
@@ -826,15 +836,16 @@ struct BlockSource<'a> {
 }
 
 fn receive_plans(
-    receive: &Receiver<PlannedChunk>,
-    mut assemble: impl FnMut(PlannedChunk) -> StreamResult<()>,
+    receive: &Receiver<StreamResult<ReadyCut>>,
+    mut assemble: impl FnMut(ReadyCut) -> StreamResult<()>,
 ) -> StreamResult<()> {
     loop {
         let wait = tracing::info_span!("continuation.block.plan_wait", chunk = Empty).entered();
         let Ok(cut) = receive.recv() else {
             return Ok(());
         };
-        let _ = wait.record("chunk", cut.index());
+        let cut = cut?;
+        let _ = wait.record("chunk", cut.cut.index());
         drop(wait);
         assemble(cut)?;
     }
@@ -857,7 +868,8 @@ impl BlockSource<'_> {
     }
 
     fn start(&self, domains: RecordDomains, image: &[(u64, u64)]) -> StreamResult<Scout> {
-        let (scout, status) = self.start_with_mode(domains, image)?;
+        let program = self.prepare_scout(&domains)?;
+        let (scout, status) = self.start_prepared(program, domains, image)?;
         tracing::info_span!(
             "continuation.block.pre.native_scout",
             used_native = status.used_native,
@@ -869,13 +881,54 @@ impl BlockSource<'_> {
         Ok(scout)
     }
 
-    fn start_with_mode(
+    fn prepare_scout(&self, domains: &RecordDomains) -> StreamResult<PreparedScout> {
+        #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+        let _ = domains;
+        match self.native_scout {
+            ScoutSource::Interpreter => Ok(PreparedScout::Interpreter),
+            #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            ScoutSource::PrebuiltDir(dir) => {
+                let load_started = Instant::now();
+                let program = tracing::info_span!("continuation.native_scout.load")
+                    .in_scope(|| {
+                        NativeSegmentProgram::load_prebuilt_dir(
+                            dir,
+                            self.source,
+                            DecodeMode::DataHoles,
+                            self.preprocessing.bytecode(),
+                            Some(self.protected.clone()),
+                            domains,
+                            NativeSegmentOptions::default(),
+                        )
+                    })
+                    .map_err(|error| -> Box<dyn Error + Send + Sync> {
+                        match error {
+                            TranspileError::WorkerPanicked(reason) => {
+                                Box::new(ScoutWorkerPanic(reason))
+                            }
+                            other => Box::new(other),
+                        }
+                    })?;
+                Ok(PreparedScout::Prebuilt(
+                    Box::new(program),
+                    load_started.elapsed(),
+                ))
+            }
+            #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
+            ScoutSource::PrebuiltDir(_) => Err(
+                "prebuilt native scout is only supported on unix x86_64 and aarch64 targets".into(),
+            ),
+        }
+    }
+
+    fn start_prepared(
         &self,
+        prepared: PreparedScout,
         domains: RecordDomains,
         image: &[(u64, u64)],
     ) -> StreamResult<(Scout, NativeScoutStatus)> {
-        match self.native_scout {
-            ScoutSource::Interpreter => {
+        match prepared {
+            PreparedScout::Interpreter => {
                 let interp_started = Instant::now();
                 let scout = self.tracer().start_interpreter_scout(
                     self.source,
@@ -895,30 +948,10 @@ impl BlockSource<'_> {
                 ))
             }
             #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
-            ScoutSource::PrebuiltDir(dir) => {
-                let load_started = Instant::now();
-                let program = tracing::info_span!("continuation.native_scout.load")
-                    .in_scope(|| {
-                        NativeSegmentProgram::load_prebuilt_dir(
-                            dir,
-                            self.source,
-                            DecodeMode::DataHoles,
-                            self.preprocessing.bytecode(),
-                            Some(self.protected.clone()),
-                            &domains,
-                            NativeSegmentOptions::default(),
-                        )
-                    })
-                    .map_err(|error| -> Box<dyn Error + Send + Sync> {
-                        match error {
-                            TranspileError::WorkerPanicked(reason) => {
-                                Box::new(ScoutWorkerPanic(reason))
-                            }
-                            other => Box::new(other),
-                        }
-                    })?;
+            PreparedScout::Prebuilt(program, loaded) => {
+                let started = Instant::now();
                 let scout = program.start_with_ram(self.inputs(), Some(image))?;
-                let load_ms = load_started.elapsed().as_secs_f64() * 1e3;
+                let load_ms = (loaded + started.elapsed()).as_secs_f64() * 1e3;
                 Ok((
                     scout,
                     NativeScoutStatus {
@@ -929,10 +962,6 @@ impl BlockSource<'_> {
                     },
                 ))
             }
-            #[cfg(not(all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))))]
-            ScoutSource::PrebuiltDir(_) => Err(
-                "prebuilt native scout is only supported on unix x86_64 and aarch64 targets".into(),
-            ),
         }
     }
 
@@ -949,7 +978,7 @@ impl BlockSource<'_> {
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
         counters: Option<&BaseCounters>,
-        publish: &mut dyn FnMut(PreparedChunk<P::Plan, P::Chunk>) -> StreamResult<()>,
+        publish: &mut dyn FnMut(PreparedChunk<P::Pending, P::Chunk>) -> StreamResult<()>,
     ) -> StreamResult<()> {
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
         let (execution, recursive) = match purpose {
@@ -959,9 +988,10 @@ impl BlockSource<'_> {
         let (preprocessing, genesis) = (self.preprocessing, self.genesis);
         let assembly = tracing::info_span!("continuation.block.assemble");
         let mut assemble = |assembler: &mut ChunkAssembler<'_, WhirBits>,
-                            cut: PlannedChunk,
+                            ready: ReadyCut,
                             release: &mut dyn FnMut()|
          -> StreamResult<()> {
+            let cut = &ready.cut;
             let active = assembly.enter();
             let chunk = tracing::info_span!(
                 "continuation.block.assemble_chunk",
@@ -985,11 +1015,7 @@ impl BlockSource<'_> {
                 .into());
             }
             let (plan, witness) =
-                planner.plan_and_assemble(preprocessing, genesis, cut, assembler, release)?;
-            let (plan, witness) = assembler.run_in_expansion_pool(|| {
-                planner.prepare(&plan, &witness);
-                (plan, witness)
-            });
+                planner.plan_and_assemble(preprocessing, genesis, ready, assembler, release)?;
             drop(chunk);
             drop(active);
             publish((witness, geometry, declared, plan))
@@ -999,28 +1025,24 @@ impl BlockSource<'_> {
             // The running scout already owns the extent census and its copy of genesis RAM.
             let (_, mut assembler) = builder.into_stages();
             drop(start);
-            let first = tracing::info_span!("continuation.block.plan_wait", chunk = 0)
-                .in_scope(|| prestarted.receive.recv());
-            // If the scout stopped before its first cut, collect its error from the join.
-            if let Ok(result) = first {
-                let FirstCut { cut, rest } = result?;
-                assemble(&mut assembler, cut, &mut || {})?;
-                receive_plans(&rest, |cut| assemble(&mut assembler, cut, &mut || {}))?;
-            }
+            receive_plans(&prestarted.receive, |cut| {
+                assemble(&mut assembler, cut, &mut || {})
+            })?;
             tracing::info_span!("continuation.block.trace_join")
                 .in_scope(|| prestarted.done.recv())
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
+        let logs = P::OWNS_RAM.then(|| builder.log_capacity());
         let (cutter, mut assembler) = builder.into_scout_stages()?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
         // Buffered cuts own immutable RAM versions. Only the rendezvous path
         // holds the scout at the boundary until the assembler releases RAM.
-        let (send, receive) = sync_channel::<PlannedChunk>(P::BUFFERED_CUTS);
-        let (release_ram, wait_ram) = sync_channel(0);
+        let (send, receive) = channel::<StreamResult<ReadyCut>>();
+        let (release_ram, wait_ram) = channel();
         thread::scope(|scope| {
-            let trace = scope.spawn(move || {
+            let trace = scheduler::spawn(scope, Task::Scout, move || {
                 panic_context.in_scope(|| {
                     tracing::dispatcher::with_default(&dispatch, || {
                         let _span = tracing::info_span!(
@@ -1038,7 +1060,7 @@ impl BlockSource<'_> {
                                 Ok(scout)
                             },
                             |scout| self.check_halt(scout, execution.borrow_mut().as_deref_mut()),
-                            |cut| {
+                            |mut cut| {
                                 if let Some(counters) = counters {
                                     counters.record_cut_ready(cut.admitted_rows() as u64);
                                 }
@@ -1055,8 +1077,16 @@ impl BlockSource<'_> {
                                     start_ns = monotonic_ns()
                                 )
                                 .in_scope(|| {
-                                    send.send(cut).map_err(|_| "chunk assembler stopped")?;
-                                    if P::BUFFERED_CUTS == 0 {
+                                    if let Some(logs) = &logs {
+                                        cut.queue(logs);
+                                    }
+                                    send.send(Ok(ReadyCut {
+                                        cut,
+                                        #[cfg(feature = "cuda")]
+                                        pending: None,
+                                    }))
+                                    .map_err(|_| "chunk assembler stopped")?;
+                                    if !P::OWNS_RAM {
                                         wait_ram.recv().map_err(|_| "chunk assembler stopped")?;
                                     }
                                     Ok::<_, &'static str>(())
@@ -1066,10 +1096,10 @@ impl BlockSource<'_> {
                         )
                     })
                 })
-            });
+            })?;
             let expanded = receive_plans(&receive, |cut| {
                 assemble(&mut assembler, cut, &mut || {
-                    if P::BUFFERED_CUTS == 0 {
+                    if !P::OWNS_RAM {
                         let _ = release_ram.send(());
                     }
                 })

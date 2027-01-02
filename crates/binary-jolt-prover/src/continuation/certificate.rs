@@ -1,4 +1,9 @@
-use super::{resources, seal::SealSnapshot, ChunkingError, ProvenChunk};
+use super::{
+    resources,
+    scheduler::Task,
+    seal::{ChunkTasks, SealSnapshot},
+    ChunkingError, ProvenChunk,
+};
 use crate::error::BinaryJoltProverError;
 use binary_jolt_verifier::{
     continuation::Continuation,
@@ -15,10 +20,9 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{sync_channel, Receiver, SyncSender},
-        Arc, Mutex, PoisonError,
+        mpsc::{channel, Receiver},
+        Arc, Mutex, PoisonError, Weak,
     },
-    thread::{Builder, JoinHandle},
 };
 
 const WORKER_AUTH_DOMAIN: &[u8] = b"binary-jolt.c2.worker-auth.v1";
@@ -193,21 +197,12 @@ impl CertificateInput {
 
 type CertificateResult = Result<SnapshotCertificate, ChunkingError>;
 
-struct Job {
-    snapshot: SealSnapshot,
-    input: CertificateInput,
-    result: SyncSender<CertificateResult>,
-}
+type CancelHook = Weak<dyn Fn() + Send + Sync>;
 
-type WorkerThread = (SyncSender<Job>, JoinHandle<()>);
-
-type CancelHook = Arc<dyn Fn() + Send + Sync>;
-
-/// Opens snapshot certificates on one worker, using the snapshot's backend.
-/// Construct and use the worker outside Rayon. Submission waits if the worker
-/// still has a certificate to open.
+/// Tracks copy tasks for one stream. Cancellation invalidates their results
+/// even if a task finished before the consumer collected its certificate.
 pub struct CertificateWorker {
-    thread: Option<WorkerThread>,
+    tasks: ChunkTasks,
     cancelled: Arc<AtomicBool>,
     active_cancel: Arc<Mutex<Option<CancelHook>>>,
     caller: PhantomData<Rc<()>>,
@@ -224,84 +219,28 @@ impl CertificateWorker {
                 "certificate worker must start outside Rayon",
             ));
         }
-        let (submit, jobs) = sync_channel::<Job>(0);
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let worker_cancelled = Arc::clone(&cancelled);
-        let active_cancel: Arc<Mutex<Option<CancelHook>>> = Arc::new(Mutex::new(None));
-        let worker_active = Arc::clone(&active_cancel);
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let worker = Builder::new()
-            .name("snapshot-certificate".into())
-            .stack_size(16 << 20)
-            .spawn(move || {
-                tracing::dispatcher::with_default(&dispatch, || {
-                    for job in jobs {
-                        if worker_cancelled.load(Ordering::Acquire) {
-                            job.snapshot.cancel();
-                            let _ = job.result.send(Err(cancelled_error()));
-                            continue;
-                        }
-                        let hook = job.snapshot.cancel_handle();
-                        {
-                            let mut guard =
-                                worker_active.lock().unwrap_or_else(PoisonError::into_inner);
-                            (*guard).clone_from(&hook);
-                        }
-                        if worker_cancelled.load(Ordering::Acquire) {
-                            let _ = worker_active
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .take();
-                            job.snapshot.cancel();
-                            let _ = job.result.send(Err(cancelled_error()));
-                            continue;
-                        }
-                        let result = tracing::info_span!(
-                            "continuation.certificate.worker",
-                            chunk = u64::from(job.input.context.cut)
-                        )
-                        .in_scope(|| job.input.open(job.snapshot));
-                        let _ = worker_active
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .take();
-                        let published = if worker_cancelled.load(Ordering::Acquire) {
-                            if let Some(cancel) = hook {
-                                cancel();
-                            }
-                            Err(cancelled_error())
-                        } else {
-                            result
-                        };
-                        let _ = job.result.send(published);
-                    }
-                });
-            })?;
         Ok(Self {
-            thread: Some((submit, worker)),
-            cancelled,
-            active_cancel,
+            tasks: ChunkTasks::new(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            active_cancel: Arc::default(),
             caller: PhantomData,
         })
     }
 
-    /// Closes submission, invalidates queued and in-flight work (including both
-    /// copy destinations via the active snapshot hook), drains the worker, and
-    /// ensures no cancelled or buffered certificate can be released by `PendingChunk::finish`.
+    /// Invalidates queued and buffered results, cancels the in-flight copy
+    /// and waits for the scheduler to release all snapshot leases.
     pub fn cancel_and_drain(&mut self) {
         self.cancelled.store(true, Ordering::Release);
         let hook = self
             .active_cancel
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take();
+            .take()
+            .and_then(|hook| hook.upgrade());
         if let Some(cancel) = hook {
             cancel();
         }
-        if let Some((submit, worker)) = self.thread.take() {
-            drop(submit);
-            let _ = worker.join();
-        }
+        self.tasks.drain();
     }
 
     pub(super) fn submit(
@@ -313,22 +252,31 @@ impl CertificateWorker {
             snapshot.cancel();
             return Err(cancelled_error());
         }
-        let Some((submit, _)) = &self.thread else {
-            snapshot.cancel();
-            return Err(worker_error(IoError::other(
-                "snapshot certificate worker closed",
-            )));
-        };
-        let (result, receive) = sync_channel(1);
-        tracing::info_span!("continuation.certificate.submit")
-            .in_scope(|| {
-                submit.send(Job {
-                    snapshot,
-                    input,
-                    result,
-                })
+        let (result, receive) = channel();
+        let cancelled = Arc::clone(&self.cancelled);
+        let active = Arc::clone(&self.active_cancel);
+        let _submit = tracing::info_span!("continuation.certificate.submit").entered();
+        self.tasks
+            .submit(Task::Certificate, move || {
+                // The copy engine runs one opening at a time. A strong reference here
+                // after completion would keep a retired device slot unavailable.
+                let hook = snapshot.cancel_handle();
+                *active.lock().unwrap_or_else(PoisonError::into_inner) =
+                    hook.as_ref().map(Arc::downgrade);
+                if cancelled.load(Ordering::Acquire) {
+                    snapshot.cancel();
+                    let _ = result.send(Err(cancelled_error()));
+                    return;
+                }
+                let certificate = tracing::info_span!(
+                    "continuation.certificate.worker",
+                    chunk = u64::from(input.context.cut)
+                )
+                .in_scope(|| input.open(snapshot));
+                drop(hook);
+                let _ = result.send(certificate);
             })
-            .map_err(|_| worker_error(IoError::other("snapshot certificate worker stopped")))?;
+            .map_err(worker_error)?;
         Ok(PendingCertificate::Scheduled {
             result: receive,
             cancelled: Arc::clone(&self.cancelled),
@@ -338,10 +286,7 @@ impl CertificateWorker {
 
 impl Drop for CertificateWorker {
     fn drop(&mut self) {
-        if let Some((submit, worker)) = self.thread.take() {
-            drop(submit);
-            let _ = worker.join();
-        }
+        self.tasks.drain();
     }
 }
 
@@ -521,9 +466,8 @@ mod tests {
         assert!(*cancelled.0.lock().unwrap());
         assert!(pending.resolve(1).is_err());
 
-        // Buffered-completion cancellation race: submit a second blocking job on the
-        // rendezvous channel and wait on its entry barrier so job 1 is guaranteed to
-        // have finished open() and buffered Ok(cert) before cancel_and_drain runs.
+        // The copy engine starts the second job after the first has buffered its result.
+        // Cancel while the second opening is in flight.
         let mut worker2 = CertificateWorker::new().unwrap();
         let snap_buffered = SealSnapshot::Host(Box::new(Snapshot::commit(&[1_u64; 32]).unwrap()));
         let pending_buffered = worker2.submit(snap_buffered, sample_input(&cpu)).unwrap();
@@ -536,9 +480,18 @@ mod tests {
         }));
         let pending_gate = worker2.submit(snap_gate, sample_input(&cpu)).unwrap();
         let _ = entered2.wait();
+        let queued_cancel = Arc::new((Mutex::new(false), Condvar::new()));
+        let queued = SealSnapshot::Resident(Box::new(BlockingSnapshot {
+            id: cpu.identity(),
+            entered: Arc::new(Barrier::new(1)),
+            cancelled: Arc::clone(&queued_cancel),
+        }));
+        let pending_queued = worker2.submit(queued, sample_input(&cpu)).unwrap();
         worker2.cancel_and_drain();
         assert!(*cancelled2.0.lock().unwrap());
+        assert!(*queued_cancel.0.lock().unwrap());
         assert!(pending_buffered.resolve(1).is_err());
         assert!(pending_gate.resolve(1).is_err());
+        assert!(pending_queued.resolve(1).is_err());
     }
 }

@@ -2,7 +2,7 @@ use std::{
     iter, mem,
     path::{Path, PathBuf},
     sync::Arc,
-    thread::{self, Builder},
+    thread,
 };
 
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -21,7 +21,12 @@ use binary_jolt_cuda::{
     CudaBackend, DeviceExecTarget, GpuError, MemoryWork, Shape,
 };
 use binary_jolt_prover::{
-    continuation::{capacity::CapacityPolicy, reserve_scout_chunk, SCOUT_BATCH_SIZE},
+    continuation::{
+        capacity::CapacityPolicy,
+        reserve_scout_chunk,
+        scheduler::{self, Task},
+        SCOUT_BATCH_SIZE,
+    },
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
     prover::prove_device_with_untrusted_advice_observed_in,
@@ -228,17 +233,10 @@ impl NodeProver for GpuNodeProver {
         let (source, preprocessing) = if rayon::current_thread_index().is_some() {
             (prepare_source()?, pending.finish(&admission)?)
         } else {
-            let dispatch = tracing::dispatcher::get_default(Clone::clone);
             thread::scope(|scope| -> PipelineResult<_> {
                 let commitment =
-                    Builder::new()
-                        .name("node-key".into())
-                        .spawn_scoped(scope, move || {
-                            tracing::dispatcher::with_default(&dispatch, || {
-                                pending.finish(&admission)
-                            })
-                        })?;
-                let source = prepare_source();
+                    scheduler::spawn(scope, Task::NodeKey, move || pending.finish(&admission))?;
+                let source = scheduler::run(Task::NativeLoad, prepare_source);
                 let key = commitment.join();
                 let source = source?;
                 let preprocessing = key.map_err(|_| "node key worker panicked")??;
@@ -274,7 +272,9 @@ impl NodeProver for GpuNodeProver {
             Vec::new(),
             node.source.memory,
         ))?;
-        if let Some(slab) = node.exec_programs.take_scout_slab() {
+        if let Some(slab) =
+            scheduler::take_node_slab().or_else(|| node.exec_programs.take_scout_slab())
+        {
             let _ = scouting.record("recycled_words", slab.tape.capacity());
             scout.install_recycled_slab(slab);
         }
@@ -435,19 +435,44 @@ impl NodeProver for GpuNodeProver {
             .checked_shl(checked.families().placement().log_committed_sheets() as u32)
             .ok_or(NodeRowsError::Overflow)?;
         let expansion = ExpandCapacity::for_descriptor(checked.families(), bytecode.rows().len());
-        let shape = tracing::info_span!(
-            "recursion.node.shape",
-            expanded_rows,
-            cycles,
-            committed_rows
-        )
-        .in_scope(|| {
-            let mut artifacts = node
-                .artifacts
-                .lock()
-                .map_err(|_| device("node planner poisoned"))?;
-            Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
-        })?;
+        let shape = || -> NodeResult<_> {
+            let shape = tracing::info_span!(
+                "recursion.node.shape",
+                expanded_rows,
+                cycles,
+                committed_rows
+            )
+            .in_scope(|| {
+                let mut artifacts = node
+                    .artifacts
+                    .lock()
+                    .map_err(|_| device("node planner poisoned"))?;
+                Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
+            })
+            .map_err(Into::into);
+            drop(planning);
+            shape
+        };
+        let layout = checked.families().layout();
+        let pack = || -> NodeResult<_> {
+            let _pack = tracing::info_span!("cuda.exec.pack").entered();
+            let exec_program = node.exec_programs.get(pre, layout, || {
+                Ok(ExecRecordDomains::from_record_domains(
+                    &node.source.scout_domains.0,
+                ))
+            })?;
+            let exec_input = ExecChunkInput::from_segment_data(
+                &exec_program,
+                bytecode,
+                &segments,
+                data,
+                cycles,
+                final_pc,
+            )
+            .map_err(device)?;
+            Ok((exec_program, exec_input))
+        };
+        let (shape, (exec_program, exec_input)) = scheduler::with_node_pack(shape, pack)?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
@@ -456,22 +481,6 @@ impl NodeProver for GpuNodeProver {
             committed_rows,
             shape,
         };
-        drop(planning);
-        let _pack = tracing::info_span!("cuda.exec.pack").entered();
-        let exec_program = node.exec_programs.get(pre, plan.families.layout(), || {
-            Ok(ExecRecordDomains::from_record_domains(
-                &node.source.scout_domains.0,
-            ))
-        })?;
-        let exec_input = ExecChunkInput::from_segment_data(
-            &exec_program,
-            bytecode,
-            &segments,
-            data,
-            cycles,
-            final_pc,
-        )
-        .map_err(device)?;
         Ok(GpuNodeRequest {
             statement,
             advice: advice_bytes,
@@ -557,7 +566,10 @@ impl NodeProver for GpuNodeProver {
                 .arena
                 .as_ref()
                 .ok_or_else(|| device("missing node CUDA arena"))?;
-            let session = arena.backend.session(&arena.shape).map_err(device)?;
+            let session = arena
+                .backend
+                .single_cut_session(&arena.shape)
+                .map_err(device)?;
             if !session.stage_image(pre) {
                 return Err(device("could not stage the node image").into());
             }

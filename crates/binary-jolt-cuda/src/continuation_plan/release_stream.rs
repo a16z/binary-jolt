@@ -7,11 +7,14 @@ use std::{
     error::Error,
     mem, slice,
     sync::{Arc, Mutex, PoisonError},
-    thread::{Builder, JoinHandle},
+    thread::JoinHandle,
 };
 
 use binary_jolt_arith::Configuration;
-use binary_jolt_prover::prover::ProverPreprocessing;
+use binary_jolt_prover::{
+    continuation::scheduler::{self, Task},
+    prover::ProverPreprocessing,
+};
 use binary_jolt_verifier::{
     admission::{
         descriptor::{rows, DescriptorDigest},
@@ -313,7 +316,7 @@ struct BackgroundTaskState {
 struct BackgroundTask(Mutex<BackgroundTaskState>);
 
 impl BackgroundTask {
-    fn spawn<F>(&self, thread_name: &str, panic_call: &'static str, work: F)
+    fn spawn<F>(&self, resource: Task, panic_call: &'static str, work: F)
     where
         F: FnOnce() -> Result<(), GpuError> + Send + 'static,
     {
@@ -326,7 +329,7 @@ impl BackgroundTask {
             };
             tracing::dispatcher::with_default(&dispatch, work)
         };
-        if let Ok(handle) = Builder::new().name(thread_name.into()).spawn(task) {
+        if let Ok(handle) = scheduler::submit(resource, task) {
             let prev = self
                 .0
                 .lock()
@@ -467,6 +470,15 @@ pub struct WorkingCut {
     inputs: Option<Arc<StreamInputs>>,
 }
 
+impl CudaBackend {
+    /// Opens a session for a single proof with the same admission and arena
+    /// checks as [Self::session]. Static uploads need no cache keys because
+    /// the next proof will use a new session.
+    pub fn single_cut_session<'a>(&'a self, shape: &'a Shape) -> Result<CudaSession<'a>, GpuError> {
+        self.session_with_oracles(shape, None, None, CudaSession::working_inputs(shape))
+    }
+}
+
 impl ReleaseStream<'_> {
     /// Release the working arena when no node prover needs it after the stream.
     #[must_use]
@@ -506,7 +518,7 @@ impl ReleaseStream<'_> {
         let snapshot_contexts = self.oracles.snapshots().take_rotating_contexts();
         if working_backend.is_some() || !snapshot_contexts.is_empty() {
             self.pending_release
-                .spawn("cuda-stream-teardown", "cudaStreamTeardown", move || {
+                .spawn(Task::Retire, "cudaStreamTeardown", move || {
                     let mut first_error = None;
                     if let Some(backend) = working_backend {
                         let result = tracing::info_span!(
@@ -584,7 +596,7 @@ impl ReleaseStream<'_> {
             .begin_stream_slots(role, self.max_log_words)?;
         if let Some(init) = init {
             self.snapshot_init
-                .spawn("cuda-snapshot-init", "cudaSnapshotInit", move || init.run());
+                .spawn(Task::SnapshotInit, "cudaSnapshotInit", move || init.run());
         }
         self.oracle_bytes
             .checked_add(snapshots)
@@ -800,11 +812,12 @@ mod tests {
     #[test]
     #[expect(clippy::panic, reason = "regression test injects stream worker panic")]
     fn background_task_joins_errors_and_panics() {
+        use super::Task;
         let task = BackgroundTask::default();
-        task.spawn("test-err", "cudaStreamTeardown", || {
+        task.spawn(Task::Retire, "cudaStreamTeardown", || {
             Err(GpuError::Busy { ordinal: 0 })
         });
-        task.spawn("test-panic", "cudaStreamTeardown", || {
+        task.spawn(Task::Retire, "cudaStreamTeardown", || {
             panic!("injected teardown panic")
         });
         assert!(matches!(
@@ -813,7 +826,7 @@ mod tests {
         ));
 
         let panicked = BackgroundTask::default();
-        panicked.spawn("test-panic", "cudaStreamTeardown", || {
+        panicked.spawn(Task::Retire, "cudaStreamTeardown", || {
             panic!("injected teardown panic")
         });
         assert!(matches!(

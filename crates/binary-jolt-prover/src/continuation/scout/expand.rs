@@ -449,14 +449,14 @@ impl PlannedChunk {
         // Recycle or release tape and fragments before merging records and building the witness view.
         recycle_slab(
             std::mem::take(&mut self.data),
-            self.slab_recycle.take().as_ref(),
+            self.slab_recycle.take().as_deref(),
         );
         self.fragments = Vec::new();
         let mut offsets = std::mem::take(&mut self.fragment_record_offsets);
         if let Some(tx) = self.offsets_recycle.take() {
             if offsets.capacity() != 0 {
                 offsets.clear();
-                let _ = tx.try_send(offsets);
+                tx.put(offsets);
             }
         }
         let integer_records = buffers.finish();

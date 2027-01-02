@@ -10,6 +10,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc, LazyLock,
     },
+    thread::{self, Builder},
     time::Instant,
 };
 
@@ -142,10 +143,6 @@ impl NativeSegmentOptions<'_> {
     }
 }
 
-#[expect(
-    unused_results,
-    reason = "Hasher::update returns the hasher for chaining"
-)]
 pub(crate) fn segment_key(
     program: &BinaryJoltProgram,
     mode: DecodeMode,
@@ -154,6 +151,50 @@ pub(crate) fn segment_key(
     domains: &RecordDomains,
     options: NativeSegmentOptions<'_>,
 ) -> SegmentKey {
+    let capture = || capture_hash(plan, protected, domains, options);
+    // The plan and capture digests bind independent byte streams. The loader
+    // can be joined by a Rayon worker, so neither digest waits on that pool.
+    thread::scope(|scope| {
+        let worker = (domains.starts().len() >= 65_536)
+            .then(|| Builder::new().spawn_scoped(scope, capture).ok())
+            .flatten();
+        let base = BaseKey::for_binary_program(program, mode, plan);
+        let capture = match worker {
+            Some(worker) => worker
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            None => capture(),
+        };
+        SegmentKey {
+            base,
+            capture,
+            object_sha256: None,
+        }
+    })
+}
+
+fn hash_starts(capture: &mut Hasher, starts: &[(u64, Option<u8>)]) {
+    let mut packed = [[0_u8; 10]; 1024];
+    for chunk in starts.chunks(packed.len()) {
+        for (out, &(pc, domain)) in packed.iter_mut().zip(chunk) {
+            out[..8].copy_from_slice(&pc.to_le_bytes());
+            out[8] = u8::from(domain.is_some());
+            out[9] = domain.unwrap_or_default();
+        }
+        let _ = capture.update(packed[..chunk.len()].as_flattened());
+    }
+}
+
+#[expect(
+    unused_results,
+    reason = "Hasher::update returns the hasher for chaining"
+)]
+fn capture_hash(
+    plan: NativeBasePlan<'_>,
+    protected: Option<&ProtectedWords>,
+    domains: &RecordDomains,
+    options: NativeSegmentOptions<'_>,
+) -> Hash {
     let mut capture = Hasher::new();
     capture.update(&[
         u8::from(matches!(plan, NativeBasePlan::Fixture(_))),
@@ -171,10 +212,7 @@ pub(crate) fn segment_key(
     capture.update(&domains.count().to_le_bytes());
     capture.update(&domains.straddles());
     capture.update(&domains.starts().len().to_le_bytes());
-    for &(pc, domain) in domains.starts() {
-        capture.update(&pc.to_le_bytes());
-        capture.update(&[u8::from(domain.is_some()), domain.unwrap_or_default()]);
-    }
+    hash_starts(&mut capture, domains.starts());
     let regions = options.hot_regions();
     capture.update(&regions.len().to_le_bytes());
     for region in regions {
@@ -183,11 +221,7 @@ pub(crate) fn segment_key(
     for row in plan.decoded_rows().iter().filter(|row| row.call.is_some()) {
         capture.update(&[u8::from(row.variant == Some(Variant::ADVICE))]);
     }
-    SegmentKey {
-        base: BaseKey::for_binary_program(program, mode, plan),
-        capture: capture.finalize(),
-        object_sha256: None,
-    }
+    capture.finalize()
 }
 
 impl SegmentKey {
@@ -593,4 +627,25 @@ pub(super) fn verify_prebuilt_dir(
         )));
     }
     Ok((object_bytes, digest, manifest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hash_starts, Hasher};
+
+    // keep: (d) A prebuilt scout binds the original per-PC byte stream, including the final partial batch.
+    #[test]
+    fn batched_domain_hash_matches_manifest_encoding() {
+        let starts: Vec<_> = (0..2051_u64)
+            .map(|i| (i * 4, (i % 3 != 0).then_some(i as u8)))
+            .collect();
+        let mut expected = Hasher::new();
+        let mut actual = Hasher::new();
+        for &(pc, domain) in &starts {
+            let _ = expected.update(&pc.to_le_bytes());
+            let _ = expected.update(&[u8::from(domain.is_some()), domain.unwrap_or_default()]);
+        }
+        hash_starts(&mut actual, &starts);
+        assert_eq!(actual.finalize(), expected.finalize());
+    }
 }

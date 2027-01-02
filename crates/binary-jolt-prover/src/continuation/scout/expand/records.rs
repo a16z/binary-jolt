@@ -1,5 +1,5 @@
+use super::super::Spare;
 use std::mem;
-use std::sync::mpsc::SyncSender;
 
 use binary_jolt_arith::{integer::MOpcode, records::ExecutionRecords};
 use binary_jolt_kernels::memory::ports::RamPortWord;
@@ -21,12 +21,12 @@ pub(super) struct SpareExpansion<D> {
 
 pub(in crate::continuation::scout) fn recycle_slab(
     mut slab: SegmentData,
-    recycle: Option<&SyncSender<SegmentData>>,
+    recycle: Option<&Spare<SegmentData>>,
 ) {
     if let Some(tx) = recycle {
         if slab.heap_bytes() <= MAX_RECYCLE_SLAB_BYTES {
             slab.clear_retaining_capacity();
-            let _ = tx.try_send(slab);
+            tx.put(slab);
         }
     }
 }

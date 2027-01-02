@@ -71,10 +71,10 @@ impl Shape {
 }
 
 pub(super) struct DagJob {
+    pub(super) depth: usize,
     pub(super) interval: Range<usize>,
     pub(super) retry: bool,
     pub(super) children: Vec<Output>,
-    pub(super) can_split: bool,
 }
 
 enum DagKind {
@@ -264,7 +264,7 @@ impl TreeDag {
         self.root.is_some()
     }
 
-    fn depth(&self, mut id: NodeId) -> usize {
+    pub(super) fn depth(&self, mut id: NodeId) -> usize {
         let mut depth = 0;
         while let Some(parent) = self.nodes[id].parent {
             depth += 1;
@@ -276,10 +276,14 @@ impl TreeDag {
     /// Picks the highest-priority ready node: merges before leaves, deeper
     /// subtrees before shallower ones, and leftmost intervals first.
     pub(super) fn pick_next_ready(&self) -> Option<NodeId> {
+        self.pick_with_prepared(None)
+    }
+
+    pub(super) fn pick_with_prepared(&self, prepared: Option<NodeId>) -> Option<NodeId> {
         self.nodes
             .iter()
             .enumerate()
-            .filter(|(_, node)| matches!(node.state, DagState::Ready))
+            .filter(|(id, node)| Some(*id) == prepared || matches!(node.state, DagState::Ready))
             .max_by_key(|&(id, node)| {
                 (
                     matches!(node.kind, DagKind::Join { .. }),
@@ -297,8 +301,8 @@ impl TreeDag {
         self.nodes[id].state = DagState::InFlight;
         let interval = self.nodes[id].interval.clone();
         let retry = self.nodes[id].retry;
-        let (children, can_split) = match &self.nodes[id].kind {
-            DagKind::Base { .. } => (Vec::new(), interval.len() >= 2),
+        let children = match &self.nodes[id].kind {
+            DagKind::Base { .. } => Vec::new(),
             DagKind::Join { children } => {
                 let ids = children.clone();
                 let mut outputs = Vec::with_capacity(ids.len());
@@ -309,25 +313,15 @@ impl TreeDag {
                     };
                     outputs.push(output);
                 }
-                (outputs, true)
+                outputs
             }
         };
         Ok(DagJob {
+            depth: self.depth(id),
             interval,
             retry,
             children,
-            can_split,
         })
-    }
-
-    pub(super) fn restore_job(&mut self, id: NodeId, children: Vec<Output>) {
-        if let DagKind::Join { children: ids } = &self.nodes[id].kind {
-            let ids = ids.clone();
-            for (child_id, output) in ids.into_iter().zip(children) {
-                self.nodes[child_id].state = DagState::Done(Some(output));
-            }
-        }
-        self.nodes[id].state = DagState::Ready;
     }
 
     pub(super) fn complete(
@@ -1112,8 +1106,7 @@ mod tests {
                 context,
                 base_admission: &admission,
                 node_admission: &admission,
-                advice_worker: None,
-                chunk_shapes: &[],
+                advice_tasks: None,
             };
             let children = [0..1, 1..2, 2..3]
                 .into_iter()

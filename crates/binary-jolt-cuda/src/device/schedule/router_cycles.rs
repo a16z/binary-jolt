@@ -1335,10 +1335,10 @@ impl DeviceImage {
                 let id = program.input;
                 let fields = program.packed();
                 let input = if let Some(cache) = cache {
-                    cache.fields(ctx, id, fields.len(), fields)?
+                    cache.shared_fields(ctx, id, fields)?
                 } else {
                     let rows = ctx.reserve(id, fields.len())?;
-                    ctx.stage_table(&rows, fields)?;
+                    ctx.stage_table(&rows, fields.as_slice())?;
                     rows.into_read_only()
                 };
                 let args = image.args();

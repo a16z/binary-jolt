@@ -1,10 +1,10 @@
 //! Executable continuation planning and expansion.
 
+use super::scheduler::{self, Capacity, Lease, Task};
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::{
     any::Any,
-    collections::VecDeque,
     env,
     io::Error as IoError,
     mem,
@@ -13,10 +13,10 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
-        Arc, Condvar, Mutex, PoisonError,
+        mpsc::{channel, Receiver, Sender, TryRecvError},
+        Arc, Mutex, PoisonError,
     },
-    thread::{self, available_parallelism, Builder, JoinHandle, Scope},
+    thread::{self, available_parallelism, JoinHandle, Scope, ScopedJoinHandle},
     time::Instant,
 };
 
@@ -189,7 +189,7 @@ impl SlabCounts {
                     .spare_capacity_mut()
                     .chunks_mut(self.tape.div_ceil(tape_workers))
                 {
-                    let _ = Builder::new().spawn_scoped(scope, move || {
+                    let _ = scheduler::spawn(scope, Task::Prefault, move || {
                         for page in part.iter_mut().step_by(4096 / size_of::<u64>()) {
                             let _ = page.write(0);
                         }
@@ -209,7 +209,7 @@ impl SlabCounts {
                 );
             };
             if split {
-                let _ = Builder::new().spawn_scoped(scope, touch_records);
+                let _ = scheduler::spawn(scope, Task::Prefault, touch_records);
             } else {
                 touch_records();
             }
@@ -341,6 +341,7 @@ impl SegmentSampler {
 }
 
 pub struct PlannedChunk {
+    queued: Option<Lease>,
     cut: CutChunk,
     start: Checkpoint,
     end: Checkpoint,
@@ -350,12 +351,34 @@ pub struct PlannedChunk {
     fragments: Vec<PlannedFragment>,
     fragment_record_offsets: Vec<u64>,
     data: SegmentData,
-    slab_recycle: Option<SyncSender<SegmentData>>,
-    offsets_recycle: Option<SyncSender<Vec<u64>>>,
+    slab_recycle: Option<Arc<Spare<SegmentData>>>,
+    offsets_recycle: Option<Arc<Spare<Vec<u64>>>>,
     classes: RecordClasses,
     log_K_ram: u8,
     boundary_replays: usize,
     timings: ScoutTimings,
+}
+
+// Recycling is opportunistic. Never wait for a consumer to return storage.
+#[derive(Default)]
+pub(super) struct Spare<T>(Mutex<Option<T>>);
+
+impl<T> Spare<T> {
+    fn put(&self, value: T) {
+        if let Ok(mut spare) = self.0.try_lock() {
+            if spare.is_none() {
+                *spare = Some(value);
+            }
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.try_lock().is_ok_and(|spare| spare.is_none())
+    }
+
+    pub(super) fn take(&self) -> Option<T> {
+        self.0.try_lock().ok()?.take()
+    }
 }
 
 impl Drop for PlannedChunk {
@@ -369,7 +392,7 @@ impl Drop for PlannedChunk {
             let mut offsets = mem::take(&mut self.fragment_record_offsets);
             if offsets.capacity() != 0 {
                 offsets.clear();
-                let _ = tx.try_send(offsets);
+                tx.put(offsets);
             }
         }
     }
@@ -401,6 +424,15 @@ struct PlannedFragment {
 }
 
 impl PlannedChunk {
+    /// Charge the segment log and both indexes until the packer releases them.
+    #[doc(hidden)]
+    pub fn queue(&mut self, capacity: &Arc<Capacity>) {
+        let bytes = self.data.heap_bytes()
+            + self.fragments.capacity() * size_of::<PlannedFragment>()
+            + self.fragment_record_offsets.capacity() * size_of::<u64>();
+        self.queued = Some(capacity.reserve(bytes as u64));
+    }
+
     /// Capacities selected for this edge, including a fallback to the run profile.
     pub fn declared_profile(&self) -> Option<&CapacityProfile> {
         self.cut.sizing.as_ref()?.declared.as_ref()
@@ -855,6 +887,13 @@ impl DevicePlannedChunk {
 }
 
 impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
+    /// Leave room for the active scout, packing and sealing. A host with
+    /// unknown capacity admits one log until the packer releases its lease.
+    #[doc(hidden)]
+    pub fn log_capacity(&self) -> Arc<Capacity> {
+        Capacity::new((self.build_memory_limit().unwrap_or_default() / 4).max(1))
+    }
+
     fn prepare_scout(&mut self) -> Result<(), ChunkingError> {
         if self.cut.caps.is_none() {
             self.cut.caps = Some(Box::new(self.capped(ChunkCaps::default())?));
@@ -905,6 +944,73 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
         Ok((scout, self.assembly))
     }
 
+    /// Starts first touch of the scout buffer while building the advised RAM image.
+    pub fn plan_advised_scout<E>(
+        self,
+        advice: &[u8],
+        chunk_cap: u32,
+        cancel: Arc<AtomicBool>,
+        start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
+        check_halt: impl FnOnce(&Scout) -> Result<(), E>,
+        consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
+    ) -> Result<Option<ScoutedExecution>, E>
+    where
+        E: From<ChunkingError>,
+    {
+        self.plan_advised_scout_with_loader(
+            advice,
+            chunk_cap,
+            cancel,
+            (Ok, start),
+            check_halt,
+            consume,
+        )
+    }
+
+    /// Bind a loader to the cutter's domains while advice populates genesis RAM.
+    /// Advice changes the extent census and horizon, never the bytecode classification.
+    pub fn plan_advised_scout_with_loader<E, L>(
+        mut self,
+        advice: &[u8],
+        chunk_cap: u32,
+        cancel: Arc<AtomicBool>,
+        (load, start): (
+            impl FnOnce(RecordDomains) -> Result<L, E>,
+            impl FnOnce(L, &[(u64, u64)]) -> Result<Scout, E>,
+        ),
+        check_halt: impl FnOnce(&Scout) -> Result<(), E>,
+        consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
+    ) -> Result<Option<ScoutedExecution>, E>
+    where
+        E: From<ChunkingError>,
+    {
+        thread::scope(|scope| {
+            if self.cut.record_budget().is_none() {
+                self.prepare_scout()?;
+            }
+            let domains = scheduler::run(Task::Genesis, || {
+                info_span!("continuation.block.pre.exec_domains")
+                    .in_scope(|| self.cut.record_domains())
+            })?;
+            let loading = load(domains)?;
+            let first = self.cut.prefetch_scout_slab(scope);
+            let cutter = scheduler::run(Task::Genesis, || {
+                self.with_scout_advice(advice, chunk_cap)?
+                    .into_scout_cutter()
+            })?
+            .with_cancel(cancel);
+            RecordPlacement::with_selection_cache(true, || {
+                cutter.plan_execution_cached(
+                    scope,
+                    first,
+                    |image| start(loading, image),
+                    check_halt,
+                    consume,
+                )
+            })
+        })
+    }
+
     /// Plans cuts from one execution. Returning false stops after the current cut.
     pub fn plan_execution<E>(
         self,
@@ -917,6 +1023,31 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
     {
         let (cutter, mut assembler) = self.into_scout_stages()?;
         cutter.plan_execution(start, check_halt, |plan| consume(&mut assembler, plan))
+    }
+}
+
+impl<S: BitsCommitmentProver> ChunkCutter<'_, S> {
+    fn warm_slab(&self, initial: SlabCounts) -> bool {
+        !self.has_run_profile()
+            && self.cycles >= (1 << 25)
+            && initial.record_counts <= (1 << 23)
+            && self.memory_limit.is_none_or(|bytes| bytes >= 4 << 30)
+    }
+
+    fn prefetch_scout_slab<'scope>(
+        &self,
+        scope: &'scope Scope<'scope, '_>,
+    ) -> Option<ScopedJoinHandle<'scope, SegmentData>> {
+        let count = self.record_budget()?.domain_count();
+        let initial = SlabCounts::initial(self.cycles / SEGMENT_ROWS, count);
+        if !self.warm_slab(initial) {
+            return None;
+        }
+        let span = info_span!("continuation.block.pre.first_slab");
+        scheduler::spawn(scope, Task::Coordinate, move || {
+            span.in_scope(|| initial.prefault(7))
+        })
+        .ok()
     }
 }
 
@@ -957,14 +1088,25 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         E: From<ChunkingError>,
     {
         RecordPlacement::with_selection_cache(true, || {
-            thread::scope(|scope| self.plan_execution_cached(scope, start, check_halt, consume))
+            thread::scope(|scope| {
+                let first = self.cutter.prefetch_scout_slab(scope);
+                let domains = self.record_domains()?;
+                self.plan_execution_cached(
+                    scope,
+                    first,
+                    |image| start(domains, image),
+                    check_halt,
+                    consume,
+                )
+            })
         })
     }
 
     fn plan_execution_cached<'scope, E>(
         mut self,
         scope: &'scope Scope<'scope, '_>,
-        start: impl FnOnce(RecordDomains, &[(u64, u64)]) -> Result<Scout, E>,
+        first: Option<ScopedJoinHandle<'scope, SegmentData>>,
+        start: impl FnOnce(&[(u64, u64)]) -> Result<Scout, E>,
         check_halt: impl FnOnce(&Scout) -> Result<(), E>,
         mut consume: impl FnMut(PlannedChunk) -> Result<bool, E>,
     ) -> Result<Option<ScoutedExecution>, E>
@@ -978,25 +1120,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let count = budget.domain_count();
         let segments = self.cutter.cycles / SEGMENT_ROWS;
         let initial = SlabCounts::initial(segments, count);
-        let warm = !self.cutter.has_run_profile()
-            && self.cutter.cycles >= (1 << 25)
-            && initial.record_counts <= (1 << 23)
-            && self
-                .cutter
-                .memory_limit
-                .is_none_or(|bytes| bytes >= 4 << 30);
-        // Only successor slabs compete with the running scout for cores.
-        let first_slab =
-            warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault(7)));
-        let domains = self.record_domains()?;
-        let mut scout = start(domains, &mem::take(&mut self.initial_ram))?;
+        let warm = self.cutter.warm_slab(initial);
+        let mut scout = start(&mem::take(&mut self.initial_ram))?;
         if self.cutter.has_run_profile() {
             return self.forward(scout, check_halt, consume, count);
         }
         let classes = budget.classes();
-        let (chunk_slab_tx, chunk_slab_rx) = sync_channel::<SegmentData>(2);
-        let mut next_prefetch = 0;
-        let (offsets_tx, offsets_rx) = sync_channel::<Vec<u64>>(2);
+        let chunk_slab_rx = scheduler::scout_storage();
+        let mut prefetch_successor = warm;
+        let offsets_rx = Arc::new(Spare::default());
         let cut_state_started = Instant::now();
         let start_checkpoint = scout.cut_state().checkpoint;
         let mut timings = ScoutTimings {
@@ -1013,8 +1145,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             boundary_replays: 0,
             counts: vec![0; count],
             classes,
-            slab_recycle: Some(chunk_slab_tx),
-            offsets_recycle: Some(offsets_tx),
+            slab_recycle: Some(Arc::clone(&chunk_slab_rx)),
+            offsets_recycle: Some(Arc::clone(&offsets_rx)),
         };
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
         let reserve = self.cutter.cycles >= (1 << 22);
@@ -1035,7 +1167,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             #[cfg(test)]
             self.probe_test_hook.as_ref(),
         );
-        if let Some(Ok(handle)) = first_slab {
+        if let Some(handle) = first {
             let _wait = info_span!("trace.scout.slab_wait").entered();
             if let Ok(slab) = handle.join() {
                 scout.install_recycled_slab(slab);
@@ -1062,24 +1194,18 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            // One slab can be in replay while a second is queued and a third is
-            // being written. Only fault a successor when no reader has returned one.
-            if warm
-                && next_prefetch < 2
-                && self.cutter.index == next_prefetch
-                && self.cutter.row_count() >= (1 << 24)
+            // At the boundary the scout takes only ready storage. Give the
+            // first successor enough lead time to avoid cold pages on cut 1.
+            if prefetch_successor && self.cutter.index == 0 && self.cutter.row_count() >= (1 << 24)
             {
-                next_prefetch += 1;
+                prefetch_successor = false;
                 if let Some(tx) = plan.slab_recycle.clone() {
-                    match chunk_slab_rx.try_recv() {
-                        Ok(slab) => {
-                            let _ = tx.try_send(slab);
-                        }
-                        Err(_) => {
-                            let _ = Builder::new().spawn_scoped(scope, move || {
-                                let _ = tx.try_send(initial.prefault(4));
-                            });
-                        }
+                    if tx.is_empty() {
+                        let _ = scheduler::spawn(scope, Task::Coordinate, move || {
+                            let _span =
+                                info_span!("continuation.block.pre.successor_slab").entered();
+                            tx.put(initial.prefault(4));
+                        });
                     }
                 }
             }
@@ -1465,10 +1591,11 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     plan.add_fragment(&segment, entry_row, None, Some(counts))?;
                     continue;
                 }
+                let active_bytes = scout.data().heap_bytes();
                 let (tail, remainder, remaining_records) = {
                     let publish_started = Instant::now();
                     let (mut data, mut versions) =
-                        scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+                        scout.take_boundary_data_reusing(chunk_slab_rx.take());
                     chunk_slab.add(&data);
                     let (mut tail, mut remainder) = split_last_segment(&mut data, segment)?;
                     let first_cut = tail.checkpoints.len() as u64;
@@ -1537,12 +1664,21 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     (tail, remainder, remaining_records)
                 };
                 if scout.data().tape.capacity() == 0 {
-                    if let Ok(spare) = chunk_slab_rx.try_recv() {
+                    if let Some(spare) = chunk_slab_rx.take() {
                         scout.install_recycled_slab(spare);
                     }
                 }
+                let spare_bytes = scout.data().heap_bytes();
                 peak_slab.reserve_on(&mut scout, count);
-                if let Ok(mut recycled) = offsets_rx.try_recv() {
+                info_span!(
+                    "continuation.block.pre.boundary_slab",
+                    chunk = self.cutter.index,
+                    active_bytes,
+                    spare_bytes,
+                    reserved_bytes = scout.data().heap_bytes()
+                )
+                .in_scope(|| {});
+                if let Some(mut recycled) = offsets_rx.take() {
                     recycled.clear();
                     if plan.fragment_record_offsets.is_empty() {
                         plan.fragment_record_offsets = recycled;
@@ -1661,8 +1797,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         last_has_refusal: bool,
         scout: &mut Scout,
         plan: &mut ExecutionPlan,
-        chunk_slab_rx: &Receiver<SegmentData>,
-        offsets_rx: &Receiver<Vec<u64>>,
+        chunk_slab_rx: &Spare<SegmentData>,
+        offsets_rx: &Spare<Vec<u64>>,
         chunk_slab: &mut SlabCounts,
         peak_slab: &mut SlabCounts,
         peak_fragments: &mut usize,
@@ -1683,8 +1819,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let slab_post_origin = scout.post_origin();
         let batch_end_cursor = scout.cursor();
         let keep_going = {
-            let (data, mut versions) =
-                scout.take_boundary_data_reusing(chunk_slab_rx.try_recv().ok());
+            let (data, mut versions) = scout.take_boundary_data_reusing(chunk_slab_rx.take());
             chunk_slab.add(&data);
             let slab = Arc::new(data);
             for fragment in &mut plan.fragments {
@@ -1817,7 +1952,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         keep_going = false;
                         break;
                     }
-                    if let Ok(mut recycled) = offsets_rx.try_recv() {
+                    if let Some(mut recycled) = offsets_rx.take() {
                         recycled.clear();
                         if plan.fragment_record_offsets.is_empty() {
                             plan.fragment_record_offsets = recycled;
@@ -1863,7 +1998,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             keep_going
         };
         if scout.data().tape.capacity() == 0 {
-            if let Ok(spare) = chunk_slab_rx.try_recv() {
+            if let Some(spare) = chunk_slab_rx.take() {
                 scout.install_recycled_slab(spare);
             }
         }
@@ -1921,16 +2056,7 @@ impl ProbeJobGuard<'_> {
 impl Drop for ProbeJobGuard<'_> {
     fn drop(&mut self) {
         if !self.completed {
-            {
-                let mut guard = self
-                    .shared
-                    .queue
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                guard.jobs.clear();
-                guard.stop = true;
-            }
-            self.shared.notify.notify_all();
+            self.shared.stop.store(true, Ordering::Release);
             let _ = self.tx.send(ProbeOutcome::WorkerPanicked);
             let _ = self.shared.done.fetch_add(1, Ordering::Release);
         }
@@ -2012,15 +2138,8 @@ struct SegmentReplayJob {
     state: Box<(RecordBudget, JointBudget)>,
 }
 
-struct ProbeQueue {
-    jobs: VecDeque<ProbeWork>,
-    stop: bool,
-    waiting: usize,
-}
-
 struct ProbeShared {
-    queue: Mutex<ProbeQueue>,
-    notify: Condvar,
+    stop: AtomicBool,
     done: AtomicU64,
 }
 
@@ -2028,6 +2147,7 @@ struct ScoutProbePool {
     shared: Arc<ProbeShared>,
     results: Receiver<ProbeOutcome>,
     workers: Vec<JoinHandle<()>>,
+    batches: Option<Sender<Vec<ProbeWork>>>,
     staged: Vec<ProbeWork>,
     dispatched: u64,
     completed: u64,
@@ -2061,79 +2181,75 @@ impl ScoutProbePool {
             verifiers.push(S::probe_verifier(verifier)?);
         }
         let shared = Arc::new(ProbeShared {
-            queue: Mutex::new(ProbeQueue {
-                jobs: VecDeque::new(),
-                stop: false,
-                waiting: 0,
-            }),
-            notify: Condvar::new(),
+            stop: AtomicBool::new(false),
             done: AtomicU64::new(0),
         });
         let (result_tx, results) = channel();
+        let (batches, receive) = channel::<Vec<ProbeWork>>();
+        let receive = Arc::new(Mutex::new(receive));
         let io = Arc::new(io.clone());
         let mut workers = Vec::with_capacity(threads);
         for worker_verifier in verifiers {
             let shared = Arc::clone(&shared);
             let result_tx = result_tx.clone();
+            let receive = Arc::clone(&receive);
             let expander = expander.clone();
             let bytecode = bytecode.clone();
             let io = Arc::clone(&io);
             #[cfg(test)]
             let panic_jobs = hook.map(|hook| Arc::clone(&hook.panic_jobs));
-            let Ok(handle) = Builder::new().name("scout-probe".into()).spawn(move || {
+            let Ok(handle) = scheduler::submit(Task::Coordinate, move || {
                 RecordPlacement::with_selection_cache(true, || {
                     let mut replay_state = expander.replay_state();
-                    loop {
-                        let work = {
-                            let mut guard =
-                                shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
-                            loop {
-                                if let Some(work) = guard.jobs.pop_front() {
-                                    break work;
+                    while !shared.stop.load(Ordering::Acquire) {
+                        let batch = receive
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .recv();
+                        let Ok(batch) = batch else { break };
+                        scheduler::run(Task::Probe, || {
+                            for work in batch {
+                                if shared.stop.load(Ordering::Acquire) {
+                                    break;
                                 }
-                                if guard.stop {
-                                    return;
+                                let job_guard = ProbeJobGuard {
+                                    shared: &shared,
+                                    tx: &result_tx,
+                                    completed: false,
+                                };
+                                #[cfg(test)]
+                                if let Some(remaining) = panic_jobs.as_ref() {
+                                    let inject = remaining
+                                        .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                                            n.checked_sub(1)
+                                        })
+                                        .is_ok();
+                                    assert!(!inject, "injected probe worker panic");
                                 }
-                                guard.waiting += 1;
-                                guard = shared
-                                    .notify
-                                    .wait(guard)
-                                    .unwrap_or_else(PoisonError::into_inner);
-                                guard.waiting -= 1;
+                                let ok = match work {
+                                    ProbeWork::Probes { joint, probes } => {
+                                        probes.into_iter().all(|(census, ram)| {
+                                            joint.admits_exact_for(
+                                                &worker_verifier,
+                                                &census,
+                                                Some(ram),
+                                            )
+                                        })
+                                    }
+                                    ProbeWork::Replay(mut job) => verify_replay_job(
+                                        &worker_verifier,
+                                        &expander,
+                                        &mut replay_state,
+                                        &bytecode,
+                                        &io,
+                                        &mut job,
+                                    ),
+                                };
+                                if !job_guard.finish(ok) {
+                                    break;
+                                }
                             }
-                        };
-                        let job_guard = ProbeJobGuard {
-                            shared: &shared,
-                            tx: &result_tx,
-                            completed: false,
-                        };
-                        #[cfg(test)]
-                        if let Some(remaining) = panic_jobs.as_ref() {
-                            let inject = remaining
-                                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                                    n.checked_sub(1)
-                                })
-                                .is_ok();
-                            assert!(!inject, "injected probe worker panic");
-                        }
-                        let ok = match work {
-                            ProbeWork::Probes { joint, probes } => {
-                                probes.into_iter().all(|(census, ram)| {
-                                    joint.admits_exact_for(&worker_verifier, &census, Some(ram))
-                                })
-                            }
-                            ProbeWork::Replay(mut job) => verify_replay_job(
-                                &worker_verifier,
-                                &expander,
-                                &mut replay_state,
-                                &bytecode,
-                                &io,
-                                &mut job,
-                            ),
-                        };
-                        if !job_guard.finish(ok) {
-                            return;
-                        }
+                        });
                     }
                 });
             }) else {
@@ -2148,6 +2264,7 @@ impl ScoutProbePool {
             shared,
             results,
             workers,
+            batches: Some(batches),
             staged: Vec::with_capacity(SCOUT_BATCH_SIZE),
             dispatched: 0,
             completed: 0,
@@ -2165,20 +2282,16 @@ impl ScoutProbePool {
         if self.staged.is_empty() {
             return;
         }
-        let count = self.staged.len();
-        let wake = {
-            let mut guard = self
-                .shared
-                .queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            guard.jobs.extend(self.staged.drain(..));
-            guard.waiting.min(count)
+        let Some(batches) = self.batches.as_ref() else {
+            return;
         };
-        if wake == 1 {
-            self.shared.notify.notify_one();
-        } else if wake > 1 {
-            self.shared.notify.notify_all();
+        let width = self.staged.len().div_ceil(self.workers.len());
+        while !self.staged.is_empty() {
+            let n = width.min(self.staged.len());
+            if batches.send(self.staged.drain(..n).collect()).is_err() {
+                self.worker_failed = true;
+                break;
+            }
         }
     }
 
@@ -2265,24 +2378,12 @@ impl ScoutProbePool {
         status
     }
 
-    fn signal_stop(&self) {
-        {
-            let mut guard = self
-                .shared
-                .queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            guard.jobs.clear();
-            guard.stop = true;
-        }
-        self.shared.notify.notify_all();
-    }
-
     fn stop_and_join(&mut self) -> Option<Box<dyn Any + Send>> {
         if self.workers.is_empty() {
             return None;
         }
-        self.signal_stop();
+        self.shared.stop.store(true, Ordering::Release);
+        drop(self.batches.take());
         let mut first_panic = None;
         for handle in self.workers.drain(..) {
             if let Err(payload) = handle.join() {
@@ -2451,8 +2552,8 @@ struct ExecutionPlan {
     boundary_replays: usize,
     counts: Vec<u64>,
     classes: RecordClasses,
-    slab_recycle: Option<SyncSender<SegmentData>>,
-    offsets_recycle: Option<SyncSender<Vec<u64>>>,
+    slab_recycle: Option<Arc<Spare<SegmentData>>>,
+    offsets_recycle: Option<Arc<Spare<Vec<u64>>>>,
 }
 
 impl ExecutionPlan {
@@ -2560,6 +2661,7 @@ impl ExecutionPlan {
         let log_K_ram = cut.log_K_ram().ok_or(ChunkingError::Dimension)?;
         self.counts.fill(0);
         Ok(PlannedChunk {
+            queued: None,
             cut,
             start: mem::replace(&mut self.start, *end),
             end: *end,
@@ -2879,101 +2981,96 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                     let worker_dispatch = dispatch.clone();
                     let initial_ram_ref = &initial_ram_slot;
                     thread::scope(|scope| {
-                        let (ram_tx, ram_rx) = sync_channel::<(Arc<Vec<u64>>, Vec<(u64, u64)>)>(1);
+                        let (ram_tx, ram_rx) = channel::<(Arc<Vec<u64>>, Vec<(u64, u64)>)>();
                         let spawned = if allow_deferred_spawn {
-                            Builder::new()
-                                .name("chunk0-expand".into())
-                                .stack_size(16 << 20)
-                                .spawn_scoped(scope, move || {
-                                    if let Some(initial_ram) = initial_ram_ref
-                                        .lock()
-                                        .unwrap_or_else(PoisonError::into_inner)
-                                        .take()
-                                    {
-                                        request.initial_ram = initial_ram;
+                            scheduler::spawn(scope, Task::WitnessPack, move || {
+                                if let Some(initial_ram) = initial_ram_ref
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .take()
+                                {
+                                    request.initial_ram = initial_ram;
+                                }
+                                let run_worker = move || match plan.expand(request, None) {
+                                    Err(error) => {
+                                        drop(ram_rx);
+                                        MainOutcome::ExpandErr(error)
                                     }
-                                    let run_worker = move || match plan.expand(request, None) {
-                                        Err(error) => {
-                                            drop(ram_rx);
-                                            MainOutcome::ExpandErr(error)
-                                        }
-                                        Ok(expanded) => {
-                                            let Ok((final_ram, sparse)) = ram_rx.recv() else {
-                                                return MainOutcome::RamChannelClosed(
-                                                    expanded.witness.initial_ram,
-                                                );
-                                            };
-                                            let actual_end = sparse
-                                                .last()
-                                                .map_or(0, |&(index, _)| index as usize + 1);
-                                            let initial_ram_backup =
-                                                Arc::clone(&expanded.witness.initial_ram);
-                                            let placeholder =
-                                                match placeholder_snapshot_identity(actual_end) {
-                                                    Ok(placeholder) => placeholder,
-                                                    Err(error) => {
-                                                        return MainOutcome::AdmitErr {
-                                                            error,
-                                                            initial_ram: initial_ram_backup,
-                                                        };
-                                                    }
-                                                };
-                                            let mut witness = expanded.witness;
-                                            witness.final_ram = final_ram;
-                                            if let Some(profile) = declared {
-                                                witness = witness.with_capacity_policy(
-                                                    CapacityPolicy::Profile(profile),
-                                                );
-                                            }
-                                            let r_out = witness.final_registers().to_vec();
-                                            let mut statement = base_statement.clone();
-                                            statement.continuation = Some(match snapshot_in {
-                                                None => Continuation::First {
-                                                    pc_in: entry_pc,
-                                                    t_c: admitted_rows,
-                                                    pc_out,
-                                                    r_out: r_out.clone(),
-                                                    snapshot_out: placeholder,
-                                                },
-                                                Some(snapshot_in) => Continuation::Middle {
-                                                    pc_in: entry_pc,
-                                                    c: chunk_index as u32,
-                                                    t_c: admitted_rows,
-                                                    pc_out,
-                                                    r_in: initial_registers.to_vec(),
-                                                    r_out: r_out.clone(),
-                                                    snapshot_in,
-                                                    snapshot_out: placeholder,
-                                                },
-                                            });
-                                            match admit_chunk0(admit_mode, &statement, witness) {
-                                                Ok((witness, admission, defer_admit)) => {
-                                                    MainOutcome::Admitted(Box::new(
-                                                        AdmittedChunk0 {
-                                                            statement,
-                                                            witness,
-                                                            admission,
-                                                            r_out,
-                                                            sparse,
-                                                            defer_admit,
-                                                        },
-                                                    ))
+                                    Ok(expanded) => {
+                                        let Ok((final_ram, sparse)) = ram_rx.recv() else {
+                                            return MainOutcome::RamChannelClosed(
+                                                expanded.witness.initial_ram,
+                                            );
+                                        };
+                                        let actual_end = sparse
+                                            .last()
+                                            .map_or(0, |&(index, _)| index as usize + 1);
+                                        let initial_ram_backup =
+                                            Arc::clone(&expanded.witness.initial_ram);
+                                        let placeholder =
+                                            match placeholder_snapshot_identity(actual_end) {
+                                                Ok(placeholder) => placeholder,
+                                                Err(error) => {
+                                                    return MainOutcome::AdmitErr {
+                                                        error,
+                                                        initial_ram: initial_ram_backup,
+                                                    };
                                                 }
-                                                Err(error) => MainOutcome::AdmitErr {
-                                                    error,
-                                                    initial_ram: initial_ram_backup,
-                                                },
+                                            };
+                                        let mut witness = expanded.witness;
+                                        witness.final_ram = final_ram;
+                                        if let Some(profile) = declared {
+                                            witness = witness.with_capacity_policy(
+                                                CapacityPolicy::Profile(profile),
+                                            );
+                                        }
+                                        let r_out = witness.final_registers().to_vec();
+                                        let mut statement = base_statement.clone();
+                                        statement.continuation = Some(match snapshot_in {
+                                            None => Continuation::First {
+                                                pc_in: entry_pc,
+                                                t_c: admitted_rows,
+                                                pc_out,
+                                                r_out: r_out.clone(),
+                                                snapshot_out: placeholder,
+                                            },
+                                            Some(snapshot_in) => Continuation::Middle {
+                                                pc_in: entry_pc,
+                                                c: chunk_index as u32,
+                                                t_c: admitted_rows,
+                                                pc_out,
+                                                r_in: initial_registers.to_vec(),
+                                                r_out: r_out.clone(),
+                                                snapshot_in,
+                                                snapshot_out: placeholder,
+                                            },
+                                        });
+                                        match admit_chunk0(admit_mode, &statement, witness) {
+                                            Ok((witness, admission, defer_admit)) => {
+                                                MainOutcome::Admitted(Box::new(AdmittedChunk0 {
+                                                    statement,
+                                                    witness,
+                                                    admission,
+                                                    r_out,
+                                                    sparse,
+                                                    defer_admit,
+                                                }))
                                             }
+                                            Err(error) => MainOutcome::AdmitErr {
+                                                error,
+                                                initial_ram: initial_ram_backup,
+                                            },
                                         }
-                                    };
-                                    tracing::dispatcher::with_default(&worker_dispatch, || {
-                                        if in_rayon {
-                                            ram_pool.install(run_worker)
-                                        } else {
-                                            run_worker()
-                                        }
-                                    })
+                                    }
+                                };
+                                tracing::dispatcher::with_default(&worker_dispatch, || {
+                                    if in_rayon {
+                                        ram_pool.install(run_worker)
+                                    } else {
+                                        run_worker()
+                                    }
                                 })
+                            })
                         } else {
                             Err(IoError::other(
                                 "injected deferred chunk-0 thread spawn failure",

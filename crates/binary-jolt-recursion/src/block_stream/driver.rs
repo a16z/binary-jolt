@@ -1,6 +1,10 @@
 use binary_jolt_prover::{
     backend::BinaryJoltBackend,
-    continuation::{capacity::CapacityProfile, handoff, OverlappedStream, StreamChunk},
+    continuation::{
+        capacity::CapacityProfile,
+        scheduler::{self, Task},
+        OverlappedStream, StreamChunk,
+    },
     prover::{ClearSends, ProvingBackend},
 };
 use binary_jolt_tracer::segment::{RecordDomains, Scout};
@@ -286,7 +290,11 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
         *failure_stage = "continuation.block.publish.verify";
         let verify_start = Instant::now();
         let receipt = tracing::info_span!("continuation.block.publish.verify", chunk = index)
-            .in_scope(|| output.verify_receipt(verifier, Some(common)))?;
+            .in_scope(|| {
+                scheduler::run(Task::ChildVerify, || {
+                    output.verify_receipt(verifier, Some(common))
+                })
+            })?;
         let verify_end = Instant::now();
         let verify = verify_end.saturating_duration_since(verify_start);
 
@@ -453,7 +461,7 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
         let mut planned = VecDeque::with_capacity(2);
         drop(setup);
         let mut consume =
-            |(witness, cut, declared, plan): PreparedChunk<P::Plan, P::Chunk>| -> StreamResult<()> {
+            |(witness, cut, declared, plan): PreparedChunk<P::Pending, P::Chunk>| -> StreamResult<()> {
                 #[cfg(feature = "test-utils")]
                 let mut cut = cut;
                 let index = P::chunk_statement(&witness)
@@ -478,9 +486,11 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
                         &mut marker_state,
                     )?;
                 }
-                failure_stage = "continuation.seal";
+                failure_stage = "continuation.cut.plan";
                 failure_cut = index;
-                let ready = planner.push(
+                let plan = P::resolve(plan)?;
+                failure_stage = "continuation.seal";
+                let ready = scheduler::run(Task::Seal, || planner.push(
                     plan,
                     preprocessing,
                     &mut stream,
@@ -489,7 +499,7 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
                     #[cfg(feature = "test-utils")]
                     count_flags.then_some(&mut cut),
                     counters,
-                )?;
+                ))?;
                 planned.push_back((cut, declared));
                 if let Some(ready) = ready {
                     let common = sealer
@@ -510,8 +520,7 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
                 Ok(())
             };
         let expected = replay_cuts.map(|(_, cuts)| cuts);
-        // Host sealing and expansion share Rayon and each needs a full witness slab.
-        // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
+        // CPU expansion needs the same dense slab as sealing. Resident snapshots have independent storage.
         let run = if proving.hooks().snapshots.is_none() {
             trace.assemble_stream(
                 builder,
@@ -526,7 +535,7 @@ pub(super) fn prove_inner<'m, P: CutPlanner>(
             )
         } else {
             let dispatch = tracing::dispatcher::get_default(Clone::clone);
-            handoff::run(
+            scheduler::stream(
                 move |publish| {
                     tracing::dispatcher::with_default(&dispatch, || {
                         trace.assemble_stream(

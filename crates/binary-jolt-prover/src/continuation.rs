@@ -51,6 +51,8 @@ mod ports;
 mod profile;
 mod prove;
 mod resources;
+#[doc(hidden)]
+pub mod scheduler;
 mod scout;
 mod seal;
 pub mod stream;

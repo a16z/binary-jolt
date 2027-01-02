@@ -4,7 +4,7 @@ use binary_jolt_prover::continuation::capacity::CapacityRule;
 use binary_jolt_prover::{
     continuation::{
         AssembledChunk, ChunkAssembler, ChunkBuilder, ChunkSealer, DeclarationRule,
-        OverlappedStream, PlannedChunk, RunProfile, StreamChunk,
+        OverlappedStream, RunProfile, StreamChunk,
     },
     prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
@@ -32,7 +32,7 @@ use crate::{
 
 #[cfg(feature = "test-utils")]
 use super::ChunkCut;
-use super::StreamResult;
+use super::{ReadyCut, StreamResult};
 
 /// Select RAM automatically, pin the whole run, or reproduce a heterogeneous schedule.
 #[derive(Clone, Copy, Debug, Default)]
@@ -230,13 +230,14 @@ impl BaseCounters {
 }
 
 pub(super) trait CutPlanner: Sync {
-    type Plan: Send;
+    type Pending: Send;
+    type Plan;
     type Chunk: Send;
-    const BUFFERED_CUTS: usize = 0;
+    const OWNS_RAM: bool = false;
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement;
 
-    fn prepare(&self, _plan: &Self::Plan, _chunk: &Self::Chunk) {}
+    fn resolve(pending: Self::Pending) -> StreamResult<Self::Plan>;
 
     fn on_stream_closed(&self) {}
 
@@ -244,10 +245,10 @@ pub(super) trait CutPlanner: Sync {
         &self,
         preprocessing: &ProverPreprocessing<WhirBits>,
         genesis: &Statement,
-        cut: PlannedChunk,
+        ready: ReadyCut,
         assembler: &mut ChunkAssembler<'_, WhirBits>,
         release: &mut dyn FnMut(),
-    ) -> StreamResult<(Self::Plan, Self::Chunk)>;
+    ) -> StreamResult<(Self::Pending, Self::Chunk)>;
 
     #[expect(
         clippy::too_many_arguments,
@@ -268,8 +269,13 @@ pub(super) trait CutPlanner: Sync {
 pub(super) struct Fixed;
 
 impl CutPlanner for Fixed {
+    type Pending = ();
     type Plan = ();
     type Chunk = AssembledChunk;
+
+    fn resolve((): ()) -> StreamResult<()> {
+        Ok(())
+    }
 
     fn chunk_statement(chunk: &Self::Chunk) -> &Statement {
         chunk.statement()
@@ -279,11 +285,11 @@ impl CutPlanner for Fixed {
         &self,
         _: &ProverPreprocessing<WhirBits>,
         _: &Statement,
-        cut: PlannedChunk,
+        ready: ReadyCut,
         assembler: &mut ChunkAssembler<'_, WhirBits>,
         release: &mut dyn FnMut(),
     ) -> StreamResult<((), AssembledChunk)> {
-        Ok(((), assembler.assemble_planned(cut, release)?))
+        Ok(((), assembler.assemble_planned(ready.cut, release)?))
     }
 
     fn push(
