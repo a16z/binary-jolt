@@ -17,7 +17,7 @@ use binary_jolt_prover::{
         ScoutTimings, StagedDeviceChunk, StreamChunk,
     },
     error::BinaryJoltProverError,
-    prover::{ClearSends, PendingAdviceCommit, ProverPreprocessing, ProvingBackend},
+    prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
 use binary_jolt_tracer::{segment::SegmentData, BinaryJoltProgram, WorkerPanicContext};
 use binary_jolt_verifier::{
@@ -43,7 +43,7 @@ use std::{
         mpsc::{channel, Receiver, Sender},
         Arc, Mutex, PoisonError,
     },
-    thread::{self, JoinHandle},
+    thread::{self, JoinHandle, Scope, ScopedJoinHandle},
     time::{Duration, Instant},
 };
 
@@ -732,10 +732,10 @@ fn run_prestarted_scout_checked(
     (body_result, worker_panic)
 }
 
-fn combine_worker_panic<T>(
-    result: PipelineResult<T>,
+fn combine_worker_panic<T, E: Display + From<&'static str> + From<String>>(
+    result: Result<T, E>,
     worker_panic: Result<(), &'static str>,
-) -> PipelineResult<T> {
+) -> Result<T, E> {
     match (result, worker_panic) {
         (Ok(value), Ok(())) => Ok(value),
         (Ok(_), Err(msg)) => Err(msg.into()),
@@ -831,28 +831,29 @@ fn run_with_oracles<T>(
     }
 }
 
-fn run_fresh_release_stream<T, S>(
-    request: ProgramRequest<'_>,
+struct BaseStart<'scope> {
+    scout: Arc<BlockProgram>,
+    genesis: Arc<Statement>,
+    region: AdviceRegion,
+    trace: TraceExponent,
+    max_log_words: u8,
+    programs: Arc<ExecProgramCache>,
+    receive: Receiver<PlannedChunk>,
+    submit: Sender<StreamResult<ReadyCut>>,
+    prestarted: PreStartedScout,
+    scout_handle: ScopedJoinHandle<'scope, Option<&'static str>>,
+    committed: Result<StreamResult<ProverPreprocessing<WhirBits>>, &'static str>,
+}
+
+fn start_base<'scope>(
+    scope: &'scope Scope<'scope, '_>,
+    request: &ProgramRequest<'scope>,
     admission: &Admission,
     max_log_words: Option<u8>,
-    release_working: bool,
-    counters: Option<&BaseCounters>,
-    prepare: impl FnOnce(PendingAdviceCommit) -> PipelineResult<(ProverPreprocessing<WhirBits>, S)>,
-    run: impl FnOnce(
-        S,
-        ProgramRequest<'_>,
-        PreparedBlock<'_>,
-        Streaming<'_>,
-        &ReleaseStream<'_>,
-    ) -> PipelineResult<T>,
-) -> PipelineResult<(T, Option<CudaBackend>)> {
-    // The caller joins workers that can themselves need the Rayon pool.
-    check_stream_thread()?;
-    let stream_started = Instant::now();
+    counters: Option<&'scope BaseCounters>,
+    stream_started: Instant,
+) -> StreamResult<BaseStart<'scope>> {
     let log_t = request.log_T;
-    let warmup = JoinOnDrop::new(scheduler::submit(Task::Context, move || {
-        DeviceHandles::for_log_t(0, log_t)
-    })?);
     let (scout_program, pending) = tracing::info_span!("continuation.block.pre.admit_program")
         .in_scope(|| -> StreamResult<(BlockProgram, _)> {
             let elf = request.program.clone();
@@ -896,18 +897,15 @@ fn run_fresh_release_stream<T, S>(
                 },
                 pending,
             ))
-        })
-        .map_err(|error| -> Box<dyn Error> { error })?;
-    let prechecked = (|| -> PipelineResult<_> {
+        })?;
+    let prechecked = (|| -> StreamResult<_> {
         let layout = MemoryLayout::try_new(&scout_program.memory)?;
         let region = AdviceRegion::new(&layout, u64::try_from(request.advice.len())?)?;
         let trace = TraceExponent::try_from(u64::from(log_t))?;
-        let genesis = scout_program
-            .genesis(
-                request.public_input.clone(),
-                request.expected_output.clone(),
-            )
-            .map_err(|error| -> Box<dyn Error> { error })?;
+        let genesis = scout_program.genesis(
+            request.public_input.clone(),
+            request.expected_output.clone(),
+        )?;
         let parameters = scout_program.preprocessing.registered_parameters()?;
         if request.chunk_cap == 0 {
             return Err(ChunkingError::Dimension.into());
@@ -930,51 +928,132 @@ fn run_fresh_release_stream<T, S>(
             );
         }
     };
-    thread::scope(|scope| {
-        let (send, receive) = channel::<PlannedChunk>();
-        let (done_tx, done_rx) = channel::<StreamResult<()>>();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let scout_ref = &scout_program;
-        let scout_input = PrestartedScoutInput {
-            scout: scout_ref,
-            genesis: &genesis,
-            parameters: &parameters,
-            advice: request.advice,
-            ram: request.ram,
-            chunk_cap: request.chunk_cap,
-            log_t,
-            native_scout: ScoutSource::from_dir(request.native_scout),
-            stream_started,
-            cancel: Arc::clone(&cancel),
-        };
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    let (send, receive) = channel();
+    let (done_tx, done) = channel();
+    let (submit, ready) = channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let prestarted = PreStartedScout {
+        receive: ready,
+        cancel: Arc::clone(&cancel),
+        done,
+    };
+    let scout = Arc::new(scout_program);
+    let genesis = Arc::new(genesis);
+    let programs = Arc::new(ExecProgramCache::default());
+    let scout_handle = {
+        let scout = Arc::clone(&scout);
+        let genesis = Arc::clone(&genesis);
+        let programs = Arc::clone(&programs);
         let panic_context = WorkerPanicContext::current();
-        let programs = Arc::new(ExecProgramCache::default());
-        let scout_programs = Arc::clone(&programs);
-        let scout_handle = scheduler::spawn(scope, Task::Scout, move || {
+        let advice = request.advice;
+        let ram = request.ram;
+        let chunk_cap = request.chunk_cap;
+        let native_scout = ScoutSource::from_dir(request.native_scout);
+        scheduler::spawn(scope, Task::Scout, move || {
             panic_context.in_scope(|| {
-                tracing::dispatcher::with_default(&dispatch, || {
-                    let (result, worker_panic) =
-                        run_prestarted_scout_checked(scout_input, send, counters, &scout_programs);
-                    let _ = done_tx.send(result);
-                    worker_panic
-                })
+                let input = PrestartedScoutInput {
+                    scout: &scout,
+                    genesis: &genesis,
+                    parameters: &parameters,
+                    advice,
+                    ram,
+                    chunk_cap,
+                    log_t,
+                    native_scout,
+                    stream_started,
+                    cancel,
+                };
+                let (result, worker_panic) =
+                    run_prestarted_scout_checked(input, send, counters, &programs);
+                let _ = done_tx.send(result);
+                worker_panic
             })
+        })?
+    };
+    // Return the scout handle even on a key failure so the caller can cancel
+    // publication before joining the scout and reporting both failures.
+    let committed = catch_unwind(AssertUnwindSafe(|| {
+        scheduler::run(Task::BaseKey, || -> StreamResult<_> {
+            let _key = tracing::info_span!("recursion.base_key").entered();
+            Ok(pending.finish(admission)?)
+        })
+    }))
+    .map_err(|_| "base key worker panicked");
+    Ok(BaseStart {
+        scout,
+        genesis,
+        region,
+        trace,
+        max_log_words,
+        programs,
+        receive,
+        submit,
+        prestarted,
+        scout_handle,
+        committed,
+    })
+}
+
+fn run_fresh_release_stream<T, S>(
+    request: ProgramRequest<'_>,
+    admission: &Admission,
+    max_log_words: Option<u8>,
+    release_working: bool,
+    counters: Option<&BaseCounters>,
+    setup: impl FnOnce() -> PipelineResult<S>,
+    run: impl FnOnce(
+        S,
+        ProgramRequest<'_>,
+        PreparedBlock<'_>,
+        Streaming<'_>,
+        &ReleaseStream<'_>,
+    ) -> PipelineResult<T>,
+) -> PipelineResult<(T, Option<CudaBackend>)> {
+    // The caller joins workers that can themselves need the Rayon pool.
+    check_stream_thread()?;
+    let stream_started = Instant::now();
+    let log_t = request.log_T;
+    let warmup = JoinOnDrop::new(scheduler::submit(Task::Context, move || {
+        DeviceHandles::for_log_t(0, log_t)
+    })?);
+    thread::scope(|scope| {
+        // Only setup needs the thread-affine node backend. The base worker
+        // admits the program and starts its scout and key while setup runs.
+        let panic_context = WorkerPanicContext::current();
+        let base = scheduler::spawn(scope, Task::Coordinate, move || {
+            let started = panic_context.in_scope(|| {
+                start_base(
+                    scope,
+                    &request,
+                    admission,
+                    max_log_words,
+                    counters,
+                    stream_started,
+                )
+            });
+            (request, started)
         })?;
-        let (submit, ready) = channel();
-        let prestarted = PreStartedScout {
-            receive: ready,
-            cancel,
-            done: done_rx,
-        };
+        let state = setup();
+        let (request, started) = base.join().map_err(|_| "base startup panicked")?;
+        let BaseStart {
+            scout: scout_ref,
+            genesis,
+            region,
+            trace,
+            max_log_words,
+            programs,
+            receive,
+            submit,
+            prestarted,
+            scout_handle,
+            committed,
+        } = started.map_err(|error| -> Box<dyn Error> { error })?;
         let run_result = (|| -> PipelineResult<(T, Option<CudaBackend>)> {
-            let (preprocessing, state) = match prepare(pending) {
-                Ok(prepared) => prepared,
-                Err(error) => {
-                    drop((prestarted, warmup));
-                    return Err(error);
-                }
+            let state = match state {
+                Ok(state) => state,
+                Err(error) => return combine_worker_panic(Err(error), committed.map(drop)),
             };
+            let preprocessing = committed?.map_err(|error| -> Box<dyn Error> { error })?;
             let program = AdmittedBlockProgram {
                 program: BlockProgram {
                     source: scout_ref.source.clone(),
@@ -1035,7 +1114,7 @@ fn run_fresh_release_stream<T, S>(
         let result = finish_fresh_release_stream(
             run_result,
             scout_handle.join(),
-            scout_program.source.join_prebuilt_segment_source(),
+            scout_ref.source.join_prebuilt_segment_source(),
         );
         match result {
             Ok(value) => Ok((value, backend)),
@@ -1107,12 +1186,7 @@ impl ProgramRequest<'_> {
                 Some(max_log_words),
                 true,
                 None,
-                |pending| {
-                    Ok((
-                        scheduler::run(Task::BaseKey, || pending.finish(admission))?,
-                        (),
-                    ))
-                },
+                || Ok(()),
                 |(), request, prepared, planner, session| {
                     let block = ScoutedBlock {
                         streaming: planner,
@@ -1338,23 +1412,7 @@ pub(crate) fn run_strict_release_stream_with_counters<S>(
         None,
         false,
         counters,
-        |pending| {
-            // The node backend stays on the calling thread. The base key has no
-            // dependency on the node image, including during static commitment.
-            thread::scope(|scope| {
-                let admission = &release_admission;
-                let committed = scheduler::spawn(scope, Task::BaseKey, move || {
-                    let _key = tracing::info_span!("recursion.base_key").entered();
-                    pending.finish(admission)
-                })?;
-                let state = setup();
-                let committed = committed.join().map_err(|_| "base key worker panicked");
-                match state {
-                    Ok(state) => Ok((committed??, state)),
-                    Err(error) => combine_worker_panic(Err(error), committed.map(drop)),
-                }
-            })
-        },
+        setup,
         |mut state, request, prepared, planner, session| {
             request.run_stream(
                 Some(prepared),
