@@ -28,7 +28,7 @@ pub(super) const RECURSION_TRANSPARENT: Golden = Golden {
 
 pub(super) const LARGE_LOOP_WHIR: Golden = Golden {
     mode: ProgramMode::Committed,
-    proof: "7144e721fff507e92bcbe4f2a19edf659793e5b791d881ba8da8474480b0239c",
+    proof: "57e30b5199b6a23546786534caacfc8d4d0b588406a9fe4d7d437ff7563975dd",
     sections: None,
 };
 

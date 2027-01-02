@@ -63,26 +63,27 @@ private def checkDraws (s : Schedule) : Except String Unit := do
 /-- Checks the queries and every enabled site for set 1 at 15 and the registered set at 12. -/
 private def checkSites : Except String Unit := do
   let some s := publicTrace 1 ⟨15⟩ | throw "missing two-level schedule"
-  unless s.levels.map Level.kind == #[.johnson 241 12, .johnson 82 12] do
+  unless s.levels.map Level.kind == #[.johnson 238 12, .johnson 61 12] do
     throw "two-level queries"
-  let closing (levels : Nat) : List (Site × Nat) :=
-    ((List.range 7).map fun j => (⟨.closing, levels, j⟩, 1)) ++ [(⟨.closing, levels, 7⟩, 4)]
+  let closing (levels res : Nat) : List (Site × Nat) :=
+    ((List.range (res - 1)).map fun j => (⟨.closing, levels, j⟩, 1)) ++
+      [(⟨.closing, levels, res - 1⟩, 4)]
   let sites : List (Site × Nat) :=
     [(⟨.bridge, 0, 0⟩, 8)] ++
-    ((List.range 5).map fun j => (⟨.fold, 0, j⟩, 6)) ++
+    ((List.range 4).map fun j => (⟨.fold, 0, j⟩, 7)) ++
     [(⟨.positions, 0, 0⟩, 12), (⟨.batch, 1, 0⟩, 9)] ++
-    ((List.range 3).map fun j => (⟨.fold, 1, j⟩, 6)) ++
-    [(⟨.positions, 1, 0⟩, 12)] ++ closing 2
+    ((List.range 4).map fun j => (⟨.fold, 1, j⟩, 7)) ++
+    [(⟨.positions, 1, 0⟩, 12)] ++ closing 2 8
   unless s.grindSites == sites do throw "two-level work sites"
   for suite in [HashSuite.sha3, .keccak] do
     let set := (whirRow suite).parameterSet
     unless set == 5 do throw "registered WHIR set"
     let some row := publicTrace set ⟨12⟩ | throw "missing registered schedule"
-    unless row.levels.map Level.kind == #[.johnson 270 12] do throw "registered queries"
+    unless row.levels.map Level.kind == #[.johnson 253 12] do throw "registered queries"
     let expected : List (Site × Nat) :=
       [(⟨.bridge, 0, 0⟩, 8)] ++
-      ((List.range 5).map fun j => (⟨.fold, 0, j⟩, 5)) ++
-      [(⟨.positions, 0, 0⟩, 12)] ++ closing 1
+      ((List.range 4).map fun j => (⟨.fold, 0, j⟩, 5)) ++
+      [(⟨.positions, 0, 0⟩, 12)] ++ closing 1 9
     unless row.grindSites == expected do throw "registered work sites"
 
 -- keep: (c) Adjacent paths share siblings and a full tree needs none.

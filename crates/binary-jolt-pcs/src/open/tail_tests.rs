@@ -24,9 +24,9 @@ fn closing_tail_matches_certified_shapes_and_preserves_final_values() {
     // `trace_johnson` table; no trace-sized allocation is needed here.
     for (t, residual, len, combined_bytes) in [
         (7, 3, 8, 256),
-        (14, 10, 1_024, 32_768),
+        (14, 8, 256, 8_192),
         (15, 8, 256, 8_192),
-        (16, 8, 256, 8_192),
+        (16, 9, 512, 16_384),
         (17, 9, 512, 16_384),
         (22, 9, 512, 16_384),
     ] {

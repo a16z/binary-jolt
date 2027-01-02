@@ -1,6 +1,5 @@
 #pragma once
 
-// The four decoded rounds differ only in the number of rows per endpoint.
 enum class RoundKind { Decode, Compact, Gather, Dense };
 
 // R4 stores the two endpoints together so each indirect read at R5
@@ -53,7 +52,7 @@ __device__ __forceinline__ void digit_pair(const Args& a, const Dictionary& dict
 }
 
 template <RoundKind Kind, int N>
-__global__ void __launch_bounds__(kBlockThreads)
+__global__ void __launch_bounds__(kBlockThreads, 1)
 round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
   F128 r{};
@@ -84,28 +83,65 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
       for (unsigned side = pass; side < (separate ? pass + 1 : 3u); ++side) {
         const unsigned begin = side == 0 ? 0 : side == 1 ? a.bytecode : a.bytecode + a.ram;
         const unsigned end = side == 0 ? a.bytecode : side == 1 ? a.bytecode + a.ram : a.chunks;
-        Address<N> address;
-        if (side < 2) {
-          F128 x, y;
-          if constexpr (separate)
-            equality_pair(a, 4 + side, i, mul, x, y, weights);
-          else
-            read_equality(a, 4 + side, i, r, mul, x, y);
-          address.start(x, y);
-        }
         uint2 ranks{};
-        if constexpr (Kind == RoundKind::Gather) ranks = {dict.rank(side, 2 * t), dict.rank(side, 2 * t + 1)};
+        if constexpr (Kind == RoundKind::Gather)
+          ranks = {dict.rank(side, 2 * t), dict.rank(side, 2 * t + 1)};
         unsigned shift = 0;
+        if (side == 2) {
 #pragma unroll 1
-        for (unsigned c = begin; c < end; ++c) {
-          F128 x, y;
-          digit_pair<Kind>(a, dict, side, c, shift, i, t, ranks, r, mul, mirror, x, y);
-          if (side < 2) address.push(x, y, mul);
-          shift += a.widths[c];
+          for (unsigned c = begin; c < end; ++c) {
+            F128 x, y;
+            digit_pair<Kind>(a, dict, side, c, shift, i, t, ranks, r, mul, mirror, x, y);
+            shift += a.widths[c];
+          }
+          continue;
         }
-        if (side < 2) address.finish(acc, high, mul);
+        bool canonical = false;
+        unsigned code0 = 0, code1 = 0;
+        if constexpr (Kind == RoundKind::Decode) {
+          if (a.round == 0 && table_bits(a)) {
+            canonical = !((dict.escapes[2 * i] | dict.escapes[2 * i + 1]) & (1u << side));
+            const unsigned* codes = dict.codes + (uint64_t(side) << a.log_t) + 2 * i;
+            code0 = codes[0];
+            code1 = codes[1];
+          }
+        }
+        Address<N> address;
+#pragma unroll
+        for (int k = 0; k < N - 2; k += 2) {
+          const unsigned c = begin + k;
+          Quadratic q{{{1, 0}, {}, {}}};
+          if (c < end) {
+            const unsigned width = a.widths[c] + (c + 1 < end ? a.widths[c + 1] : 0);
+            if (canonical && width <= table_bits(a)) {
+              const unsigned mask = (1u << width) - 1;
+              const unsigned key = ((code0 >> shift) & mask) | (((code1 >> shift) & mask) << width);
+              const DigitProduct& rec = digit_table(a, 6 * side + k / 2)[key];
+              q = rec.address;
+#pragma unroll
+              for (int j = 0; j < 3; ++j) mirror[j] = f128_add(mirror[j], rec.mirror[j]);
+            } else {
+              F128 x, y, u{1, 0}, v{1, 0};
+              digit_pair<Kind>(a, dict, side, c, shift, i, t, ranks, r, mul, mirror, x, y);
+              if (c + 1 < end)
+                digit_pair<Kind>(a, dict, side, c + 1, shift + a.widths[c], i, t, ranks, r, mul,
+                                 mirror, u, v);
+              q = quadratic(x, y, u, v, mul);
+            }
+            shift += width;
+          }
+          if (k < address.Half)
+            address.append(address.left, k, q, mul);
+          else
+            address.append(address.right, k - address.Half, q, mul);
+        }
+        F128 x, y;
+        if constexpr (separate)
+          equality_pair(a, 4 + side, i, mul, x, y, weights);
+        else
+          read_equality(a, 4 + side, i, r, mul, x, y);
+        address.finish(x, y, acc, high, mul);
       }
-
       F128 e0, e1;
       if constexpr (separate) {
         equality_pair(a, 0, i, mul, e0, e1, weights);
@@ -121,6 +157,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
       cubic(mirror[0], mirror[1], mirror[2], e0, e1, mul, coeff);
 #pragma unroll
       for (int k = 0; k < kLow; ++k) acc[k] = f128_add(acc[k], coeff[k]);
+      high[0][threadIdx.x] = f128_add(high[0][threadIdx.x], coeff[3]);
       if constexpr (!separate) {
         read_equality(a, 2, i, r, mul, e0, e1);
         F128 x, y;

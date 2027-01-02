@@ -49,10 +49,10 @@ struct ResidentNode {
     return false;
   }
 
-  BJC_BATCH unsigned complete(unsigned result) {
+  BJC_BATCH unsigned complete(unsigned result, bjc::PrimeWord sum) {
     if (result || op != ResidentOp::Columns) return result;
     return unsigned(front->advance(front->pending_rows,
-        reinterpret_cast<const bjc::PrimeWord*>(front->pending),front->column_packet.columns));
+        reinterpret_cast<const bjc::PrimeWord*>(front->pending),front->column_packet.columns,sum));
   }
 
   BJC_BATCH unsigned validate() const {
@@ -89,7 +89,7 @@ struct ResidentNode {
   }
 
   template<ResidentOp Op>
-  __device__ __forceinline__ unsigned run_forest_op() {
+  __device__ __forceinline__ unsigned run_forest_op(F128* scratch, unsigned* fault) {
     using bjc_bitz::Status;
     if (!cursor || cursor->generation != generation || !batch_matches(*cursor,*front))
       return unsigned(BatchStatus::Stale);
@@ -121,9 +121,9 @@ struct ResidentNode {
       if (b.front != front || !batch_live(b)) return unsigned(BatchStatus::Stale);
       if (!compiled || index != b.sequence) return unsigned(BatchStatus::Order);
       if constexpr (Op == ResidentOp::Compile)
-        return unsigned(batch_start_splits(b,*front,output,capacity,receipts,*compiled));
+        return unsigned(batch_start_splits(b,*front,leases,output,capacity,receipts,*compiled,scratch,fault));
       else if constexpr (Op == ResidentOp::Normalize)
-        return unsigned(batch_bind_arithmetic(b,*front,*compiled,receipts));
+        return unsigned(batch_bind_arithmetic(b,*front,leases,*compiled,receipts,scratch,fault));
       else
         return unsigned(Status::BadPlan);
     }

@@ -4,7 +4,7 @@
     reason = "fixed projection fixtures"
 )]
 
-use super::{EqPoints, OutputMode, Projection, Request, WORD_LEN};
+use super::{word_sums, EqPoints, OutputMode, Projection, Request, WORD_LEN};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{Addon, Configuration, Layout};
@@ -379,5 +379,64 @@ fn shared_source_word_jobs_match_individual_projections() {
             assert_eq!(gathered[i], single.gather(fill).unwrap()[0]);
             assert_eq!(split[i], single.split(load).unwrap()[0]);
         }
+    }
+}
+
+// keep: (c) membership weights cover exactly the selected rows even across a changed immediate
+#[test]
+fn membership_word_mass_matches_bit_sums() {
+    let weights: Vec<_> = (1..=66).map(F128::from_raw).collect();
+    let mut words = [0x8000_0000_0000_0031_u64; 65];
+    for last in [words[0], 7] {
+        words[64] = last;
+        let sums = word_sums(&words, 1, &weights, &mut [[F128::zero(); 16]; 16]);
+        for (bit, sum) in sums.into_iter().enumerate() {
+            let expected = words
+                .iter()
+                .zip(&weights)
+                .filter_map(|(&word, &weight)| (word >> bit & 1 != 0).then_some(weight));
+            assert_eq!(sum, expected.sum::<F128>());
+        }
+    }
+}
+
+// keep: (c) a stripe can skip a slot or share it with a stripe that visited slots in another order
+#[test]
+fn stripe_sums_preserve_slot_order_and_empty_windows() {
+    use super::TILE;
+
+    let live = 4 * TILE;
+    let windows = [(3 * TILE, 12), (0, 14), (live, 12), (0, 12)];
+    let weights = windows.map(|(start, log)| {
+        let point = vec![F128::from_raw(3); log];
+        Omega::tensors(vec![OmegaTensor::word_window(
+            start,
+            point,
+            &[F128::one(); 6],
+        )
+        .unwrap()])
+        .unwrap()
+    });
+    let requests = weights.each_ref().map(|omega| Request {
+        source: 0,
+        shape: SourceShape::Word,
+        omega,
+    });
+    let plan = Projection::new(live, &requests).unwrap();
+    let values = plan
+        .gather(|_, rows, dst| {
+            for (out, i) in dst.iter_mut().zip(rows) {
+                *out = 1 << (i / TILE);
+            }
+            Ok(())
+        })
+        .unwrap();
+    for (tables, (start, log)) in values.iter().zip(windows) {
+        let mut expected = [F128::zero(); WORD_LEN];
+        let point = vec![F128::from_raw(3); log];
+        for i in start..live.min(start + (1 << log)) {
+            expected[i / TILE] += eq_index(&point, i - start).unwrap();
+        }
+        assert_eq!(tables[0][1], expected);
     }
 }

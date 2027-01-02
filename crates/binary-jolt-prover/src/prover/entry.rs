@@ -198,6 +198,27 @@ pub fn prove_device_with_untrusted_advice_in<S: BitsCommitmentProver>(
     proving: &impl ProvingBackend<Sink = ClearSends>,
     bytes: &[u8],
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
+    prove_device_with_untrusted_advice_observed_in(
+        preprocessing,
+        statement,
+        witness,
+        backend,
+        proving,
+        bytes,
+        |_| {},
+    )
+}
+
+/// Like [`prove_device_with_untrusted_advice_in`], with a callback before each proving batch.
+pub fn prove_device_with_untrusted_advice_observed_in<S: BitsCommitmentProver>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &DeviceChunkWitness,
+    backend: &BinaryJoltBackend<F128>,
+    proving: &impl ProvingBackend<Sink = ClearSends>,
+    bytes: &[u8],
+    observe: impl FnMut(&'static str),
+) -> Result<Vec<u8>, BinaryJoltProverError> {
     let _prove = tracing::info_span!("rv64i.prove").entered();
     binary_jolt_verifier::advice::check_context(
         preprocessing.verifier(),
@@ -231,7 +252,7 @@ pub fn prove_device_with_untrusted_advice_in<S: BitsCommitmentProver>(
         proving,
         &parameters,
         advice,
-        |_| {},
+        observe,
     )
 }
 

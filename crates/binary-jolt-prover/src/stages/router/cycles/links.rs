@@ -24,6 +24,7 @@ use binary_jolt_verifier::statement::CheckedInputs;
 use jolt_field::{One, F128};
 use jolt_kernels::KernelError;
 use jolt_sumcheck::SumcheckError;
+use rayon::prelude::*;
 use std::sync::Arc;
 
 /// Record `g`: the flavour whose flag it sets, `None` for a dead record, and
@@ -99,6 +100,17 @@ impl RankedLink {
         ranks: &[usize],
         first: bool,
     ) -> Result<Self, SumcheckError<F128>> {
+        const CHUNK: usize = 1 << 14;
+        let _span = tracing::info_span!(
+            "cuda.router_cycles.straddle_ranks",
+            padded = records.len(),
+            live = if records.placed() {
+                records.live()
+            } else {
+                ranks.len()
+            }
+        )
+        .entered();
         let placed = if records.placed() {
             if !ranks.is_empty()
                 || records.len()
@@ -110,27 +122,39 @@ impl RankedLink {
             }
             Some((records.len(), records.live()))
         } else {
-            if !records.valid_lengths() || ranks.len() != records.active_count() {
+            let (rows, reads) = records
+                .host_slices()
+                .ok_or_else(|| missing("missing host crossing"))?;
+            let live = rows
+                .par_iter()
+                .with_min_len(CHUNK)
+                .filter(|record| record.flavour.is_some())
+                .count();
+            if rows.len() != reads.len() || ranks.len() != live {
                 return Err(missing("straddle rank count disagrees with replay"));
             }
             None
         };
-        let mut calls = Vec::with_capacity(ranks.len());
-        for (ordinal, &rank) in ranks.iter().enumerate() {
-            if rank >= records.len() || records.ordinal(rank) != Some(ordinal) {
-                return Err(missing("invalid straddle rank"));
-            }
-            calls.push(RankedCall {
-                cycle: checked_cycle(
-                    rounds,
-                    records
-                        .cycle(rank)
-                        .ok_or_else(|| missing("missing host crossing"))?,
-                )?,
-                rank: checked_cycle(draw.u.len(), rank)?,
-                flavour: 0,
-            });
-        }
+        let mut calls = ranks
+            .par_iter()
+            .with_min_len(CHUNK)
+            .enumerate()
+            .map(|(ordinal, &rank)| {
+                if rank >= records.len() || records.ordinal(rank) != Some(ordinal) {
+                    return Err(missing("invalid straddle rank"));
+                }
+                Ok(RankedCall {
+                    cycle: checked_cycle(
+                        rounds,
+                        records
+                            .cycle(rank)
+                            .ok_or_else(|| missing("missing host crossing"))?,
+                    )?,
+                    rank: checked_cycle(draw.u.len(), rank)?,
+                    flavour: 0,
+                })
+            })
+            .collect::<Result<Vec<_>, SumcheckError<F128>>>()?;
         if !calls.is_sorted_by_key(|call| call.cycle) {
             calls.sort_unstable_by_key(|call| call.cycle);
         }

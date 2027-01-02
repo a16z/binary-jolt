@@ -306,8 +306,8 @@ fn prove(
 fn device_natives_prove_with_cpu_bytes() {
     let (rv64i, m) = (Configuration::RV64I, Configuration::RV64I.with(Addon::M));
     let mask = Configuration::from_mask(63).unwrap();
-    // At log_T = 11 the second dictionary spans two warps and includes repeated padding.
-    for (configuration, log_t) in [(rv64i, 7), (m, 7), (mask, 7), (mask, 11)] {
+    // The second dictionary spans one warp at log_T = 10 and two at 11.
+    for (configuration, log_t) in [(rv64i, 7), (m, 7), (mask, 7), (mask, 10), (mask, 11)] {
         let program = Program::CountingLoop;
         let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
             program,
@@ -355,5 +355,22 @@ fn small_banks_cover_the_last_escape_byte() {
     for (log_t, bytes) in [(5, 1728), (6, 2144)] {
         let banks = NativesLayout::new(&layout, log_t).unwrap().bank_fields();
         assert!(banks[1] * size_of::<F128>() >= bytes);
+    }
+}
+
+// keep: (c) the second dictionary must fit after both Bits and the live digit columns in A
+#[test]
+fn second_dictionary_fits_bank_a() {
+    let group_bytes = 8 * size_of::<F128>() + 21 * size_of::<u32>();
+    for bits in [1, 20] {
+        let layout = Layout::new(bits, bits, 0).unwrap();
+        for log_t in [10, 11] {
+            let native = NativesLayout::new(&layout, log_t).unwrap();
+            let cycles = 1usize << log_t;
+            let used = (native.factors() - LEADING_FACTORS + 2) * native.bank_columns()[0];
+            let start = used.max(cycles) * size_of::<F128>();
+            let end = start + group_bytes * (cycles / 32);
+            assert!(end <= native.bank_fields()[0] * size_of::<F128>());
+        }
     }
 }
