@@ -73,9 +73,10 @@ relative to `crates/`, and section links without a spec name point into
 4. **Choose the activity source** ([Activity and coverage](specs/zk-hidden-shape.md#activity-and-coverage),
    records row of [Shape columns and check order](specs/zk-hidden-shape.md#shape-columns-and-check-order)).
    - The records host checks Keccak, crossing and Xbigint classes, the types that
-     `binary-jolt-verifier/src/stages/memory/records.rs::hosted` selects. `Front::new` refuses hosted
-     capacities above `binary-jolt-verifier/src/whir/lanes.rs::classes_allowance` with
-     `EntryError::Classes`, so a family whose capacity can exceed it cannot use the host.
+     `binary-jolt-verifier/src/stages/memory/records.rs::hosted` selects. `Front::new` refuses a
+     front whose hosted capacities sum above
+     `binary-jolt-verifier/src/whir/lanes.rs::classes_allowance` with `EntryError::Classes`. A family
+     that must support larger reservations needs another activity source or a revised allowance.
    - [Public weights and hidden products](specs/zk-hidden-shape.md#public-weights-and-hidden-products)
      plans a range of its own for M, whose capacity can reach `T`. Main does not build it.
    - Zbc and Xgf128 have no activity: their family stages run over full capacity tiles.
@@ -88,14 +89,17 @@ relative to `crates/`, and section links without a spec name point into
    uses the records host and BitZ, and M uses BitZ alone. A BitZ class needs a slot in
    `integer_class`, a BitZ schedule and a prover binding in
    `binary-jolt-prover/src/prover/entry.rs::prove_with_front`, which binds Xbigint records apart from
-   M. `with_bitz` in `binary-jolt-zk-verifier/src/entry.rs` selects a schedule only under the
-   `test-utils` feature, so release builds refuse integer records
-   ([`specs/zk-bitz.md`, Planner and admission](specs/zk-bitz.md#planner-and-admission)).
-7. **Make every consumer read the reservations.** Under kind 8,
+   M. Positive integer reservations require the `test-utils` feature of `binary-jolt-zk-verifier`,
+   without which `with_bitz` selects no schedule, and only experimental admission routes kind 8
+   (`binary-jolt-verifier/src/admission/descriptor/policy.rs::DescriptorPolicy::admit_row`,
+   [`specs/zk-bitz.md`, Planner and admission](specs/zk-bitz.md#planner-and-admission)).
+7. **Make every verifier consumer read the reservations.** On reserved declarations,
    `binary-jolt-verifier/src/statement/records.rs::CheckedInputs::records` fails with `ProofShape`
-   even when every class is full. Code that registers or prepares the family's records must use
+   even when every class is full. A consumer that handles both forms uses the crate-private
    `CheckedInputs::entries`, as `binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`
-   and `binary-jolt-verifier/src/verifier/memory/stream.rs::verify` do, and derive placement,
+   and `binary-jolt-verifier/src/verifier/memory/stream.rs::verify` do. A consumer that needs only
+   capacities uses `CheckedInputs::declared_capacities`, as
+   `binary-jolt-verifier/src/bitz/bridge/slots.rs::SlotsShape::new` does. Both derive placement,
    membership, weights and stage presence from the capacities. The clear path keeps the live counts
    ([Public weights and hidden products](specs/zk-hidden-shape.md#public-weights-and-hidden-products)).
    A family tiled by `binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::class_tiles`
@@ -108,12 +112,16 @@ relative to `crates/`, and section links without a spec name point into
    `binary-jolt-prover/src/prover/batches/records.rs::prove`. A second flagged family chooses its
    rank range, lane order and matching prover and verifier equations, including when it shares the
    host with Keccak ([Activity and coverage](specs/zk-hidden-shape.md#activity-and-coverage)).
-9. **List the checks that read each dead rank, and choose how each reads activity**
-   ([Public weights and hidden products](specs/zk-hidden-shape.md#public-weights-and-hidden-products)).
-   A check either keeps activity as a selector inside its sum-check, as the crossing checks do
-   (`binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::straddle`), or gathers
-   pointers over the capacity and adds the activity correction `eq(r,0) w(u)(1 − a(u))` to remove
-   the dead pointers' count at cycle zero. Xbigint does the latter in
+9. **List the checks that read each dead rank, and choose how each handles it**
+   ([Neutral records](specs/zk-hidden-shape.md#neutral-records),
+   [Public weights and hidden products](specs/zk-hidden-shape.md#public-weights-and-hidden-products)).
+   A check can run on the neutral data itself: the Keccak permutation runs on the zero input, and
+   `binary-jolt-verifier/src/stages/link/keccak/ram.rs::RamGatherPoint::output` removes the inactive
+   output with the flags and `KeccakRecord::DEAD_OUTPUT`. State how each virtual value is formed at
+   a dead rank. A check can instead keep activity as a selector inside its sum-check, as the
+   crossing checks do (`binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::straddle`),
+   or gather pointers over the capacity and add the activity correction `eq(r,0) w(u)(1 − a(u))` to
+   remove the dead pointers' count at cycle zero. Xbigint does the latter in
    `binary-jolt-prover/src/bitz/bridge/bigint_record.rs::rounds` and in `PointerCertificate::activate`
    and `bigint_terminal` of `binary-jolt-verifier/src/bitz/bridge/bigint_record/terminal.rs`.
    `TileTable::hosted_class` builds the capacity tiles and
@@ -135,9 +143,10 @@ relative to `crates/`, and section links without a spec name point into
     alike, and the verifier obliges it to the class's activity runs at the joint opening. Xbigint
     does this in `binary-jolt-prover/src/bitz/bridge/bigint.rs::Run::register_classes`,
     `binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` (the Advice and
-    Imm gathers) and `binary-jolt-verifier/src/stages/memory/records.rs::receive_masses`. For a
-    neutral record with nonzero endpoint words, the spec adds one padded send per record-point
-    tensor. Main does not build it, so partly filled InvMod and M classes stay refused ("Classes with
+    Imm gathers) and `binary-jolt-verifier/src/stages/memory/records.rs::receive_masses`. For a BitZ
+    class whose neutral record reaches the endpoints with nonzero words, the spec proposes one padded
+    send per record-point tensor. Main does not build it, so partly filled InvMod classes stay
+    refused, and M classes stay refused because M has no committed activity (item 4; "Classes with
     dead ranks" in [Public weights and hidden products](specs/zk-hidden-shape.md#public-weights-and-hidden-products)).
 13. **Frame and price the hidden sends.** Specify each send in the spec of the stage that sends it,
     as [`specs/zk-bitz.md`](specs/zk-bitz.md) does for Bigint, and its event in
@@ -166,10 +175,12 @@ relative to `crates/`, and section links without a spec name point into
     baselines when verifier code in the recursion guest changes. Both refresh the SHA-256 pins in
     `scripts/binary-jolt-epoch-artifacts.json`.
 16. **Choose the tests for the chosen path** ([Testing Strategy](specs/zk-hidden-shape.md#testing-strategy)).
-    Every family needs a kind-8 proof with a full and a partly filled class (or the `DeadRecords`
-    refusal while item 5 applies), a reservation with no live record, and equal pre-opening widths at
-    one capacity and different fills, as
-    `binary-jolt-zk-tests/tests/differential.rs::kind_8_proves_xbigint_calls` checks for MulMod. A hosted family
+    Every family needs a kind-8 proof with a full class. While item 5 refuses its partial fills, it
+    needs every smaller fill, including zero, refused with `DeadRecords`, as
+    `binary-jolt-zk-tests/tests/differential.rs::kind_8_mul_runs_the_bitz_front_with_pads` checks.
+    Once partial fills work, it needs a partly filled and an empty reservation to prove, and equal
+    pre-opening widths at one capacity and different fills, as `kind_8_proves_xbigint_calls` in the
+    same file checks for MulMod. A hosted family
     also needs tampered activity or flags refused by the host and a front one record above the
     allowance refused. A family with a hidden send needs a forged send refused at the joint opening,
     as in `binary-jolt-zk-tests/tests/rejection.rs::kind_8_forged_membership_mass_fails_at_the_joint_opening`.
