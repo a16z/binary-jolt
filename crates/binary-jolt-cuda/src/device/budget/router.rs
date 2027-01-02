@@ -3,6 +3,7 @@ use binary_jolt_arith::{Bytecode, Layout};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
 use binary_jolt_verifier::statement::FamilyDescriptor;
+use std::sync::Arc;
 
 use super::{Shape, StreamArtifacts, EXPAND, OUTER, ROUTER_CYCLES, ROUTER_SLOTS};
 use crate::backend::{CrossingPrefix, CyclesLayout, RouterLayouts, SlotsLayout};
@@ -165,7 +166,7 @@ impl Shape {
     pub(super) fn router_cycles(
         &mut self,
         layout: &Layout,
-        bytecode: &Bytecode,
+        bytecode: &Arc<Bytecode>,
         families: &FamilyDescriptor,
         hosted: &[HostedCyclesCapacity],
         artifacts: &mut StreamArtifacts,

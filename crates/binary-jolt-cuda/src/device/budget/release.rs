@@ -119,8 +119,9 @@ impl StreamArtifacts {
         plan: &RouterRoundPlan,
         layout: &TraceLayout,
         columns: &[usize],
-        rows: &[BytecodeRow],
+        bytecode: &Arc<Bytecode>,
     ) -> Result<Arc<ProgramBytecode>, ImageError> {
+        let rows = bytecode.rows();
         if let Some(program) = self
             .router_programs
             .iter()
@@ -130,7 +131,7 @@ impl StreamArtifacts {
         }
         let _build =
             tracing::info_span!("cuda.plan.router_cycles.build", rows = rows.len()).entered();
-        let program = Arc::new(ProgramBytecode::new(lift, plan, layout, rows)?);
+        let program = Arc::new(ProgramBytecode::new(lift, plan, layout, bytecode)?);
         self.router_programs.push(Arc::clone(&program));
         Ok(program)
     }
@@ -438,7 +439,7 @@ impl Shape {
         let families = checked.families();
         let layout = families.layout();
         let configuration = layout.configuration();
-        let bytecode = preprocessing.bytecode();
+        let bytecode = preprocessing.shared_bytecode().bytecode();
         if bytecode.configuration() != configuration {
             return Err(CudaError::Configuration { configuration }.into());
         }
@@ -578,7 +579,7 @@ impl Shape {
     pub(crate) fn declare_strict_release_stream(
         &mut self,
         cuts: &[&FamilyDescriptor],
-        bytecode: &Bytecode,
+        bytecode: &Arc<Bytecode>,
         program: [u8; 32],
         descriptor: Option<DescriptorDigest>,
         suite: HashSuite,
@@ -652,7 +653,7 @@ impl Shape {
     fn declare_strict_release_cut(
         &mut self,
         families: &FamilyDescriptor,
-        bytecode: &Bytecode,
+        bytecode: &Arc<Bytecode>,
         artifacts: &mut StreamArtifacts,
     ) -> Result<(ContinuationLayouts, StrictReleaseCutBinding), Rv64iPlanError> {
         let layout = families.layout();

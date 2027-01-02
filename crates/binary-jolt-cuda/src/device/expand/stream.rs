@@ -13,11 +13,11 @@ use crate::device::table::{bytes_of, DeviceCopy};
 use crate::device::{DeviceTable, GpuError, OpError, ProofContext, TableId};
 
 /// These inputs occupy disjoint tables for the lifetime of one arena session.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct StreamInputs {
     fields: Mutex<Vec<StaticFields>>,
     ram_initial: Mutex<Option<CachedRamInitial>>,
-    source: Arc<[BytecodeRow]>,
+    source: Arc<Bytecode>,
     validated: OnceLock<Arc<Bytecode>>,
     bytecode: [u8; 32],
     prepared: Mutex<Vec<Prepared>>,
@@ -76,11 +76,15 @@ fn lookup_source(
 }
 
 impl StreamInputs {
-    pub(crate) fn new(source: Arc<[BytecodeRow]>, origin: &TraceOrigin) -> Self {
+    pub(crate) fn new(source: Arc<Bytecode>, origin: &TraceOrigin) -> Self {
         Self {
             source,
             bytecode: origin.bytecode,
-            ..Self::default()
+            fields: Mutex::default(),
+            ram_initial: Mutex::default(),
+            validated: OnceLock::new(),
+            prepared: Mutex::default(),
+            single_cut: false,
         }
     }
 
@@ -95,7 +99,7 @@ impl StreamInputs {
     pub(crate) fn set_host_quiet(&self, _: bool) {}
 
     fn same_source(&self, rows: &[BytecodeRow]) -> bool {
-        let src = self.source.as_ref();
+        let src = self.source.rows();
         ptr::eq(src, rows)
             || self
                 .validated

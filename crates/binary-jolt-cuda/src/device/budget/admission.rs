@@ -312,7 +312,7 @@ mod tests {
         reason = "fixtures use admitted T26 stream shapes and known reservations"
     )]
 
-    use std::slice;
+    use std::{slice, sync::Arc};
 
     use super::*;
     use crate::continuation_plan::{
@@ -357,7 +357,7 @@ mod tests {
             meta.profile.configuration(),
         )
         .unwrap();
-        let bytecode = Bytecode::with_rows_for_test(Vec::new(), &layout);
+        let bytecode = Arc::new(Bytecode::with_rows_for_test(Vec::new(), &layout));
         let exponents: Vec<u8> = FamilyEntry::exponent_slots(&meta.families)
             .map(|(entry, slot)| match FamilyKind::from_code(entry.kind) {
                 Some(FamilyKind::StraddleLoad) => 16,

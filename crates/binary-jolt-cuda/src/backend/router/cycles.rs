@@ -476,7 +476,7 @@ impl CyclesLayout {
     pub(crate) fn declare(
         shape: &mut Shape,
         layout: &Layout,
-        bytecode: &Bytecode,
+        bytecode: &Arc<Bytecode>,
         families: &FamilyDescriptor,
         hosted_capacity: &[HostedCyclesCapacity],
         artifacts: Option<&mut StreamArtifacts>,
@@ -504,12 +504,7 @@ impl CyclesLayout {
         );
         let (lift, round) = plans(&shapes, &columns, cycles, bytecode.rows().len(), &x)?;
         let program = ResidentProgram::declare_with_artifacts(
-            shape,
-            &lift,
-            &round,
-            &columns,
-            bytecode.rows(),
-            artifacts,
+            shape, &lift, &round, &columns, bytecode, artifacts,
         )?;
         let count_weights = terminals
             .has_straddle()
