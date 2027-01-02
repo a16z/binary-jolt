@@ -17,7 +17,6 @@
 //! claims and tables, and no unit outlives
 //! [`CudaSession::with_expanded_trace`](crate::CudaSession::with_expanded_trace).
 
-pub mod bridge;
 pub(crate) mod hosted;
 pub use hosted::{HostedCyclesCapacity, HostedCyclesProgram};
 mod image;

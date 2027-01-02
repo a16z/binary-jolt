@@ -146,15 +146,12 @@ impl PortFamily {
     }
 
     pub(super) fn plan_link_weights(&self, reads: &ReadPlan) -> Result<MemberPlan, PortError> {
-        let (Selector::Tiles(tiles), true) = (&self.selector, reads.linked) else {
+        let (Selector::Tiles(_), true) = (&self.selector, reads.linked) else {
             return Err(PortError::Geometry("link weights need a live class at r_3"));
-        };
-        let tile = PortColumn::Tile {
-            class: tiles.class(),
         };
         let mut builder = Builder::new(self, reads);
         let equality = builder.column(PortColumn::Equality);
-        let tile = builder.column(tile);
+        let tile = builder.column(builder.selector(0));
         let cycle: Vec<_> = (0..self.cycle.chunks().len())
             .map(|chunk| {
                 builder.column(PortColumn::Read(Functional::Cycle {
@@ -210,9 +207,7 @@ impl PortFamily {
                 (LinkSelector::Flag(f), Selector::Flags) if f < self.lowering.flavours().len() => {
                     PortColumn::Read(Functional::Flag(f))
                 }
-                (LinkSelector::Live, Selector::Tiles(tiles)) => PortColumn::Tile {
-                    class: tiles.class(),
-                },
+                (LinkSelector::Live, Selector::Tiles(_)) => builder.selector(0),
                 _ => {
                     return Err(PortError::Geometry(
                         "a link selector the family does not commit",

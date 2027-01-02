@@ -68,28 +68,6 @@ pub enum Kind {
     EqWindow = 14,
 }
 
-impl Kind {
-    pub fn from_word(word: u64) -> Option<Self> {
-        Some(match word & 0xff {
-            1 => Self::Fill,
-            2 => Self::EqExtend,
-            3 => Self::Fold,
-            4 => Self::BankState,
-            5 => Self::Slots,
-            6 => Self::Contract,
-            7 => Self::Sibling,
-            8 => Self::Basis,
-            9 => Self::Pairs,
-            10 => Self::Dot,
-            11 => Self::FinishSlots,
-            12 => Self::FinishPairs,
-            13 => Self::FinishCollapsed,
-            14 => Self::EqWindow,
-            _ => return None,
-        })
-    }
-}
-
 /// Flag bits above the kind byte of a job head.
 pub const IN_CONSTS: u64 = 1 << 8;
 pub const ONE: u64 = 1 << 9;
@@ -207,19 +185,6 @@ pub struct Source {
     pub cut: usize,
     /// Whether some bank reads a sibling from the basis.
     pub basis: bool,
-}
-
-/// Device memory and traffic estimates for the report.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Footprint {
-    /// Fields of the mutable work table.
-    pub work_fields: usize,
-    /// Fields of the immutable coefficient and window table.
-    pub const_fields: usize,
-    /// Committed words the row launches read, summed over rounds.
-    pub row_reads: usize,
-    /// Kernel launches over all rounds.
-    pub launches: usize,
 }
 
 /// The job program of a family reduction at `log T`.
@@ -724,10 +689,6 @@ impl FamilyProgram {
         &self.banks
     }
 
-    pub fn sources(&self) -> &[Source] {
-        &self.sources
-    }
-
     /// The job table, packed two words per field. Only
     /// [`PreparedFamily`](super::PreparedFamily) uploads it, so a device job
     /// table always belongs to its program.
@@ -747,11 +708,6 @@ impl FamilyProgram {
     /// The upload, either compact reads or reference slot coefficients and row points.
     pub fn consts(&self) -> &[F128] {
         &self.consts
-    }
-
-    /// Dense slot-coefficient and row-point fields expanded from recipes on device.
-    pub fn dense_fields(&self) -> usize {
-        self.dense_fields
     }
 
     /// Fields of the work table. The program initializes every field it reads.

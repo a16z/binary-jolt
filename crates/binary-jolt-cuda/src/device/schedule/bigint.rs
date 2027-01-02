@@ -60,14 +60,10 @@ pub enum BigintScheduleError {
     DuplicateToken { token_id: u64 },
     #[error("registration token generation or scope mismatch")]
     GenerationMismatch,
-    #[error("missing required Keccak split receipt before K7 handoff")]
-    MissingKeccakSplit,
     #[error("poisoned or mismatched arithmetic endpoint: {reason}")]
     PoisonedEndpoint { reason: &'static str },
     #[error("configured empty Xbigint placement must not synthesize registration")]
     EmptyPlacementRegistration,
-    #[error("nonempty Xbigint placement cannot skip registration")]
-    NonEmptyPlacementSkip,
     #[error("resident device fault latch set")]
     DeviceFault,
     #[error("invalid bigint port view shape: {0}")]

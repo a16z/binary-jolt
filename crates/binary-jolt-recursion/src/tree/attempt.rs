@@ -860,13 +860,13 @@ fn spawn_next_ahead<'scope, 'env, P: NodeProver>(
     scope: &'scope Scope<'scope, 'env>,
     dag: &mut TreeDag,
     shared: SharedInputs<'env, P::Image>,
-    active: Option<&P::Request>,
+    prepare: Option<LeafPreparation<P::Image, P::Request>>,
     speculative: &mut Option<SpeculativeHandle<'scope, P::Request>>,
 ) -> PipelineResult<Option<Pending<'scope, P::Request>>>
 where
     P::Request: 'scope,
 {
-    let (Some(prepare_fn), Some(id)) = (P::prepare_ahead(active), dag.pick_next_ready()) else {
+    let (Some(prepare_fn), Some(id)) = (prepare, dag.pick_next_ready()) else {
         return Ok(None);
     };
     let job = dag.take_job(id)?;
@@ -955,7 +955,13 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     Err((id, job)) => (*id, job.retry, job.can_split, job.interval.clone()),
                 };
                 if allow_bg && !can_split && ahead.is_none() {
-                    ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, None, &mut speculative)?;
+                    ahead = spawn_next_ahead::<P>(
+                        scope,
+                        &mut dag,
+                        shared,
+                        P::prepare_ahead(None),
+                        &mut speculative,
+                    )?;
                 }
                 let span =
                     tracing::info_span!("recursion.node", start = iv.start, end = iv.end, retry);
@@ -1007,16 +1013,24 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         drop(speculative.take());
                     }
                     attempt.expanded_rows = P::expanded_rows(&request);
-                    if allow_bg && ahead.is_none() {
-                        ahead = spawn_next_ahead::<P>(
-                            scope,
-                            &mut dag,
-                            shared,
-                            Some(&request),
-                            &mut speculative,
-                        )
-                        .map_err(|e| ("prepare", e))?;
-                    }
+                    let prepare = if allow_bg && ahead.is_none() {
+                        P::prepare_ahead(Some(&request))
+                    } else {
+                        None
+                    };
+                    let mut launch = Ok(());
+                    let start_next = || {
+                        if prepare.is_some() {
+                            launch = spawn_next_ahead::<P>(
+                                scope,
+                                &mut dag,
+                                shared,
+                                prepare,
+                                &mut speculative,
+                            )
+                            .map(|pending| ahead = pending);
+                        }
+                    };
                     attempt.route = Some(prover.route());
                     let prove_start = Instant::now();
                     let proof = tracing::info_span!(
@@ -1024,8 +1038,9 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         start = iv.start,
                         end = iv.end
                     )
-                    .in_scope(|| prover.dispatch(shared.image, request))
-                    .map_err(|e| ("prove", e as Box<dyn Error>))?;
+                    .in_scope(|| prover.dispatch_with_lookahead(shared.image, request, start_next));
+                    launch.map_err(|error| ("prepare", error))?;
+                    let proof = proof.map_err(|e| ("prove", e as Box<dyn Error>))?;
                     attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
                     attempt.proof_bytes = P::proof_bytes(&proof);
                     let verify_start = Instant::now();

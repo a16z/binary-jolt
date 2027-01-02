@@ -270,11 +270,7 @@ pub(super) fn observe(
             let reason = json!({"error":"TerminalMismatch","batch":batch});
             (
                 reason.clone(),
-                site(
-                    "stages/engine.rs::verify",
-                    "expected != value",
-                    &reason,
-                ),
+                site("stages/engine.rs::verify", "expected != value", &reason),
             )
         }
         Error::Verifier(VerifierError::StageClaimSumcheckFailed { .. })

@@ -1,7 +1,7 @@
 {
  "schema": "bitz-aux-johnson-v2",
  "source": "f128-johnson-v1",
- "manifest_sha256": "5c4d1a8b8f34dfe403ebf10c479a9d38b60b9cd49508fa103438422471840b74",
+ "manifest_sha256": "b3c11d085ae29ec5414bf95e0430e2bd659f7968cff11e63492b97c997d5c51b",
  "role": "trace",
  "shrink": 1,
  "t": [1, 22],

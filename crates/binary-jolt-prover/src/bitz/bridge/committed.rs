@@ -281,13 +281,7 @@ impl G2Run {
     }
 
     #[tracing::instrument(skip_all, name = "bitz.bridge.queue_prefix")]
-    pub fn queue_prefix<B: ?Sized, D: DigitWord>(
-        &self,
-        kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
-    ) -> Result<(), BinaryJoltProverError> {
-        if !self.has_gathers() {
-            return Ok(());
-        }
+    pub fn prefix_members(&self) -> Result<[HostMembers; 2], BinaryJoltProverError> {
         let mut integer = Vec::new();
         if let Some(m) = &self.integer {
             integer =
@@ -302,13 +296,16 @@ impl G2Run {
                 MemberGroup::ProductPrefix,
             )?);
         }
-        for (group, members) in [
-            (MemberGroup::IntegerPrefix, integer),
-            (MemberGroup::ProductPrefix, products),
-        ] {
-            kernels.apply_state(HostMembers { group, members });
-        }
-        Ok(())
+        Ok([
+            HostMembers {
+                group: MemberGroup::IntegerPrefix,
+                members: integer,
+            },
+            HostMembers {
+                group: MemberGroup::ProductPrefix,
+                members: products,
+            },
+        ])
     }
 
     fn gather_members(
@@ -888,17 +885,15 @@ pub(super) fn unified_pointers(
     if placement.pointer().is_none() {
         return Ok(None);
     }
-    let mut cycles = Vec::with_capacity(placement.live() as usize);
-    for tile in placement.tiles() {
+    let tiles = placement.tiles().iter().map(|tile| {
         let start = tile.local_start as usize;
         let end = start + (1 << tile.log_size);
-        let slice = records
+        records
             .cycles(tile.class_id)
             .get(start..end)
-            .ok_or_else(|| failure("an admitted tile leaves its producer's cycles"))?;
-        cycles.extend(slice.iter().map(|&cycle| cycle as usize));
-    }
-    Pointers::sparse(cycles, 1 << placement.log_t()).map(Some)
+            .ok_or_else(|| failure("an admitted tile leaves its producer's cycles"))
+    });
+    Pointers::from_tiles(tiles, placement.live() as usize, 1 << placement.log_t()).map(Some)
 }
 
 #[cfg(test)]

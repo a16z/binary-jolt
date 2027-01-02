@@ -66,7 +66,7 @@ __device__ __forceinline__ void forest_rows(ForestWriter& w, unsigned f, bool pa
   const auto& bank = w.banks[f];
   const auto r = bank.geometry(b);
   const auto rho = b.leaf_point[b.next-1];
-  const auto* source = bank.bank[1-r.side];
+  const auto* source = bank.values(r,r.k-1);
   auto* dst = bank.bank[r.side];
   auto* reply = w.node.output+4*f;
   auto* coefficients = reinterpret_cast<F128*>(w.args.split[2])+20*f;

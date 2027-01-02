@@ -280,8 +280,8 @@ mod genesis;
 use entry::prove_inner;
 pub use entry::{
     prove_admitted_in, prove_device_admitted_in, prove_device_with_untrusted_advice_in,
-    prove_owned, prove_staged, prove_wide, prove_with_front, prove_with_untrusted_advice,
-    prove_with_untrusted_advice_in,
+    prove_device_with_untrusted_advice_observed_in, prove_owned, prove_staged, prove_wide,
+    prove_with_front, prove_with_untrusted_advice, prove_with_untrusted_advice_in,
 };
 pub(crate) use entry::{prove_cpu_owned, prove_device_genesis_in, prove_device_imported_in};
 pub(crate) use execution::bridged::prove_integer_admitted;

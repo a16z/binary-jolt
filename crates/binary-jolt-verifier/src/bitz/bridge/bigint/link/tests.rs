@@ -1,4 +1,4 @@
-use super::super::{BigintCycleValues, RegisteredBigint};
+use super::super::{membership_points, BigintCycleValues, RegisteredBigint};
 use crate::bitz::bigint::pointer::BigintPointer;
 use crate::bitz::bigint::{BigintClassPlacement, BigintPlacement, BigintPortTiles};
 use crate::bitz::bridge::bigint::{record_phase, registration_phase};
@@ -80,13 +80,10 @@ fn prepared(placement: &BigintPlacement) -> (Vec<BigintRecordReduction>, BigintC
     ])
     .unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
-    let registered = RegisteredBigint::register(
-        &ClearDomain,
-        placement,
-        &[],
-        (&mut transcript, &mut vectors),
-    )
-    .unwrap();
+    let taus = membership_points(placement, (&mut transcript, &mut vectors)).unwrap();
+    let registered =
+        RegisteredBigint::with_masses(&ClearDomain, placement, &[], (taus, None), &mut transcript)
+            .unwrap();
     let r_bit: Vec<_> = random_fields(0x31).take(6).collect();
     let r_3: Vec<_> = random_fields(0x32).take(LOG_T).collect();
     let phi = |offset: usize| eq_index(&r_3, BASE + offset).unwrap();
@@ -144,13 +141,12 @@ fn reject_class_without_ports() {
     assert!(record_phase(&classes).is_err());
     let phases = PhaseTable::for_phases([registration_phase(&classes)]).unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
-    assert!(RegisteredBigint::register(
-        &ClearDomain,
-        &classes,
-        &[],
-        (&mut recorded_fixture(b"missing-ports"), &mut vectors)
-    )
-    .is_err());
+    let mut transcript = recorded_fixture(b"missing-ports");
+    let taus = membership_points(&classes, (&mut transcript, &mut vectors));
+    let registered = taus.and_then(|taus| {
+        RegisteredBigint::with_masses(&ClearDomain, &classes, &[], (taus, None), &mut transcript)
+    });
+    assert!(registered.is_err());
 }
 
 // keep: (e) Omitting a port contribution invalidates advice coverage.

@@ -80,7 +80,7 @@ inductive Site
   | bigintRegistration
   /-- The Xbigint gather coefficients: one per native endpoint, two per class. They are plain
   draws, charged at loss 1 as one linear group.
-  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
   | bigintGathers
   /-- The `KeccakLow` phase: the low instance coordinates, a double point. The ledger charges the
   phase loss, twice the coordinate count.

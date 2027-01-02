@@ -163,24 +163,18 @@ BJC_PARTIAL_HD void bitz_tensor_subsets(const BitzTensorSubsetArgs& a, uint64_t 
   }
 }
 
-BJC_PARTIAL_HD unsigned bitz_log2_exact(uint64_t power) {
-#ifdef __CUDA_ARCH__
-  return unsigned(__ffsll(static_cast<long long>(power)) - 1);
-#else
-  return unsigned(__builtin_ctzll(power));
-#endif
-}
-
 BJC_PARTIAL_HD PrimeWord bitz_resident_partial_column(const BitzResidentColumnArgs& a,
                                                       uint64_t column,
                                                       const uint64_t* runs = nullptr) {
   PrimeWord sum{0, 0};
   BitzBitReader reader{runs, ~uint64_t(0)};
-  const uint64_t groups = a.rows >> bitz_log2_exact(a.width);
-  for (uint64_t group = 0; group < groups; ++group) {
-    const uint64_t start = column * a.rows + group * a.width;
-    const unsigned subset = unsigned(bitz_bits(a.view, start, a.width, reader));
-    sum = prime_add_raw(sum, a.tables[(group << a.width) + subset]);
+  // A short column is one subset. Larger columns have one table per byte.
+  if (a.rows < 8) return a.tables[bitz_bits(a.view, column * a.rows, unsigned(a.rows), reader)];
+  const unsigned take = a.rows < 64 ? unsigned(a.rows) : 64;
+  for (uint64_t row = 0; row < a.rows; row += take) {
+    uint64_t bits = bitz_bits(a.view, column * a.rows + row, take, reader);
+    for (unsigned j = 0; bits; j += 8, bits >>= 8)
+      sum = prime_add_raw(sum, a.tables[((row + j) << 5) + (bits & 255)]);
   }
   return sum;
 }
