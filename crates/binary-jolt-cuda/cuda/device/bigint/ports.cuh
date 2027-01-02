@@ -241,18 +241,6 @@ BJC_BP_INLINE Field mul_small(Field s, uint32_t x) {
   return r;
 }
 
-template <typename Field>
-BJC_BP_INLINE Field eval_linear_small(Field v0, Field s0, Field s1, Field s2, Field s3, Field s4,
-                                      uint32_t x) {
-  Field r = v0;
-  if (x & 1u) r = f128_add(r, s0);
-  if (x & 2u) r = f128_add(r, s1);
-  if (x & 4u) r = f128_add(r, s2);
-  if (x & 8u) r = f128_add(r, s3);
-  if (x & 16u) r = f128_add(r, s4);
-  return r;
-}
-
 // One lane per coefficient. Every sweep reads its neighbor before updating.
 template <typename Field, typename Mul>
 BJC_BP_INLINE Field interpolate_lane(Field v, unsigned k, unsigned width, Mul mul) {

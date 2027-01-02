@@ -46,7 +46,7 @@ use crate::device::{DeviceTable, GpuError, PinnedUpload, PlanError, ProofContext
 
 /// Block partials a round writes, [`MAX_WIDTH`] fields each.
 pub const MAX_BLOCKS: usize = 1024;
-const ROUND_LAUNCH_MAX_BLOCKS: usize = 512;
+const PAIRS_PER_BLOCK: usize = THREADS / 32;
 /// Record blocks per indicator group; each writes eight partials.
 pub const INDICATOR_BLOCKS: usize = 64;
 const THREADS: usize = 256;
@@ -703,8 +703,8 @@ impl<'a, T: Table> RecordCore<'a, T> {
         };
         let pairs = 1u64 << (image.rounds - round - 1);
         let blocks = pairs
-            .div_ceil(THREADS as u64)
-            .min(ROUND_LAUNCH_MAX_BLOCKS as u64) as u32;
+            .div_ceil(PAIRS_PER_BLOCK as u64)
+            .min(MAX_BLOCKS as u64) as u32;
         let width = self.member.width.min(degree + 1) as u32;
         let num_cols = self.member.columns;
         let (out, stream) = step.destination();
