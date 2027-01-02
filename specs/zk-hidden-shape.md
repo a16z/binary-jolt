@@ -504,13 +504,15 @@ Rulings for the split reads:
   the class's ranks on the records host. A clear row keeps the live prefix and has no correction.
 
 **Classes with dead ranks.** A class of capacity `B` with `n < B` live records has dead ranks
-`n ≤ i < B`. Every BitZ endpoint claims `Σ_i ω(i) X_i` over all `B` ranks for a public weight `ω`,
-while the router's gathers push weights through the cycle pointers and so count only live ranks.
-Besides the terminal prefix `P_n` and weight `w` above, which a zero-knowledge row replaces by the
-capacity and the activity correction, membership is the one place where the clear verifier uses the
-live count: its target for class `c` at the membership point `τ_c` is `P_n(τ_c)`, which a hiding
-verifier cannot compute. We compared
-three designs for M and Xbigint together.
+`n ≤ i < B`. Each BitZ endpoint of a routed operand or result word claims `Σ_i ω(i) X_i` over all
+`B` ranks for a public weight `ω`, while the router's gathers push weights through the cycle
+pointers and so count only live ranks. Quotient and slack words route to no cycle: the BitZ
+relation reads them from the class's reserved advice spans, and a dead MulMod row holds quotient
+zero and slack `p − 1` there. Besides the terminal prefix `P_n` and weight `w` above, which a
+zero-knowledge row replaces by the capacity and the activity correction, membership is the one
+place where the clear verifier uses the live count: its target for class `c` at the membership
+point `τ_c` is `P_n(τ_c)`, which a hiding verifier cannot compute. We compared three designs for
+M and Xbigint together.
 
 - **A, hidden mass (chosen).** After drawing `τ_c`, the prover sends
   `μ_c = Σ_{i<B} eq(τ_c,i) a_i` under a pad. The verifier uses `μ_c` in place of `P_n(τ_c)` in the
@@ -541,40 +543,251 @@ advice needs no further check. The prover fills dead ranks with `BigintClass::du
 BitZ witness and the advice reads
 (`crates/binary-jolt-prover/src/bitz/piop/witness.rs::BigintRows::reserved`).
 
-InvMod's neutral record has `b = 1` and result one, so its dead words reach the endpoints. For each
-record-point tensor `Ω_t` of the endpoint weights, the prover will send
-`ν_t = Σ_i Ω_t(i) a_i` under a pad, opened against the same activity runs, and the verifier will add
-`D_t (Σ_i Ω_t(i) − ν_t)` to the router side, where `D_t` is the public neutral word under the
-tensor's bit part. Until then the prover refuses a partly filled InvMod class
-(`crates/binary-jolt-zk-prover/src/body.rs::BodyError::DeadRecords`).
+**Neutral words at the endpoints.** A neutral record with a nonzero routed word leaves the
+term `Σ_i (1 − a_i) ω(i) D_i` in the endpoint claim, where `D_i` is the neutral
+word of rank `i`'s class. One hidden field per gather removes that term. These are the nonzero
+neutral routed words:
 
-M has no records host: `A_t = max(2^(t−4), 64)` is far below an M capacity, which can reach `T`.
-Its activity goes in a new public range of `Σ_c B_c` bits over the M capacities, placed after
-Classes in [S5, Planner and admission](zk-bitz.md#planner-and-admission), with the Boolean, prefix and
-pointer-order checks of [Activity and coverage](#activity-and-coverage). The M record reduction
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction`) then sends `μ` per M
-table, and `ν` per tensor for the M opcodes whose neutral record has nonzero words
-(`crates/binary-jolt-arith/src/integer/rv64m.rs::MOpcode::dummy`). Until then the prover refuses a
-partly filled M class. A class with no live record follows A unchanged with `μ_c = 0`. A prover
-that pins its capacities (`crates/binary-jolt-prover/src/family/capacity.rs::CapacityPolicy`)
-reserves such a class: MulMod proves and verifies at (live, capacity) = (0, 1) and (0, 3).
+| Family | Routed source | Neutral value | Classes |
+|---|---|---|---|
+| Xbigint | `RamPre` word of operand `b` | 1 | InvMod |
+| Xbigint | `RamPost` result word | 1 | InvMod |
+| M | `RdOut` | all ones | DIV, DIVU, DIVW, DIVUW |
+| M | `ShouldBranch` (scalar) | 1, the zero-divisor flag | the eight division and remainder opcodes |
+| M | `PositionOneHot(0)`, `PositionOneHot(1)` | 1, the one-hot of digit position 0 | the same eight |
 
-*Security (for P4).* The records host makes two checks on each class's activity: Booleanity,
-`a_i² + a_i = 0`, and monotonicity, `a_(i+1)(1 + a_i) = 0`, so the active ranks form a prefix. Coverage ties the `n` live ranks of each class one-to-one to its calls. Soundness: the joint
-opening binds `μ_c` to `Σ_i eq(τ_c,i) a_i` on the committed activity, so a false `μ_c` fails there
-except with the opening's error. Since `τ_c` is drawn after the activity and pointers are
-committed, equality of the multilinear sums at `τ_c` gives equality of the rank weights except with
-probability `m_c / |F|` (Schwartz–Zippel), where `τ_c` has `m_c = ⌈log₂ B_c⌉` coordinates. For a
-capacity that is not a power of two, such as 3, the ranks from `B_c` to `2^(m_c) − 1` lie in no
-activity run and no gather, so they enter neither side, and the batching coefficient `γ` adds `1/|F|` per
-gather. The endpoint identity at the BitZ point gives the dead-word statement above with error
-`d / |F|` for the endpoint polynomial's degree `d`, and with `ν_t` the same holds for nonzero `D`.
-Hiding: `μ_c` and `ν_t` are padded sends whose number depends only on the reserved classes and
-their capacities, and their openings join the hiding joint opening, so a simulator given the
-capacities reproduces them. P4 must add three lemmas: the membership-mass lemma (opened `μ_c` with
-the records-host checks implies the router counts exactly the live calls), the dead-word lemma for
-zero and nonzero neutral records, and the statement that `μ_c` and `ν_t` reveal nothing beyond the
-capacities. Its soundness sum gains `Σ_c (⌈log₂ B_c⌉ + 2) / |F|` over the hosted classes.
+Every other M and Xbigint neutral routed word is zero, and the five multiplication opcodes have
+none (`crates/binary-jolt-arith/src/integer/rv64m.rs::MOpcode::dummy`,
+`crates/binary-jolt-arith/src/integer/bigint.rs::BigintClass::dummy`). Unrouted advice words need
+no correction: `MOpcode::dummy` gives REMU and REMUW the advice `2^w − 1`, which enters only its
+own BitZ relation.
+
+- Let gather `g` be one source's combination, after its last `γ`, of the compact tensors
+  `T_t` of [Public weights and hidden products](#public-weights-and-hidden-products)
+  (`crates/binary-jolt-verifier/src/bitz/bridge/weights.rs::OmegaTensor`). Tensor `t` has
+  coefficient `c_t`, window start `s_t`, `ℓ_t` low coordinates, point `v_t` over its
+  high coordinates, window `[s_t, s_t + 2^(ℓ_t + |v_t|))`, and table `T_t(l, b)` over its low
+  records `l` and word bits `b`. A word tensor (`TableBits::Word`) has 64 bits per record and at
+  most `2^6` low records. A scalar tensor (`TableBits::Scalar`) has one bit and at most `2^12` low
+  records. Fold tensor `t` at its class's neutral word `D` at the tensor's source and word offset:
+  `F_t(l) = Σ_(b<64) T_t(l, b) D_b` for a word tensor and `F_t(l) = T_t(l, 0) D` for a scalar one.
+  Set `Ω_g(i) = Σ_t c_t F_t(low(i)) eq(v_t, high(i))` on each window, with `low` and `high` taken
+  relative to `s_t`. A tensor whose class has a zero neutral word there folds to zero and is left out.
+- Fold each tensor where its class is known. For Xbigint each `OffsetGather` weight keeps its
+  provider and word offset, in class-local ranks. For M, fold inside
+  `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::combine_gathers`, while the endpoint's
+  opcode is in scope, the tensors that `Omega::add_on_tiles` has just appended for it. Those
+  tensors already carry the endpoint's gather multiplier `λ` in their coefficient, lie on the
+  opcode's capacity tiles in the global M ranks `[0, S_M)`, and have at least as many window
+  coordinates as low ones.
+- The prover sends `ν_g = Σ_{i<B} Ω_g(i) a_i` under a pad, over each class's reserved ranks only.
+  The verifier replaces the gather's target `V_g` by `V_g − (Σ_{i<B} Ω_g(i) − ν_g)`, a sum that
+  over the binary field is `V_g + Σ_{i<B} Ω_g(i) + ν_g`.
+- Both the public sum and the opening come from one decomposition. For an Xbigint tensor, intersect its window
+  with the class's reserved ranks `[0, B_c)` to `[s_t, min(s_t + 2^(ℓ_t + |v_t|), B_c))`, and split
+  that interval into its descending dyadic spans `[s_t + o, s_t + o + 2^r)`, each aligned inside the
+  window (`crates/binary-jolt-arith/src/family/capacity.rs::ranges` of its length). For a span with
+  `r ≥ ℓ_t`, write `v_t = (v_in, v_out)` with `|v_in| = r − ℓ_t`. It adds, for each low record `l`
+  with `c_t F_t(l) ≠ 0`, one activity run at first rank `s_t + o` whose point is the bits of `l`
+  followed by `v_in` and whose scale is `c_t F_t(l) eq(v_out, o / 2^r)`. A span with `r < ℓ_t`
+  adds one run per rank `x` in it, with an empty point and scale `c_t F_t(low(x)) eq(v_t, high(x))`.
+  A run's points sum to one over its span, so the public sum `Σ_{i<B} Ω_g(i)` is the sum of the
+  run scales, and the verifier opens `ν_g` as the same runs
+  (`crates/binary-jolt-verifier/src/bitz/bridge/bigint/neutral.rs::NeutralGather`). The records
+  host holds class `c` from rank `S_c` of its Classes column, so each run's first rank shifts by
+  `S_c` (`crates/binary-jolt-verifier/src/stages/memory/records.rs::receive_neutral`). An M tensor
+  needs no intersection: it lies inside one capacity tile, so it adds, for each low record `l` with
+  `c_t F_t(l) ≠ 0`, one run at its global start `s_t` whose point is the bits of `l` followed by `v_t`
+  and whose scale is `c_t F_t(l)`. A tensor adds at most `2^ℓ_t` runs per span, so at most 64 for a
+  word tensor and 4,096 for a scalar one.
+- The runs read the records host's Classes column for Xbigint and the M activity range below for
+  M. `crates/binary-jolt-verifier/src/domain.rs::TraceRead::Activity` gains a range tag, `Classes`
+  or `IntegerM`, and `crates/binary-jolt-zk-verifier/src/opening.rs::Coordinates::read` maps a run's
+  ranks to that range's start plus the rank.
+- A gather sends `ν_g` exactly when its support meets a reserved class with a nonzero neutral
+  word at its source, which public data decides. It sends `ν_g` even when every scaled folded
+  weight `c_t F_t(l)` vanishes at the drawn challenges; its run list is then empty and `ν_g = 0`.
+  A full class still sends `ν_g`, then equal to the
+  public sum, and a clear row sends neither vector and keeps its targets. Each vector is a ZK-only
+  stage send (`Message::Output`, member 0, occurrence 0, `Encoding::Vector`) absorbed as
+  `New(stage-send, V)`:
+  - `bigint.neutral` has width 2, `[RamPre, RamPost]`, when an InvMod class is reserved, and 0
+    otherwise. It follows the last membership `γ` of
+    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`.
+  - `integer.neutral` has width 4, `[RdOut, ShouldBranch, PositionOneHot(0), PositionOneHot(1)]` in
+    increasing `SourceId::code`, when a DIV, DIVU, DIVW or DIVUW class is reserved; width 3 without
+    `RdOut` when only REM, REMU, REMW or REMUW classes of the eight are reserved; and 0 when only
+    multiplications are. It follows
+    `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register`'s gather
+    combination.
+
+| `ν` granularity | Sends on a row with every class | Openings | Prover work |
+|---|---|---|---|
+| One per tensor | the nonzero folded tensors, tens per row | one run list per tensor | one pass per tensor |
+| **One per gather (chosen)** | 2 Xbigint, 4 M | the same runs, grouped | one pass per gather |
+| One per family after the router's `α` | 1 Xbigint, 1 M | the same runs | the send moves into the router's cycle claim, which the clear layout does not frame |
+
+One per gather saves tens of fields over one per tensor at identical opening work. One per
+family would save four fields, 64 bytes, only by adding a ZK-only send inside the router stage.
+A table-weighted activity read, one run per tensor and span with the folded table as its low
+weights, would cut the run count by up to 64 or 4,096 per span. It needs a new read kind in the
+joint opening, so the runs above stay until a measured opening cost asks for it.
+
+**The M activity range.** M has no records host: `A_t = max(2^(t−4), 64)` is far below an M
+capacity, which can reach `T`. On a zero-knowledge row with a reserved M class the trace stores one
+activity bit `a_i` for each rank `i < S_M = Σ_(c ∈ M) B_c` of the shared M table, in its
+capacity-tile order, as the **M activity** range of [Relative witness positions](#shape-columns-and-check-order).
+Its length `S_M` depends on the declared capacities only. The range follows the integer pad bits
+in the trace's bit stream and has no borrow bits, because M needs no order check (below). Every
+admitted row has `S_M ≤ min(T, 2^27)`: the integer record law
+(`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs::check_integer_record_law`) caps
+`S_M` at `2^27`, and the capacity check
+(`crates/binary-jolt-verifier/src/admission/descriptor/capacity.rs::RegistrationDescriptor::check_capacities`) caps the
+capacities of all record families together at `T`.
+
+The carry prices the range through its need. [A ZK trace carry computed from the declared
+front](zk-front-carry.md) computes `carry_0 = ceil((W + A + J_bits + S_M) / 128) + G + I + R + 129`,
+with `S_M = 0` without a reserved M class, and its count of `G` includes the new sends. Until that
+spec's implementation lands, the BitZ carry modes of
+`crates/binary-jolt-verifier/src/whir/lanes.rs::private_trace_carry` price the fixed allowance
+`min(T, 2^27)` bits and nine pads as an interim rule, and their ZK schedule rows are regenerated.
+We compared four placements.
+
+| Placement | Bits stored | Interim carry at `t = 25` | New reads | Other changes |
+|---|---:|---:|---|---|
+| **After the integer pad bits (chosen)** | `S_M` | +262,144 cells over 690,941 on the public BitZ row, about +38% | activity runs on the new range | the stage, intermediate, residual and bridge cells move by the range's cells; the earlier bit ranges do not move |
+| After Classes | `S_M` | the same | the same | the advice and integer pad ranges move by `S_M` as well |
+| With borrows, for the records host's order check | `(1 + t) S_M` | +6,815,744 cells | `t` borrow lanes | 26 times the cells, for a check M does not need |
+| One activity bit in each M record's cells, as the Keccak flags | `S_M` in the BitZ record table | none | a pointer-cell read | a new segment in the M record placement, which can double the record width at a power of two, and a pointer certificate that ignores the new bit |
+
+The chosen placement costs no proof field and no opening beyond the reads below. Under the front
+carry it costs `ceil(S_M/128)` cells, which a row without M or with small M capacities does not
+pay. The record-cell placement would avoid the carry growth but changes the arithmetic crate's M
+layout and the pointer certificate.
+
+**M checks in the record reduction.** The M record reduction
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction`) hosts the M activity
+checks. It adds no host, no round and no event. It is the `Family::IntegerM` member of batch
+`memory.bytecode`, after the Keccak link groups and before the binary, Bigint and port groups
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Group::records`).
+
+- The mirror certificate already sends the padding read
+  `G(u) = Σ_j β″_j Σ_(v ≥ 1) I_(j,v)(u)` over the stored digit indicators and checks
+  `eq(τ,u)(1 + P_(S_M)(u)) G(u) = 0`, which forces every digit of a tail rank to zero
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::add_padding`). On a
+  zero-knowledge row the reduction replaces the public mask `P_(S_M)` by `a(u)` and adds
+  Booleanity in the same factor: `eq(τ,u)(1 + a(u))(κ a(u) + G(u))`, with the phase's existing `τ`,
+  one new coefficient `κ`, and the activity correction `eq(r_3,0) w(u)(1 + a(u))` of
+  [Public weights and hidden products](#public-weights-and-hidden-products) for its pointer
+  gathers. The certificate proves each digit one-hot on every rank, so on a rank with `a(u) = 0`
+  the sum `Σ_(v ≥ 1) I_(j,v)` is 1 exactly when digit `j` is nonzero, and `G` vanishes there
+  exactly when the pointer is zero, except with `1/|F|` over the `β″`. `PortOneHot` uses the same
+  term for crossing and Bigint pointers
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::plan_one_hot`).
+  The direct digit read `D_j` would not do: on an affine pointer digit zero is implicit, so
+  `D_j = eq(r_(3,j), 0)` on a dead rank.
+- `κ` joins the mirror coefficients' `GroupKind::Linear` group of `PhaseSite::PointerCertificate`
+  (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::pointer_groups`), whose length grows
+  by one on a zero-knowledge row with a reserved M class. The phase keeps its four groups and its
+  loss `m_M + 3`, so its grinding bits do not change.
+- The term has degree 3, and the reduction's degree is already `max(d + 1, 3)`
+  (`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordRelation::masked_degree`), so its
+  rounds do not change. Its terminal replaces the clear row's linear tail-padding term
+  `eq(τ,ρ)(1 + P_(S_M)(ρ)) G(ρ)` by the single pending product pair
+  `(1 + a(ρ), eq(τ,ρ)(κ a(ρ) + G(ρ)))` of the binary residual. Its exit vector gains one lane,
+  `a(ρ)` at the final point, after its existing reads. `Group::records` takes a `hidden` flag, as `Group::bigint` does,
+  and widens M's planned outputs by one on a zero-knowledge row. The event keeps its label and
+  member. `a(ρ)` opens as activity runs of the M range over `ranges(S_M)`, at most 27 runs.
+- The source budgets (`SourceBudgets`) and `RecordShape` keep the reserved prefix `S_M`, which is
+  what `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::live` returns on a
+  zero-knowledge row, whose tiles are capacity tiles. Only the two membership targets change.
+- M shares one membership point `τ` over its whole table, so the prover sends the two masses
+  `μ_A = Σ_(i<S_M) eq(τ,i) a_i` and `μ_I = Σ_(i<S_M) K(i) eq(τ,i) a_i`, with `K(i)` the public
+  instruction code of rank `i`'s tile, as one ZK-only stage send `integer.membership` of width two,
+  framed as the `ν` vectors. `RegisteredCoverage::register` sends it after `draw_membership` and
+  its `separate_phase`, and before `combine_gathers` draws the gather multipliers, as
+  `bigint.membership` follows `membership_points`. The Advice gather targets `μ_A` and the Imm
+  gather `μ_I`. `μ_A` opens as runs over `ranges(S_M)` and `μ_I` as one run per capacity tile
+  scaled by the tile's code. Per class masses would cost one field per reserved M class, up to 13,
+  against two.
+- The prover fills every dead M rank with `MOpcode::dummy` of its opcode in both the BitZ witness
+  and the committed M advice rectangles, as it fills a dead Bigint rank with `BigintClass::dummy`.
+  Removing `crates/binary-jolt-zk-prover/src/body.rs::BodyError::DeadRecords` for M and InvMod
+  depends on that fill.
+- The reduction checks neither the prefix nor the pointer order, and no host checks a payload
+  neutral equality. `ν` covers the routed words, and an unrouted advice word of a dead record
+  enters only its own BitZ relation, which the neutral record satisfies.
+- `crates/binary-jolt-verifier/src/stages/memory/bytecode/lookup.rs::wire_allowance` adds, through
+  `crates/binary-jolt-verifier/src/stages/memory/records.rs::bigint_allowance` and an M
+  counterpart, 16 bytes per field of `bigint.neutral`, `integer.membership`, `integer.neutral` and
+  the `a(ρ)` lane, so the front's stage ceiling admits them.
+
+| Host for the M checks | Rounds at `t = 25` | Added sends | Prover work |
+|---|---|---|---|
+| A new M records host after the records host | `log₂ min(T, 2^27)`, 25 | 25 rounds of degree 3 and their nonces, and an exit of at least `2 + 2t` lanes for `a, a⁺`, pointers and borrows | one more pass over the allowance |
+| The records host over M too | the same 25 | the Classes range grows to `(1 + t) T` bits | the same |
+| **The M record reduction (chosen)** | none | the `a(ρ)` lane | the added terms inside the existing rounds |
+
+The new sends join the counted pads of [Pad region sizing](#pad-region-sizing) in event order, and
+[S7, Events, randomness and grinding](zk-formats.md#events-randomness-and-grinding) lists them with
+their transcript positions. A row with every class adds at most nine pads: `μ_A`, `μ_I`, four M
+`ν`, the `a(ρ)` lane and two Xbigint `ν`. A class with no live record follows A unchanged with
+`μ_c = 0`. A prover that pins its capacities
+(`crates/binary-jolt-prover/src/family/capacity.rs::CapacityPolicy`) reserves such a class: MulMod
+proves and verifies at (live, capacity) = (0, 1) and (0, 3).
+
+*Security (for P4).* Let `C(trace)` be the hiding trace commitment. It binds the Classes activity
+of the Xbigint classes, the M activity range and every pointer indicator before any of the
+following is drawn: the BitZ points, `τ_c` of `PhaseSite::BigintRegistration`, `τ` of the M
+membership, the gather multipliers `γ`, and the `PhaseSite::PointerCertificate` draws. The prover
+sends `μ_c`, `μ_A` and `μ_I` after their points and before the `γ`, and each `ν_g` after its
+gather's last `γ`. The joint opening binds every mass, every `ν_g` and `a(ρ)` to `C(trace)`, so
+each error below is the clear protocol's error for the same draw and the joint opening's error
+covers the bindings. P4 adds five lemmas.
+
+1. *Membership masses.* For a hosted Bigint class `c` the records host proves `a_i ∈ {0, 1}` and
+   `a_(i+1)(1 + a_i) = 0`, and the opening binds `μ_c = Σ_(i<B_c) eq(τ_c, i) a_i`. The ranks from
+   `B_c` to `2^(m_c) − 1` enter neither the activity runs nor the gather. Equality of the
+   multilinear sums at `τ_c` gives the router's count at each `σ_i` equal to the active weight of
+   rank `i`, with the clear errors `m_c/|F|` for `τ_c` and `1/|F|` per gather. For the M table,
+   once lemma 3 gives `a_i ∈ {0, 1}` and `σ_i = 0` on every rank with `a_i = 0`, the opening binds
+   `μ_A` and `μ_I`, and the Advice and Imm gathers at `τ` give `Advice(σ_i) = 1` and
+   `Imm(σ_i) = K(i)` on every active rank, while dead ranks contribute nothing.
+2. *Dead words through `ν_g`.* Routed words are not committed: they are inputs of the BitZ and
+   sparse sum-checks. Define the extracted input on each class block by
+   `X_i* = a_i X(σ_i) + (1 − a_i) D_i` for `i < B_c` and `X_i* = D_i` above. With `a_i` a bit and
+   `ν_g = Σ_(i<B) Ω_g(i) a_i` bound by the opening, the corrected target
+   `V_g + Σ_(i<B) Ω_g(i) + ν_g = V_g + Σ_(i<B) (1 − a_i) Ω_g(i)` turns the router-side gather
+   equation into the identity `Σ_(i<B) ω_g(i) X_i* = V_g`. So the BitZ and sparse verifiers check
+   their relations on a witness equal to `X(σ_i)` on active ranks and to the neutral record on
+   dead and tail ranks. `ν_g` adds no Schwartz–Zippel error. For a zero neutral word `ν_g = 0` and
+   no send is needed.
+3. *M activity and duplicates.* The term `eq(τ,u)(1 + a(u))(κ a(u) + G(u))` proves on all `2^(m_M)`
+   ranks that `a_i ∈ {0, 1}` and that every rank with `a_i = 0`, dead or tail, has zero digit
+   indicators, so `σ_i = 0`. Lemma 1 and the mode-code checks of the other families (Xbigint, Zbc,
+   Xgf128, Keccak, Zicclsm), with the codes pairwise distinct, give `count_F(j) = 0` for every
+   family `F ≠ M` on each M call cycle `j` and `count_M(j) = 0` on every other cycle. The shared
+   coverage equation `count_M(j) + Σ_(F≠M) count_F(j) = Advice(j)`
+   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`)
+   then gives `count_M(j) = 1` over the binary field on each M call cycle: at least one active M
+   record per call. An M record has no side effect and only asserts its RV64M relation on the words
+   of cycle `σ_i`, so duplicate active records add checks and remove none, and no step uses the count.
+4. *Why dead pointers must be zero.* Without the check a dead record with `σ_i = j ≠ 0` weighs in
+   at cycle `j` through the raw pointer sum and at cycle zero through the activity correction.
+   When cycles `j` and 0 are calls of one opcode, that single record with words `V(j) + V(0) + D`
+   stands in for both calls in coverage and in the endpoint identity, and its relation is checked
+   only on that sum.
+5. *Hiding.* `μ_c`, `μ_A`, `μ_I`, `ν_g` and `a(ρ)` are padded sends whose presence and widths
+   depend only on the admitted row and the declared capacities. The M range lies in `C(trace)` at
+   the capacity-determined length `S_M`, and every opening joins the hiding joint opening. A
+   simulator given the public inputs and the capacities reproduces their distribution.
+
+The design adds no error term beyond the clear protocol and the joint opening. `ν_g` adds none.
+The M rounds add none, since the added term's degree 3 does not exceed `max(d + 1, 3)`. The phase
+adds none, since `κ` joins the mirror group, and the `β″` combination in `G` is the clear tail
+check's. The clear terms stay as they are: `m_c/|F|` per Bigint class, `m_M/|F|` for the M
+membership, `1/|F|` per gather, the endpoint extraction, `m_M/|F|` and `1/|F|` for the pointer
+certificate, and `m_M max(d + 1, 3)/|F|` for the reduction's rounds.
 
 #### Private halt and advice
 
@@ -728,7 +941,12 @@ For `q_cyc` cycle columns, `g` the advised genesis flag and `v` present hash sid
 `W = 64 + n + q_cyc T + (1+t) A_t + g A + v U` bits. Compute the last term as zero
 outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for the
 allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
-so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
+so `W` does not depend on the reservations. The **M activity** range is not part of `W`: on a
+BitZ row with a reserved M class it holds the `S_M = Σ_(c ∈ M) B_c` bits `a` of the shared M table
+in capacity-tile order, and it follows the integer pad bits of [S5, Integer pads](zk-bitz.md#integer-pads)
+in the bit stream of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function).
+It moves none of the bit ranges above, and it moves the stage, intermediate, residual and bridge
+cells that follow the bit stream by its cells. Class `c` occupies ranks `S_c` through
 `S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
 ID order. The entry refuses `Σ_c B_c > A_t`. Until Xgf128 and Zbc classes join the records
 host, `Σ_c B_c` and the Classes range cover the reserved Keccak, Zicclsm crossing and Xbigint
@@ -896,7 +1114,11 @@ The following lists fix the equation and source order. A bit check on `v` means 
   operation flags. Pack consecutive bits low first into groups of at most 128, starting a new
   group at each segment or change of enable. Never split a group at a dyadic tile boundary.
   Use the class activity for unconditional groups and the port enable for optional groups. Zero-fill the high bits of the last group. The family host checks virtual
-  operands and permutation outputs. They add no stored group.
+  operands and permutation outputs. They add no stored group. An Xbigint class has no payload
+  group either: its family carries the activity as a factor in every member that reads its
+  increments, so a dead rank's increments need no neutral equality, and `PortOneHot` checks its
+  bases and padding ([Neutral records](#neutral-records)). M records are not hosted here
+  ([Public weights and hidden products](#public-weights-and-hidden-products), "The M activity range").
   In the crossing families, as built, the pointer indicators are not a stored group. Both
   families check the decoded base with one `η` after the ports'
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::parameters`):

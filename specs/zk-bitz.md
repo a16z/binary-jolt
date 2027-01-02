@@ -1056,6 +1056,27 @@ of its integer reservations with `bitz_zk_schedule`.
 
 Release admission selects no ZK schedule and refuses integer reservations.
 
+**M activity allowance.** A zero-knowledge row with a reserved M class stores the activity of its
+M table in the M activity range of
+[S4, Shape columns and check order](zk-hidden-shape.md#shape-columns-and-check-order), `S_M` bits
+after the integer pad bits. Its length depends on the declared capacities and never on a live count.
+[A ZK trace carry computed from the declared front](zk-front-carry.md) prices it by adding `S_M` to
+the bit stream of `carry_0`, and its count includes the up to nine M and Xbigint sends of
+[S4, Classes with dead ranks](zk-hidden-shape.md#public-weights-and-hidden-products). Until that
+spec's implementation lands, the BitZ carry modes of
+`crates/binary-jolt-verifier/src/whir/lanes.rs::private_trace_carry` price, as an interim rule, the
+fixed allowance `min(2^log_T, 2^27)` bits after the integer pad allowance and nine fields, and the
+entry refuses `S_M` above the allowance with a typed error. Every admitted row has
+`S_M ≤ min(2^log_T, 2^27)`: the integer record law
+(`crates/binary-jolt-verifier/src/admission/descriptor/versions.rs::check_integer_record_law`) caps
+`S_M` at `2^27`, and the capacity check
+(`crates/binary-jolt-verifier/src/admission/descriptor/capacity.rs::RegistrationDescriptor::check_capacities`)
+caps the capacities of all record families together at `2^log_T`. The interim allowance changes the
+priced carry of every BitZ row, so the BitZ rows of the ZK schedule
+(`crates/binary-jolt-planner/data/zk-schedule-records.json`) and their generated table are
+regenerated with their epoch-artifact pins. Clear rows, their schedules and release admission are
+unchanged.
+
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two
 pad chains and no witness splits. Stub the external prices with test

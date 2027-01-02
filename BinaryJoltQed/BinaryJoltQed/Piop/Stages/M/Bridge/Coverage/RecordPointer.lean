@@ -8,7 +8,7 @@ certificate read: the $d$ digits, the mirrored reflections and the padding read.
 claims (`MRecordPointerClaims`) say that each value $v_k$ is the multilinear extension at
 $\rho$ of read $k$'s table over the record slots. The verifier hands them to `reduce.cycles` as
 tensor claims on the committed Boolean table
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`,
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:420-427`,
 `RecordReduction::verifier_claims`, which calls
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:182-206`, `claims_with`).
 
@@ -80,7 +80,7 @@ def pointerReadWeight (cyclePoint : Fin view.logT → F128)
 the cell weights $\hat\omega_k$ summed against the committed cells give $v_k + a_k$, the sent
 value plus the read's public constant at $r_3$ and the drawn mirror coefficients. These are the
 claims `reduce.cycles` checks.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:420-427` -/
 def MRecordPointerTensorClaims (y : MRecordOutput view certificate) (d : O.Data) : Prop :=
   ∀ read, ∑ cycle, ∑ column,
       pointerReadWeight view certificate y.input.cyclePoint (mirrorCoefficients y.input.draws)
@@ -160,7 +160,7 @@ theorem mRecordPointerClaims_iff_tensor (y : MRecordOutput view certificate) (d 
 
 /-- **The output claims of the M record reduction give the pointer tensor claims** that
 `reduce.cycles` reads.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:420-427` -/
 theorem mRecordPointerClaims_tensor {y : MRecordOutput view certificate} {d : O.Data}
     (post : MRecordPointerClaims view certificate y d) :
     MRecordPointerTensorClaims view certificate y d :=

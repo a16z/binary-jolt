@@ -1,9 +1,10 @@
 //! The unified M bridge and its contribution to advice coverage.
 
+use super::bigint::neutral::NeutralGather;
 use super::certificate::PointerCertificate;
 use super::claims::SourceGather;
 use super::claims::VirtualBitClaim;
-use super::classes::{draw_membership, MEMBERSHIP_SOURCES};
+use super::classes::{draw_membership, MembershipPoint, MEMBERSHIP_SOURCES};
 use super::failure;
 use super::records::{RecordRelation, RecordShape};
 use super::verify::combine_gathers;
@@ -73,11 +74,30 @@ pub struct RegisteredCoverage<V = F128> {
     placement: RecordPlacement,
     gathers: Vec<SourceGather<V>>,
     terms: usize,
+    neutral: Vec<NeutralGather>,
 }
 
 impl<V> RegisteredCoverage<V> {
     pub fn gathers(&self) -> &[SourceGather<V>] {
         &self.gathers
+    }
+
+    /// The gathers whose `ν` a zero-knowledge row sends as `integer.neutral`, leaving none.
+    pub fn take_neutral(&mut self) -> Vec<NeutralGather> {
+        std::mem::take(&mut self.neutral)
+    }
+
+    /// Replaces gather `correction.gather`'s target `V` by `V − (Σ_i Ω(i) − ν)`.
+    pub fn correct_neutral<D: StageDomain<Value = V>>(
+        &mut self,
+        domain: &D,
+        correction: &NeutralGather,
+        nu: &V,
+    ) -> Result<(), VerifierError> {
+        let gather = (self.gathers.get_mut(correction.gather))
+            .ok_or_else(|| failure("missing neutral gather"))?;
+        gather.value = correction.corrected(domain, &gather.value, nu);
+        Ok(())
     }
 }
 
@@ -90,7 +110,36 @@ impl<V: Clone> RegisteredCoverage<V> {
         endpoints: &[PrimitiveEndpoint<V>],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltVerifierError> {
-        let (gathers, terms) = if let Some(log_records) = placement.log_records() {
+        let membership = Self::draw(placement, (transcript, vectors))?;
+        Self::with_masses(domain, placement, endpoints, (membership, None), transcript)
+    }
+
+    /// Draws the membership point of a table with reserved ranks, after which a
+    /// zero-knowledge row sends its masses.
+    pub fn draw<T: FieldTranscript<F128>>(
+        placement: &RecordPlacement,
+        (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
+    ) -> Result<Option<MembershipPoint>, BinaryJoltVerifierError> {
+        let Some(log_records) = placement.log_records() else {
+            return Ok(None);
+        };
+        let membership = draw_membership(placement, log_records, (transcript, vectors))?;
+        // The gather multipliers scale claims at the membership point.
+        separate_phase(transcript);
+        Ok(Some(membership))
+    }
+
+    /// [`Self::register`] after [`Self::draw`], with the Advice and Imm targets the sent
+    /// `masses` `[μ_A, μ_I]` of a zero-knowledge row in place of the public claims.
+    pub fn with_masses<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
+        domain: &D,
+        placement: &RecordPlacement,
+        endpoints: &[PrimitiveEndpoint<V>],
+        (membership, masses): (Option<MembershipPoint>, Option<[V; 2]>),
+        transcript: &mut T,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let (mut neutral, hidden) = (Vec::new(), masses.is_some());
+        let (gathers, terms) = if let Some(membership) = membership {
             // Leaf splits and hosted endpoints are fixed before registration.
             let mut budgets = SourceBudgets::default();
             for endpoint in endpoints {
@@ -110,19 +159,21 @@ impl<V: Clone> RegisteredCoverage<V> {
                     total.checked_add(budget.total()?)
                 })
                 .ok_or_else(|| failure("M gather size overflow"))?;
-            let membership = draw_membership(placement, log_records, (transcript, vectors))?;
-            // The gather multipliers scale claims at the membership point.
-            separate_phase(transcript);
             let lift = |claim: VirtualBitClaim| {
                 claim.try_map(|v| Ok::<_, BinaryJoltVerifierError>(domain.constant(v)))
             };
-            let [advice, imm] = membership.map(lift);
-            let membership: [_; 2] = [advice?, imm?];
+            let [advice, imm] = membership.claims.map(lift);
+            let mut membership: [_; 2] = [advice?, imm?];
+            for (claim, mass) in membership.iter_mut().zip(masses.into_iter().flatten()) {
+                claim.value = mass;
+            }
             let claims = endpoints
                 .iter()
                 .map(|endpoint| (Some(endpoint.opcode), &endpoint.claim))
                 .chain(membership.iter().map(|claim| (None, claim)));
-            let gathers = combine_gathers(domain, claims, placement, &budgets, transcript)?;
+            let hidden = hidden.then_some(&mut neutral);
+            let gathers =
+                combine_gathers(domain, claims, placement, &budgets, (transcript, hidden))?;
             (gathers, terms)
         } else if endpoints.is_empty() {
             (Vec::new(), 0)
@@ -133,6 +184,7 @@ impl<V: Clone> RegisteredCoverage<V> {
             placement: placement.clone(),
             gathers,
             terms,
+            neutral,
         })
     }
 

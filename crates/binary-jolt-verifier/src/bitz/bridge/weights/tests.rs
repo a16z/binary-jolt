@@ -62,7 +62,7 @@ fn repeated_endpoints_keep_their_own_translation_limits() {
             ops.iter().copied().map(Some).zip(&claims),
             placement,
             &[(SourceId::Rs2Value, budget)],
-            &mut transcript,
+            (&mut transcript, None),
         )
         .unwrap();
         assert_eq!(composition.gather_draws(), ops.len());

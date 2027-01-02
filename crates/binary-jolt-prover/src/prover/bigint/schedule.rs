@@ -16,7 +16,7 @@ use crate::prover::backend::{BackendQuery, FrontOp, ProvingBackend};
 use crate::stages::link::keccak::framework::KeccakChain;
 use crate::state::{BinaryProofState, HostMembers, MemberGroup, ProofScope, TakeHostedOutcomes};
 use binary_jolt_arith::family::capacity::Reservation;
-use binary_jolt_transcript::event::Sends;
+use binary_jolt_transcript::event::{EventId, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bigint::reads::advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint::BigintCycleValues;
@@ -306,12 +306,11 @@ impl<'a> Schedule<'a> {
                     .query(BackendQuery::CheckHostBigintRegistration { checked })?
                     .into_unit()?;
                 let mut nonces = Vec::new();
-                let mut masses = Vec::new();
-                let mut send = |fields: &[F128]| {
-                    masses = sends
-                        .send(&records::membership_event(fields.len()), fields)
-                        .into_owned();
-                    masses.clone()
+                let mut sent = Vec::new();
+                let mut send = |event: &EventId<'static>, fields: &[F128]| {
+                    let fields = sends.send(event, fields).into_owned();
+                    sent.push((event.stage, fields.clone()));
+                    fields
                 };
                 let hidden = !schedule.hosted.is_empty();
                 let run = Run::register(
@@ -319,13 +318,15 @@ impl<'a> Schedule<'a> {
                     records,
                     normalized,
                     (transcript, &mut vectors.writing(|word| nonces.push(word))),
-                    hidden.then_some(&mut send as &mut dyn FnMut(&[F128]) -> Vec<F128>),
+                    hidden.then_some(
+                        &mut send as &mut dyn FnMut(&EventId<'static>, &[F128]) -> Vec<F128>,
+                    ),
                 )?;
                 for word in nonces {
                     wire.append("bigint.registration", "nonce", &word.to_le_bytes());
                 }
-                if hidden {
-                    wire.fields("bigint.membership", &masses);
+                for (stage, fields) in &sent {
+                    wire.fields(stage, fields);
                 }
                 BigintRun::Host(Box::new(run))
             });

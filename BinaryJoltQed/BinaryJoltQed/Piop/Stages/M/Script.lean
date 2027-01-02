@@ -84,7 +84,7 @@ Registration differs from Rust in the weights, and supplying the parameters does
 difference. Line `g` registers `RegisterView.fixedClaims (endpointsOf f u)`: each endpoint value
 at the weight fixed in the bridge view (`Registration.endpointWeight`). Rust registers each
 endpoint at the weight of the claim it registers, `endpoint.claim.omega`
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-127`). This is the fixed-weight
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:106-178`). This is the fixed-weight
 difference of `registerThenSlots`, which this block has too.
 
 Every other line reads its input from earlier outputs as written above. The block has no
@@ -162,7 +162,7 @@ Eight parameters fix what some lines do: the decoder pieces `inputOf`, the endpo
 `inputOf = decoderInput` (`decoderInput_holds`). Registration registers
 `RegisterView.fixedClaims (endpointsOf f u)`, the endpoint values at the weights fixed in the
 bridge view, while Rust registers each endpoint at the weight of its claim
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-127`): the block has the
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:106-178`): the block has the
 fixed-weight difference of `registerThenSlots`, and supplying the parameters does not remove it.
 -/
 def frontThroughMChecks :

@@ -1,5 +1,6 @@
 //! The committed P7 coverage session between the existing native batches.
 
+use super::bigint::MassSend;
 use super::cycles::{CycleRegistration, NativeCycles};
 use super::members::{BridgeMember, DevicePrefixGather, RecordCheck};
 use super::native::NativeColumns;
@@ -35,10 +36,12 @@ use binary_jolt_verifier::bitz::bridge::reads::ReadPlan;
 use binary_jolt_verifier::bitz::leaves::PrimitiveEndpoint;
 use binary_jolt_verifier::grinding::{VectorChallenges, VectorProver};
 use binary_jolt_verifier::proof::RouterCycleValues;
+use binary_jolt_verifier::stages::memory::records::{m_membership_event, m_neutral_event};
 use binary_jolt_verifier::stages::reduce::cycles::bits_reduction::BitsColumnClaim;
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::router::cycles::ports::PortClasses;
 use binary_jolt_verifier::stages::router::cycles::GatherReads;
+use binary_jolt_verifier::transcript::absorb_send;
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
 use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
@@ -195,13 +198,18 @@ struct IntegerCoverage {
 }
 
 impl G2Run {
+    /// Registers the M coverage; a zero-knowledge row gives `send`, which sends the M
+    /// membership masses after their point.
     #[tracing::instrument(skip_all, name = "bitz.bridge.register")]
     pub fn register<T: FieldTranscript<F128>>(
         records: Option<&IntegerRecords>,
         placement: &RecordPlacement,
         columns: Vec<SourceColumn>,
         arithmetic: Option<ArithmeticSources<'_>>,
-        transcript: (&mut T, &mut impl VectorChallenges<T>),
+        ((transcript, vectors), mut send): (
+            (&mut T, &mut impl VectorChallenges<T>),
+            Option<MassSend<'_>>,
+        ),
     ) -> Result<Self, BinaryJoltProverError> {
         let pointers = if let Some(records) = records {
             if records.counts().map(|count| count as u64) != *placement.counts() {
@@ -227,12 +235,40 @@ impl G2Run {
             Some(sources) => (Some((sources.endpoints, sources.read_plan)), sources.reads),
             None => (None, ReadColumns::default()),
         };
-        let registered = RegisteredCoverage::register(
+        let membership = RegisteredCoverage::<F128>::draw(placement, (&mut *transcript, vectors))?;
+        let counts = MOpcode::ALL.iter().zip(placement.counts());
+        let live = |op: MOpcode| {
+            (counts.clone())
+                .find(|(o, _)| **o == op)
+                .map_or(0, |(_, c)| *c)
+        };
+        let masses = match (send.as_deref_mut(), membership.as_ref()) {
+            (Some(send), Some(membership)) => {
+                let masses = membership.masses(placement, live).map_err(error)?;
+                absorb_send(transcript, &send(&m_membership_event(), &masses));
+                Some(masses)
+            }
+            _ => None,
+        };
+        let mut registered = RegisteredCoverage::with_masses(
             &ClearDomain,
             placement,
             endpoints.map_or(&[][..], |(values, _)| values),
+            (membership, masses),
             transcript,
         )?;
+        let corrections = registered.take_neutral();
+        if let (Some(send), false) = (send, corrections.is_empty()) {
+            let values = (corrections.iter())
+                .map(|c| c.m_prefix_value(placement, live))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(error)?;
+            let sent = send(&m_neutral_event(values.len()), &values);
+            absorb_send(transcript, &sent);
+            for (correction, nu) in corrections.iter().zip(&values) {
+                (registered.correct_neutral(&ClearDomain, correction, nu)).map_err(error)?;
+            }
+        }
         let host =
             HostSources::new(registered.gathers(), pointers, columns, reads).map_err(error)?;
         Ok(Self {

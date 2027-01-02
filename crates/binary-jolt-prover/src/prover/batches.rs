@@ -16,6 +16,7 @@ use crate::state::MemberGroup;
 use crate::state::{PortReplayState, SetPortReplay};
 use bigint::schedule::Schedule as BigintSchedule;
 use binary_jolt_arith::FamilyKind;
+use binary_jolt_transcript::event::EventId;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 #[cfg(not(target_os = "zkvm"))]
@@ -217,6 +218,13 @@ fn prove_from_outer<
         binary_native,
         kernels.apply_state(TakeHostedOutcomes(MemberGroup::Products)),
     )?;
+    let mut sent = Vec::new();
+    let mut send = |event: &EventId<'static>, fields: &[F128]| {
+        let fields = sends.send(event, fields).into_owned();
+        sent.push((event.stage, fields.clone()));
+        fields
+    };
+    let hidden = checked.m_activity_bits() > 0;
     let mut coverage = execution.register_integer_coverage(
         checked,
         family.as_ref(),
@@ -226,7 +234,11 @@ fn prove_from_outer<
             &mut vectors
                 .writing(|word| wire.append("integer.membership", "nonce", &word.to_le_bytes())),
         ),
+        hidden.then_some(&mut send as &mut dyn FnMut(&EventId<'static>, &[F128]) -> Vec<F128>),
     )?;
+    for (stage, fields) in &sent {
+        wire.fields(stage, fields);
+    }
     for product in products {
         let run = gf::register(checked, product, (&mut transcript, &mut vectors, &mut wire))?;
         G2Run::add_product(&mut coverage, run);

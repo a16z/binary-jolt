@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 /-!
 # The discrepancies of coverage registration
 
-Coverage registration (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134`,
+Coverage registration (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:106-185`,
 `RegisteredCoverage::register`) leaves one claim per endpoint and the `Advice` and `Imm`
 membership claims at the membership point $\tau$. Each claim has a *discrepancy*, its claimed
 value minus its weighted claim on its virtual source. An endpoint's discrepancy does not depend on
@@ -57,14 +57,14 @@ variable {O : OracleBundle} (view : RegisterView O) (data : O.Data)
   (values : Fin view.endpointCount → F128) (point : Fin view.logRecords → F128)
 
 /-- The advice error of each record: the live indicator minus the virtual advice bit.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:32-42` (`membership_at`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:35-45` (`membership_at`) -/
 def RegisterView.adviceError (i : Fin (2 ^ view.logRecords)) : F128 :=
   if i.val < view.live then
     1 - view.virtualSource view.registration.adviceSource data i ⟨0, Nat.two_pow_pos _⟩
   else 0
 
 /-- The immediate error of each record: the class code minus the packed virtual word.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:32-42` (`membership_at`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:35-45` (`membership_at`) -/
 def RegisterView.immediateError (i : Fin (2 ^ view.logRecords)) : F128 :=
   if i.val < view.live then
     rawField (view.registration.recordCode i) -
@@ -194,7 +194,7 @@ theorem RegisterView.prob_claimError_eq_zero_le
 
 /-- **A gather's discrepancy** is the coefficients' combination of the discrepancies of its
 source's claims.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:73-122` (`combine_gathers`) -/
 theorem RegisterView.gatherValue_sub_virtualClaim
     (coefficients : Fin (view.endpointCount + 2) → F128) (source : Fin view.sourceCount) :
     gatherValue view.registration view.live point coefficients values source -

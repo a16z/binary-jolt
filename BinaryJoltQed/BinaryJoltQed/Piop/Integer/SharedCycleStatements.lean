@@ -58,8 +58,8 @@ def SharedCycleDegrees : Prop :=
 
 /-- **The digit product opens the pointer table even on malformed indicators.**
 The chunks use disjoint coordinates, so their product is the multilinear extension.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:204-209`,
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:345-366` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:256-261`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:397-418` -/
 def SharedDigitsMatchPointer : Prop :=
   ∀ {bundle : OracleBundle} {view : BridgeView bundle} (batch : SharedCycle view)
     (data : bundle.Data) (point : Fin view.logT → F128),

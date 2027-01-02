@@ -672,16 +672,31 @@ pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
     pads.ok().map(|pads| pads.bits())
 }
 
+/// The interim pricing allowance for the M activity bits `S_M` that a BitZ front stores after
+/// its integer pad bits, `min(2^log_T, 2^27)`, which bounds `S_M` on every admitted row, until
+/// the front's carry is computed from its declared reservations (`specs/zk-bitz.md`, "M activity
+/// allowance").
+pub fn m_activity_allowance(log_T: u32) -> Option<u64> {
+    1u64.checked_shl(log_T.min(27))
+}
+
+/// The dead-rank sends that a BitZ row prices beyond its other pads: the M masses `μ_A` and
+/// `μ_I`, four M `ν`, the M record reduction's activity lane and two Xbigint `ν`.
+pub const DEAD_RANK_PADS: u64 = 9;
+
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] after
-/// them, plus the committed and advice cells of `mode` and, on a row of a configuration with
-/// Xkeccak, the [`keccak_pads`].
+/// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] and the
+/// [`m_activity_allowance`] after them and the [`DEAD_RANK_PADS`], plus the committed and advice
+/// cells of `mode` and, on a row of a configuration with Xkeccak, the [`keccak_pads`].
 pub fn private_trace_carry(log_T: u32, mode: CarryMode, keccak: bool) -> Option<u64> {
     let mut shape_bits = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
-    if matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted) {
+    let bitz = matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted);
+    if bitz {
         shape_bits = shape_bits.checked_add(bitz_pad_bits(log_T)?)?;
+        shape_bits = shape_bits.checked_add(m_activity_allowance(log_T)?)?;
     }
     let carry = private_carry(log_T, shape_bits)?;
+    let carry = carry.checked_add(if bitz { DEAD_RANK_PADS } else { 0 })?;
     let carry = if keccak {
         carry.checked_add(keccak_pads(log_T)?)?
     } else {

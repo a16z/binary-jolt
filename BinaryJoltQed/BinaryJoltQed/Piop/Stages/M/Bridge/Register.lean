@@ -8,16 +8,16 @@ import BinaryJoltQed.Piop.Stages.SheetFold
 After `spartan.outer`, the integer argument has left weighted claims on virtual record sources,
 its *endpoints*, and the front has derived its arithmetic claims. With reserved M ranks the
 verifier registers them in two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-385`,
-`register_integer`; `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134`,
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-394`,
+`register_integer`; `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:106-185`,
 `RegisteredCoverage::register`):
 1. it draws the membership point $\tau \in \mathbb{F}^m$ with $m = \log$ of the reserved ranks
    and computes the `Advice` and `Imm` membership claims at $\tau$
-   (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:21-30`, `draw_membership`, and
+   (`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:22-33`, `draw_membership`, and
    lines 32-42, `membership_at`);
 2. it draws one gather coefficient per endpoint and per membership claim and sums the weighted
    claims of each source into one gather per source
-   (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`, `combine_gathers`).
+   (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:73-118`, `combine_gathers`).
 The arithmetic claims (`crates/binary-jolt-verifier/src/bitz/front.rs:98`, `advice_claims`)
 are computed from the front's leaves before either draw, so `registerIntegerStage` does not read
 them; a caller passes them in its input, which registration outputs unchanged. Rust reads each
@@ -69,7 +69,7 @@ open scoped ENNReal
 table has $2^m$ slots of which the first `live` hold records, the registration fixes the
 endpoints, their sources and weights and the record placement, and `virtualSource j d i b` is
 bit `b` of source `j` at record slot `i` of the committed data `d`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:71-75` (`RegisteredCoverage`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:72-76` (`RegisteredCoverage`) -/
 structure RegisterView (O : OracleBundle) where
   /-- The logarithm $m$ of the number of record slots. -/
   logRecords : ℕ
@@ -146,10 +146,10 @@ opcode, and its claimed value. Rust's `VirtualBitClaim` carries the weight as th
 which the front and the endpoint compiler build from the points the verifier drew before
 registration; registration reads that tensor from the claim
 (`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:411-415`, `VirtualBitClaim`;
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:93-101`, which charges
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:142-150`, which charges
 `endpoint.claim.omega`). The opcode and the source of each endpoint are public: registration
 checks the gathers' sources against the program's composition
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:369-377`). -/
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:369-386`). -/
 structure RegisteredClaim where
   /-- The weight of bit `b` of the `i`-th record of the endpoint's opcode. -/
   weight : ℕ → Fin (2 ^ wordBits) → F128
@@ -212,8 +212,8 @@ nothing, and outputs its input with $\tau$. The endpoint claims `claimsOf x` and
 are fixed before the draw. From true endpoint claims and class membership, every registered claim
 holds at $\tau$; a failed membership survives only at a root of the nonzero membership error, with
 probability at most $m/q$ over $\tau$.
-`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:21-30` (`draw_membership`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:39-43` (`membership_groups`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/classes.rs:22-33` (`draw_membership`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:40-44` (`membership_groups`) -/
 def membershipDrawStage (view : RegisterView O) (claimsOf : I → Fin view.endpointCount →
     RegisteredClaim) : Stage O I (WithValue I (Fin view.logRecords → F128)) :=
   drawStage (Fin view.logRecords → F128)
@@ -225,7 +225,7 @@ def membershipDrawStage (view : RegisterView O) (claimsOf : I → Fin view.endpo
 /-- **The gathers** of the endpoint claims `claims` and the membership claims at the point
 $\tau$, with the coefficients `c`: gather `j` is $\sum_{e \to j} c_e v_e$ over the registered
 claims `e` of source `j` (`gatherValue`).
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:73-118` (`combine_gathers`) -/
 def gatherOutput (view : RegisterView O) (claims : Fin view.endpointCount → RegisteredClaim)
     (τ : Fin view.logRecords → F128) (c : Fin (view.endpointCount + 2) → F128) :
     CoverageOutput view.logRecords view.sourceCount view.endpointCount :=
@@ -238,7 +238,7 @@ claims (`GatherSumHolds`), which `router.slots` reads next. True registered clai
 gathers, hence a true sum. Each claim belongs to one source, so the discrepancy of the sum is the
 combination, with the coefficients, of the claims' discrepancies: a false claim makes it a nonzero
 linear form in the uniform coefficients, which vanishes with probability at most $1/q$.
-`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`), and
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:73-118` (`combine_gathers`), and
 `crates/binary-jolt-verifier/src/bitz/bridge/mod.rs:60-65` (`draw`, one challenge per claim) -/
 def gatherCombineStage (view : RegisterView O)
     (claimsOf : I → Fin view.endpointCount → RegisteredClaim) :
@@ -257,7 +257,7 @@ $\tau \in \mathbb{F}^m$ (`membershipDrawStage`), then one gather coefficient per
 (`gatherCombineStage`), and outputs `x`, $\tau$, the coefficients and one gather value per source
 (`Registered`). The weight of each endpoint is read from its claim (`RegisterView.withClaims`), as
 Rust reads `endpoint.claim.omega`; the claims, and so their weights, are fixed before either draw
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:93`). It sends nothing to the prover and
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:142`). It sends nothing to the prover and
 checks nothing that depends on the proof. Its input claims are true endpoint claims and class
 membership on the live records; its output claim is the summed gather claim at the claims'
 weights (`RegisterView.GatherSumHolds`); its error is $m/q + 1/q$.
@@ -267,16 +267,16 @@ record pointer (`FamilyDescriptor::has_integer_records`,
 `crates/binary-jolt-verifier/src/statement/integer.rs:23-28`), which the placement keeps when
 the live counts drop to zero (`RecordPlacement::pointer`,
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). Without reserved ranks it draws
-nothing, rejects any endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`)
-and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-384`).
+nothing, rejects any endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:173-179`)
+and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:375-393`).
 Rust also checks public shape conditions that do not depend on the proof: the term budgets
-before the draws (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:94-111`) and the
+before the draws (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:143-160`) and the
 gather sources against the composition after them
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:369-377`). The front's
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:369-386`). The front's
 arithmetic claims (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:358-360`,
 `front::advice_claims`) are computed before the draws; a caller passes them in `x`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-385` (`register_integer`),
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134` (`RegisteredCoverage::register`)
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-394` (`register_integer`),
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:106-185` (`RegisteredCoverage::register`)
 -/
 def registerIntegerStage (view : RegisterView O)
     (claimsOf : I → Fin view.endpointCount → RegisteredClaim) :

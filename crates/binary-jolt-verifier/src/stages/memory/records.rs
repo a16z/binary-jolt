@@ -11,10 +11,14 @@
 //! bit `b_(h+1)` and `b_(h+1) + (1 + x_h) y_h + (1 + x_h + y_h) b_h`, then
 //! `a⁺(1 + b_t)`.
 
+use crate::bitz::bridge::bigint::neutral::routed_neutral;
+use crate::bitz::bridge::bigint::RegisteredBigint;
 use crate::bitz::bridge::bigint_record::BigintRecordReduction;
+use crate::bitz::bridge::classes::MembershipPoint;
+use crate::bitz::bridge::coverage::RegisteredCoverage;
 use crate::commitment::BitsCommitmentScheme;
 use crate::bitz::bigint::BigintPlacement;
-use crate::domain::{ActivityRuns, StageDomain, Sum, TraceRead};
+use crate::domain::{ActivityRange, ActivityRuns, StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::points;
 use crate::proof::stream::{Channel, Source};
@@ -27,6 +31,7 @@ use binary_jolt_arith::family::capacity::{ranges, RecordType, Reservation};
 use binary_jolt_isa::BigintFlavour;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
+use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::keccak::KeccakPartition;
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::DegreeSchedule;
@@ -153,6 +158,49 @@ pub fn membership_event(classes: usize) -> EventId<'static> {
     }
 }
 
+/// The event of a zero-knowledge row's neutral-word corrections, one per corrected Bigint gather.
+pub fn neutral_event(gathers: usize) -> EventId<'static> {
+    EventId {
+        stage: "bigint.neutral",
+        ..membership_event(gathers)
+    }
+}
+
+/// Each corrected gather's `ν = Σ_i Ω(i) a_i` that a zero-knowledge row sends after the
+/// gathers' last draw, obliged to its activity runs on the records host, and the correction of
+/// its target; a clear row sends none.
+pub(crate) fn receive_neutral<'a, T: FieldTranscript<F128>, D: StageDomain>(
+    classes: &[Reservation],
+    (placement, registered): (&BigintPlacement, &mut RegisteredBigint<D::Value>),
+    channel: &mut Channel<'a, impl Source<'a>, T>,
+    domain: &mut D,
+) -> Read<()> {
+    if classes.is_empty() {
+        return Ok(());
+    }
+    let corrections = (registered.neutral_gathers(placement)).map_err(|e| failure(STAGE, e))?;
+    if corrections.is_empty() {
+        return Ok(());
+    }
+    let hosts = bigint_hosts(classes);
+    let sent = channel.stream.vector(corrections.len())?;
+    absorb_send(&mut channel.transcript, &sent);
+    domain.receive(&neutral_event(corrections.len()));
+    let values = domain.private_vector(sent)?.values;
+    for (nu, correction) in values.iter().zip(&corrections) {
+        let mut runs = Vec::new();
+        for (ordinal, local) in &correction.classes {
+            let host = hosts.get(*ordinal).copied().flatten();
+            let host = host.ok_or(ProofDecodeError::ProofShape)?;
+            let hosted = local.iter().map(|(first, point, scale)| (host + first, point.clone(), *scale));
+            runs.extend(hosted);
+        }
+        domain.oblige_trace(|_| (nu.clone(), TraceRead::Activity { range: ActivityRange::Classes, runs }));
+        (registered.correct_neutral(domain, correction, nu)).map_err(|e| failure(STAGE, e))?;
+    }
+    Ok(())
+}
+
 /// For each class of `placement` at its membership point `τ`, the runs of the records host's
 /// activity that give its mass `Σ_i eq(τ, i) a_i`: one per rank span, from the class's first
 /// rank among the hosted `classes`. A clear row hosts no class and has none.
@@ -168,7 +216,7 @@ pub fn membership_runs(
     let runs = placement.classes().iter().zip(taus).map(|(placed, tau)| {
         let host = hosts.get(placed.ordinal()).copied().flatten();
         let host = host.ok_or(ProofDecodeError::ProofShape)?;
-        points::activity_runs(tau, host, ranges(placed.capacity())).map_err(|e| failure(STAGE, e))
+        points::activity_runs(tau, ranges(placed.capacity()).map(|(first, log)| (host + first, first, log))).map_err(|e| failure(STAGE, e))
     });
     runs.collect::<Read<_>>().map(Some)
 }
@@ -189,24 +237,102 @@ pub(crate) fn receive_masses<'a, T: FieldTranscript<F128>, D: StageDomain>(
     domain.receive(&membership_event(runs.len()));
     let masses = domain.private_vector(sent)?.values;
     for (mass, runs) in masses.iter().zip(runs) {
-        domain.oblige_trace(|_| (mass.clone(), TraceRead::Activity { runs }));
+        domain.oblige_trace(|_| (mass.clone(), TraceRead::Activity { range: ActivityRange::Classes, runs }));
     }
     Ok(Some(masses))
 }
 
+/// The event of a zero-knowledge row's M membership masses `[μ_A, μ_I]`.
+pub fn m_membership_event() -> EventId<'static> {
+    EventId {
+        stage: "integer.membership",
+        ..membership_event(2)
+    }
+}
+
+/// The M membership masses `[μ_A, μ_I]` that a `hidden` row sends after the membership point
+/// of `membership`, obliged to their runs of the M activity range; a clear row sends none.
+pub(crate) fn receive_m_masses<'a, T: FieldTranscript<F128>, D: StageDomain>(
+    hidden: bool,
+    placement: &RecordPlacement,
+    membership: Option<&MembershipPoint>,
+    channel: &mut Channel<'a, impl Source<'a>, T>,
+    domain: &mut D,
+) -> Read<Option<[D::Value; 2]>> {
+    let Some(membership) = membership.filter(|_| hidden) else {
+        return Ok(None);
+    };
+    let runs = membership.runs(placement).map_err(|e| failure(STAGE, e))?;
+    let sent = channel.stream.vector(runs.len())?;
+    absorb_send(&mut channel.transcript, &sent);
+    domain.receive(&m_membership_event());
+    let masses = domain.private_vector(sent)?.values;
+    for (mass, runs) in masses.iter().zip(runs) {
+        let range = ActivityRange::IntegerM;
+        domain.oblige_trace(|_| (mass.clone(), TraceRead::Activity { range, runs }));
+    }
+    let [advice, imm] = <[_; 2]>::try_from(masses).map_err(|_| ProofDecodeError::ProofShape)?;
+    Ok(Some([advice, imm]))
+}
+
+/// The event of a zero-knowledge row's M neutral-word corrections, one per corrected gather.
+pub fn m_neutral_event(gathers: usize) -> EventId<'static> {
+    EventId {
+        stage: "integer.neutral",
+        ..membership_event(gathers)
+    }
+}
+
+/// Each M gather's `ν = Σ_i Ω(i) a_i` that a zero-knowledge row sends after the gather
+/// combination, obliged to its runs of the M activity range, and the correction of its target;
+/// a clear row has no correction and sends none.
+pub(crate) fn receive_m_neutral<'a, T: FieldTranscript<F128>, D: StageDomain>(
+    registered: &mut RegisteredCoverage<D::Value>,
+    channel: &mut Channel<'a, impl Source<'a>, T>,
+    domain: &mut D,
+) -> Read<()> {
+    let corrections = registered.take_neutral();
+    if corrections.is_empty() {
+        return Ok(());
+    }
+    let sent = channel.stream.vector(corrections.len())?;
+    absorb_send(&mut channel.transcript, &sent);
+    domain.receive(&m_neutral_event(corrections.len()));
+    let values = domain.private_vector(sent)?.values;
+    for (nu, correction) in values.iter().zip(&corrections) {
+        let (range, runs) = (ActivityRange::IntegerM, correction.runs());
+        domain.oblige_trace(|_| (nu.clone(), TraceRead::Activity { range, runs }));
+        (registered.correct_neutral(domain, correction, nu)).map_err(|e| failure(STAGE, e))?;
+    }
+    Ok(())
+}
+
 /// The bytes that a zero-knowledge row's Bigint classes send above their clear outputs: each
 /// sends its membership mass, and its split reads and `a(u)` in place of the digits and the
-/// combined read.
+/// combined read, and with a nonzero neutral word the two RAM gathers send their `ν`.
 pub fn bigint_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<usize> {
     if !checked.is_zero_knowledge() {
         return Some(0);
     }
     let classes = checked.families().bigint_placement().map_or(&[][..], |p| p.classes());
-    classes.iter().try_fold(0usize, |bytes, class| {
+    let neutral = (classes.iter())
+        .any(|class| routed_neutral(class.ordinal()).is_some_and(|w| w.iter().any(|&w| w != 0)));
+    classes.iter().try_fold(if neutral { 32usize } else { 0 }, |bytes, class| {
         let hidden = BigintRecordReduction::hidden_claim_count(class);
         let extra = hidden.checked_sub(BigintRecordReduction::planned_claim_count(class))?;
         bytes.checked_add(extra.checked_add(1)?.checked_mul(16)?)
     })
+}
+
+/// The bytes that a zero-knowledge row with a reserved M class sends above its clear outputs:
+/// the M membership masses `μ_A` and `μ_I` and the `ν` of at most four neutral gathers.
+pub fn m_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> usize {
+    if checked.m_activity_bits() > 0 {
+        // `integer.membership` and at most four `integer.neutral` fields.
+        16 * (2 + 4)
+    } else {
+        0
+    }
 }
 
 /// The most bytes that the host sends at `log_T` when `classes` is not empty:

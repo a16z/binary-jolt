@@ -1,4 +1,5 @@
 use super::*;
+use crate::bitz::bridge::bigint::MassSend;
 use crate::bitz::bridge::committed::G2Run;
 use binary_jolt_verifier::grinding::VectorChallenges;
 
@@ -9,6 +10,7 @@ impl ProofExecution {
         family: Option<&FamilyInput<'_>>,
         integer_run: Option<&IntegerRun>,
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
+        send: Option<MassSend<'_>>,
     ) -> Result<Option<G2Run>, BinaryJoltProverError> {
         self.coverage()
             .map(|slot| {
@@ -30,7 +32,7 @@ impl ProofExecution {
                         placement,
                         Vec::new(),
                         None,
-                        (transcript, vectors),
+                        ((transcript, vectors), send),
                     );
                 }
                 let endpoints = integer_run
@@ -75,7 +77,7 @@ impl ProofExecution {
                     placement,
                     columns.sources,
                     arithmetic,
-                    (transcript, vectors),
+                    ((transcript, vectors), send),
                 )
             })
             .transpose()

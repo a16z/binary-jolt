@@ -28,7 +28,7 @@ pub const DEGREE: usize = 2;
 
 /// The most bytes that a zero-knowledge row's endpoint vector, lookup, stall,
 /// cut and records hosts send, with every nonce and a committed program's `H(r)`,
-/// and the fields its Bigint records send above their clear outputs.
+/// and the fields its Bigint records and M table send above their clear outputs.
 pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Option<usize>> {
     let vector = endpoint_width(checked)?.checked_mul(16);
     let rounds = checked.bytecode_view()?.log_K().checked_mul(16 * DEGREE + 8);
@@ -36,6 +36,7 @@ pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -
     let records = records::wire_allowance(checked.log_T(), &records::classes(checked)?);
     let cycles = records.and_then(|r| r.checked_add(stall::wire_allowance(checked.trace_exponent()) + cut));
     let cycles = cycles.and_then(|cycles| cycles.checked_add(records::bigint_allowance(checked)?));
+    let cycles = cycles.and_then(|cycles| cycles.checked_add(records::m_allowance(checked)));
     let lookup = vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16));
     Ok(lookup.zip(cycles).and_then(|(lookup, cycles)| lookup.checked_add(cycles)))
 }

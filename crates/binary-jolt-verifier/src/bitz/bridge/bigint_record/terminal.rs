@@ -74,7 +74,10 @@ impl PointerCertificate {
         let Some(Activity { host, .. }) = self.activity else {
             return Ok(None);
         };
-        let runs = points::activity_runs(point, host, self.rects.rank_spans());
+        let runs = points::activity_runs(
+            point,
+            (self.rects.rank_spans()).map(|(first, log)| (host + first, first, log)),
+        );
         runs.map(Some).map_err(|e| failure(e.to_string()))
     }
 

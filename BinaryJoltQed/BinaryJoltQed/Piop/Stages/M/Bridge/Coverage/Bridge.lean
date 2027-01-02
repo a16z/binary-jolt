@@ -139,7 +139,7 @@ theorem bridgeRecordView_coveragePre
 record weights, each true pushed weight $W_j(r_{\mathrm{bit}}, r_3)$ is its record sum
 $\sum_i \Omega_j(i, r_{\mathrm{bit}}) \prod_u D_u(i)(r_3)$, with $\Omega_j$ the gather weight on
 the gather member's input, the sum the record member reduces
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:176-187`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:228-239`). -/
 theorem bridgeRecordView_truePushed {gatherWeights : RouterCyclesInput Γ n → Fin n →
       Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128}
     (push : T.PushesRecords view gatherWeights) (digits : DigitsMatchPointer certificate d z.2.r₃)

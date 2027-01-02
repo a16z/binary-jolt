@@ -152,7 +152,7 @@ structure MTailInput where
   /-- The tensor claims of `reduce.cycles` that the record reduction does not leave. -/
   others : Fin otherCount → TensorClaim view
   /-- The gather weight tables `Ω_j` that registration drew in this run, at which the record
-  reduction reads `c_rec` (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
+  reduction reads `c_rec` (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:73-122`). -/
   weights : MRecordWeights bview
   /-- The input claim `c_rec` of the record reduction, with its public challenges. Its points
   are independent fields; in the intended composition they are `r₃` and the bit point of `x`. -/
@@ -236,7 +236,7 @@ def mCycleInputOf (x : MTailInput bview certificate view shape levels otherCount
 has true reads at its record point (`MRecordPointerClaims`), then every tensor claim that
 `family` builds from `r` and true other tensor claims is true of the committed table. It links
 the reads to Rust's linear functionals on the committed cells
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`,
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:420-427`,
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`);
 `M.pointerFamily_holds` proves it for the family that Rust builds. -/
 def PointerTensorsHold (holds : TensorClaim view → O.Data → Prop) : Prop :=
@@ -252,7 +252,7 @@ that tests the reads, through the pointer claims. Without it the tail is unsound
 that ignores `r` and returns claims that always hold (weight and value zero) satisfies
 `PointerTensorsHold`, and then a false `c_rec` passes with false reads. Each read is the value
 of a pointer claim whose weight is the read's linear functional on the committed cells
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`), and the family keeps the
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:420-427`), and the family keeps the
 other tensor claims; `M.pointerFamily_determine` proves it for the family that Rust builds. -/
 def PointerTensorsDetermine (holds : TensorClaim view → O.Data → Prop) : Prop :=
   ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
