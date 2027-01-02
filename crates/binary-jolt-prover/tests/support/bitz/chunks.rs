@@ -19,7 +19,7 @@ use binary_jolt_verifier::{
     },
     bitz::piop::RecordCounts,
     continuation::Continuation,
-    error::BinaryJoltVerifierError,
+    error::{BinaryJoltVerifierError, ProofDecodeError},
     join::{compose, ChunkProof, ExecutionStatement, FlatDecoded, JoinError, NoObserver},
     key::ProgramKey,
     program::{MachineConfig, ProgramMode},
@@ -346,16 +346,25 @@ impl Fixture {
             assert_eq!(sends("bitz.auxiliary"), selected.schedule.aux.is_some());
         }
         let row = self.preprocessing.verifier().registration().unwrap();
-        let bound = staged_integer_wire_bound::<WhirBits>(
-            row.unwrap(),
-            checked.program_shape(),
-            checked.families(),
-            checked.role(),
-            self.header(chunk).parameter_set(),
-        )
-        .unwrap();
+        let price = |set| {
+            let (shape, families) = (checked.program_shape(), checked.families());
+            staged_integer_wire_bound::<WhirBits>(
+                row.unwrap(),
+                shape,
+                families,
+                checked.role(),
+                set,
+            )
+        };
+        let bound = price(self.header(chunk).parameter_set()).unwrap();
         let size = chunk.proof.len() as u64;
         assert!(size <= bound, "{size} > {bound}");
+        // keep: (b) a hiding set on this clear row was priced without its WHIR sections.
+        let hiding = price(128).unwrap_err();
+        assert!(matches!(
+            hiding,
+            BinaryJoltVerifierError::ProofDecode(ProofDecodeError::Scheme)
+        ));
     }
 }
 

@@ -20,7 +20,7 @@ use jolt_transcript::FieldTranscript;
 pub struct ProbeBits;
 
 impl BitsCommitmentScheme for ProbeBits {
-    const BACKEND_ID: Option<u16> = WhirBits::BACKEND_ID;
+    const BACKENDS: &'static [u16] = WhirBits::BACKENDS;
     type StaticKey = <WhirBits as BitsCommitmentScheme>::StaticKey;
     type StaticState = <WhirBits as BitsCommitmentScheme>::StaticState;
     type StaticOpeningProof = <WhirBits as BitsCommitmentScheme>::StaticOpeningProof;

@@ -94,6 +94,8 @@ pub enum WhirError {
         "committed trace source parameter set {parameter_set} does not open the configured commitment"
     )]
     IncompatibleTraceSource { parameter_set: u8 },
+    #[error("unsupported commitment backend {backend}")]
+    UnsupportedBackend { backend: u16 },
     #[error("unsupported row exponent {log_rows}")]
     UnsupportedGeometry { log_rows: usize },
     #[error("geometry mismatch: expected {expected:?}, got {actual:?}")]

@@ -26,14 +26,19 @@ pub trait BitsCommitmentDriver: Sized {
     type StaticProverState;
     type TraceState;
 
+    /// The backend of this driver's test fixture rows, when it is not the first
+    /// that its scheme serves.
+    const FIXTURE_BACKEND: Option<u16> = None;
+
     fn verifier_setup(setup: &Self::ProverSetup) -> &VerifierSetup<Self>;
     fn registered_parameters(id: u8) -> Option<Self::TraceParameters>;
     fn transcript_parameter_set(parameters: &Self::TraceParameters) -> u8;
 
-    /// Commit once per program, retaining the state for subsequent joint openings.
+    /// Commit once per program for a row of `backend`, keeping the state for joint openings.
     fn commit_static<T: PreparedTranscript>(
         setup: &Self::ProverSetup,
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
@@ -97,11 +102,12 @@ impl<S: BitsCommitmentProver> BitsCommitmentDriver for S {
     fn commit_static<T: PreparedTranscript>(
         setup: &S::ProverSetup,
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
     ) -> Result<(S::StaticKey, S::StaticProverState), S::Error> {
-        S::commit_static(setup, suite, geometry, rows, transcript)
+        S::commit_static(setup, suite, backend, geometry, rows, transcript)
     }
 
     fn commit_trace<T: PreparedTranscript>(

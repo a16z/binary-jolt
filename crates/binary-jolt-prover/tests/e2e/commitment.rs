@@ -523,7 +523,7 @@ impl LifecycleBits {
     }
 }
 impl BitsCommitmentScheme for LifecycleBits {
-    const BACKEND_ID: Option<u16> = TransparentBits::BACKEND_ID;
+    const BACKENDS: &'static [u16] = TransparentBits::BACKENDS;
 
     fn read_stream_commitment(
         stream: &mut Stream<'_>,
@@ -748,12 +748,13 @@ impl BitsCommitmentProver for LifecycleBits {
     fn commit_static<T: PreparedTranscript>(
         setup: &(),
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
     ) -> Result<(Self::StaticKey, Self::StaticProverState), Self::Error> {
         Ok(TransparentBits::commit_static(
-            setup, suite, geometry, rows, transcript,
+            setup, suite, backend, geometry, rows, transcript,
         )?)
     }
 

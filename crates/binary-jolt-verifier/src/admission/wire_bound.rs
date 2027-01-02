@@ -274,7 +274,7 @@ impl OpeningWireBound {
 
 /// Backend stream bounds. Both byte counts exclude length words and parameter
 /// markers. The admitted row and the verifier schedule determine the layout.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BackendWireBound {
     pub framed_commitment_bytes: u64,
     pub framed_opening_bytes: u64,

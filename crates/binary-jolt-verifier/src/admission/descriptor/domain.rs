@@ -90,7 +90,7 @@ impl RegistrationDescriptor {
         metadata: &ProgramMetadata,
         mode: ProgramMode,
     ) -> Result<(), DomainError> {
-        if S::BACKEND_ID != Some(self.fields.commitment_backend) {
+        if !S::BACKENDS.contains(&self.fields.commitment_backend) {
             return Err(DomainError::Context("commitment backend"));
         }
         self.validate_metadata_restrictions(metadata, mode)

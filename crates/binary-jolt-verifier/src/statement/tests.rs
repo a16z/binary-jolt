@@ -49,7 +49,7 @@ impl BitsWire for EmptyWire {
 
 impl StaticWire for EmptyWire {
     fn write(&self, _out: &mut impl ByteSink) {}
-    fn read(bytes: &[u8], _geometry: StaticGeometry) -> Option<Self> {
+    fn read(bytes: &[u8], _geometry: StaticGeometry, _backend: u16) -> Option<Self> {
         bytes.is_empty().then_some(Self)
     }
 }
@@ -72,7 +72,7 @@ impl From<WhirCommitment> for EmptyWire {
 impl<const REGISTERED: bool, C: BitsWire + From<WhirCommitment>> BitsCommitmentScheme
     for FixtureScheme<REGISTERED, C>
 {
-    const BACKEND_ID: Option<u16> = if REGISTERED { Some(1) } else { None };
+    const BACKENDS: &'static [u16] = if REGISTERED { &[1] } else { &[] };
 
     fn trace_backend_bound(
         geometry: BitsGeometry,

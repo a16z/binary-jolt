@@ -92,7 +92,7 @@ pub(crate) fn prepared<S>(fixture: &Fixture, mode: ProgramMode) -> Prepared<S>
 where
     S: BitsCommitmentProver<ProverSetup = (), VerifierSetup = ()>,
 {
-    let admission = if S::BACKEND_ID == Some(1) {
+    let admission = if S::BACKENDS.first() == Some(&1) {
         let row = rows::fixture(
             Configuration::RV64I,
             match mode {
@@ -157,7 +157,7 @@ where
     let prepared = prepared::<S>(fixture, expected.mode);
     let verifier = prepared.preprocessing.verifier();
     let row = verifier.admission().selected_row();
-    assert_eq!(Some(row.fields().commitment_backend), S::BACKEND_ID);
+    assert!(S::BACKENDS.contains(&row.fields().commitment_backend));
     if expected.mode == ProgramMode::Committed {
         let key = verifier.key().unwrap();
         let bytes = key.to_bytes();

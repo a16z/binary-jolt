@@ -58,11 +58,11 @@ impl<S: BitsCommitmentScheme> ProgramKey<S> {
         digest: DescriptorDigest,
         program_digest: [u8; 32],
         metadata: ProgramMetadata,
-        static_key: S::StaticKey,
+        static_key: impl Into<S::StaticKey>,
         admission: &Admission,
     ) -> Result<Self, KeyError<S::Error>> {
         let row = admission.resolve_row(&digest)?;
-        Self::new_under(setup, program_digest, metadata, static_key, row)
+        Self::new_under(setup, program_digest, metadata, static_key.into(), row)
     }
 
     /// Admits the expected identity, then requires the wire digest to equal it before
@@ -97,14 +97,6 @@ pub fn static_transcript_descriptor<T: SessionTranscript>(
     // The transcript API is scheme independent; scheme-specific context is checked by
     // the producer before table allocation and by ProgramKey before commit verification.
     let descriptor = admission.resolve_row(&digest)?;
-    static_transcript_admitted(descriptor, program_digest, metadata)
-}
-
-pub(super) fn static_transcript_admitted<T: SessionTranscript>(
-    descriptor: &RegistrationDescriptor,
-    program_digest: &[u8; 32],
-    metadata: &ProgramMetadata,
-) -> Result<T, KeyError> {
     static_session(descriptor, program_digest, metadata).map(|session| T::from_session(&session))
 }
 

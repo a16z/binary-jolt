@@ -313,17 +313,17 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         let transcript =
             static_transcript_descriptor(descriptor, &program_digest, &metadata, admission)
                 .map_err(|error| ProgramKeyError::Key(error.with_scheme()))?;
-        let (static_key, rows, state) = commit_static_rows::<S>(
+        let row = admission.selected_row();
+        let backend = row.fields().commitment_backend;
+        let (mut static_key, rows, state) = commit_static_rows::<S>(
             setup,
-            key.hash_suite(),
+            (key.hash_suite(), backend),
             &bytecode,
             &image,
             &metadata,
             transcript,
         )?;
-        let row = admission.resolve_row(&descriptor).ok();
-        let static_key = row.and_then(|row| static_key.under_convention(zk_key_convention(row)));
-        if static_key.as_ref() != Some(key.static_key()) {
+        if !static_key.admits(backend, zk_key_convention(row)) || static_key != *key.static_key() {
             return Err(ProgramKeyError::CachedCommitment);
         }
         Self::new(bytecode, Arc::new(image), rows, Some(state))
@@ -496,11 +496,12 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
         .in_scope(|| describe(&bytecode, &image, entry_pc))?;
     let _commit = tracing::info_span!("continuation.block.pre.static_commit").entered();
     ProgramKey::<S::Scheme>::check_descriptor_context(digest, &metadata, admission)?;
-    let suite = admission.selected_row().hash_suite();
+    let row = admission.selected_row();
+    let scheme = (row.hash_suite(), row.fields().commitment_backend);
     let transcript = static_transcript_descriptor(digest, &program_digest, &metadata, admission)
         .map_err(|error| ProgramKeyError::Key(error.with_scheme()))?;
     let (static_key, rows, state) =
-        commit_static_rows::<S>(setup, suite, &bytecode, &image, &metadata, transcript)?;
+        commit_static_rows::<S>(setup, scheme, &bytecode, &image, &metadata, transcript)?;
     let key = ProgramKey::new_descriptor(
         S::verifier_setup(setup),
         digest,
@@ -550,7 +551,7 @@ fn encode_static_bytecode(bytecode: &Bytecode, rows: &mut [BitsRow]) -> Result<(
 
 fn commit_static_rows<S: BitsCommitmentDriver>(
     setup: &S::ProverSetup,
-    suite: HashSuite,
+    (suite, backend): (HashSuite, u16),
     bytecode: &Bytecode,
     image: &[(u64, u64)],
     metadata: &ProgramMetadata,
@@ -560,8 +561,9 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
         tracing::info_span!("continuation.block.pre.encode_rows")
             .in_scope(|| encode_static_bytecode(bytecode, rows))
     })?;
+    let geometry = metadata.geometry;
     let (static_key, state) =
-        S::commit_static(setup, suite, metadata.geometry, &rows, &mut transcript)
+        S::commit_static(setup, suite, backend, geometry, &rows, &mut transcript)
             .map_err(ProgramKeyError::Commitment)?;
     #[cfg(feature = "test-utils")]
     jolt_transcript::record_static_transcript(binary_jolt_transcript::inspect_prover_lane_work(

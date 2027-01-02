@@ -5,6 +5,7 @@ use self::body::{Entry, OpeningBody, Walk};
 pub use self::private::{JointClaim, PrivateTrace, SourceWeight};
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
+use super::key::{StaticSlot, WhirStaticKey};
 use super::{
     bridge::{tau, BridgeWeight},
     challenge::{append_elements, draw_element, draw_positions},
@@ -20,6 +21,7 @@ use super::{
         WhirOpeningSpan,
     },
 };
+use crate::admission::descriptor::{is_hiding_set, HIDING_BACKEND};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::GrindBits;
@@ -40,7 +42,9 @@ use jolt_transcript::FieldTranscript;
 use std::ops::Range;
 
 /// Hash-based bit-table commitment with frozen public schedules
-/// (`docs/book/src/02-commitment.md`, "Parameters").
+/// (`docs/book/src/02-commitment.md`, "Parameters"). It serves backend 1 and,
+/// in its hiding mode, [`HIDING_BACKEND`], whose private trace binds and opens
+/// through [`PrivateTrace`] and whose key holds a [`StaticSlot`].
 pub struct WhirBits;
 
 #[cfg(feature = "test-utils")]
@@ -120,14 +124,14 @@ impl WhirCommitment {
 }
 
 impl BitsCommitmentScheme for WhirBits {
-    const BACKEND_ID: Option<u16> = Some(1);
+    const BACKENDS: &'static [u16] = &[1, HIDING_BACKEND];
 
     type VerifierSetup = ();
     type Commitment = WhirCommitment;
     type VerifierState = WhirVerifierState;
     type OpeningProof = WhirOpeningProof;
     type Error = WhirError;
-    type StaticKey = WhirCommitment;
+    type StaticKey = WhirStaticKey;
     type StaticState = WhirStaticState;
     type StaticOpeningProof = StaticOpeningProof;
     type CommittedOpeningProof = CommittedOpeningProof;
@@ -147,6 +151,10 @@ impl BitsCommitmentScheme for WhirBits {
         configuration: Configuration,
         parameter_set: u8,
     ) -> Result<Option<BackendWireBound>, ProofDecodeError> {
+        // A private trace has no scheme sections: the entry adds its bytes.
+        if is_hiding_set(parameter_set) {
+            return Ok(Some(BackendWireBound::default()));
+        }
         let parameters =
             ParameterSet::trace(parameter_set).map_err(|_| ProofDecodeError::Scheme)?;
         Self::backend_wire_bound(geometry, statics, configuration, parameters).map(Some)
@@ -360,14 +368,26 @@ impl BitsCommitmentScheme for WhirBits {
         )
     }
 
+    // Without the hint LLVM outlines this call, which makes the recursion guest larger.
+    #[inline]
     fn verify_static_commit<T: FieldTranscript<F128>>(
         _setup: &(),
         suite: HashSuite,
         geometry: StaticGeometry,
-        key: &WhirCommitment,
+        key: &WhirStaticKey,
         transcript: &mut T,
     ) -> Result<WhirStaticState, WhirError> {
-        let schedule = Schedule::static_table(geometry)?;
+        let schedule = Schedule::static_key(geometry, matches!(key, WhirStaticKey::Hiding(_)))?;
+        let hidden;
+        let key = match key {
+            WhirStaticKey::Clear(key) => key,
+            // `W(set)` and the key at the private trace's width.
+            WhirStaticKey::Hiding(slot) => {
+                transcript.append(&u64::from(StaticSlot::SET));
+                hidden = slot.commitment();
+                &hidden
+            }
+        };
         Self::verify_static_commit_on(suite, (geometry, schedule), key, transcript)
     }
 

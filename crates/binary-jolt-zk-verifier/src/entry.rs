@@ -11,7 +11,7 @@
 use crate::opening::{self, Coordinates, OpeningError};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
-use crate::scheme::{bind_trace, join_tags, source_tags, ZkBits};
+use crate::scheme::{bind_trace, join_tags, source_tags};
 use binary_jolt_arith::{
     family::capacity::{RecordType, Reservation, Reservations},
     integer::MOpcode,
@@ -53,7 +53,7 @@ use binary_jolt_verifier::{
         lanes::{classes_allowance, PrivateJoin},
         params::{Schedule, OOD_SAMPLES},
         verify::{JointClaim, PrivateTrace, SourceWeight},
-        WhirStaticState, WhirVerifierState,
+        WhirBits, WhirStaticState, WhirVerifierState,
     },
 };
 use binary_jolt_zk_common::Object;
@@ -81,8 +81,7 @@ pub(crate) fn with_stream<R>(bytes: &[u8], at: usize, read: impl FnOnce(Stream<'
     read(Stream::new(bytes, at))
 }
 
-/// The marker byte that opens a standalone commitment frame.
-pub const COMMITMENT_MARKER: u8 = 0xff;
+pub use binary_jolt_verifier::whir::COMMITMENT_MARKER;
 const NONCE_BYTES: usize = 16;
 const FIELD_BYTES: usize = 16;
 
@@ -146,7 +145,7 @@ impl<'a> Context<'a> {
         {
             return Err(DomainError::Context("key registration"));
         }
-        if S::BACKEND_ID != Some(ZK_BACKEND) {
+        if row.fields().commitment_backend != ZK_BACKEND {
             return Err(DomainError::Context("commitment backend"));
         }
         let program = preprocessing.program();
@@ -464,7 +463,7 @@ pub fn execution_digest(bytes: &[u8], context: &Context<'_>) -> Result<[u8; 32],
 pub fn verify(
     bytes: &[u8],
     context: &Context<'_>,
-    preprocessing: &VerifierPreprocessing<ZkBits>,
+    preprocessing: &VerifierPreprocessing<WhirBits>,
 ) -> Result<(), EntryError> {
     if preprocessing.program().binding_digest() != context.program {
         return Err(DomainError::Context("program").into());
@@ -488,7 +487,7 @@ pub fn verify(
 pub struct Front<'s> {
     program: &'s [u8; 32],
     row: &'s RegistrationDescriptor,
-    checked: CheckedInputs<'s, ZkBits>,
+    checked: CheckedInputs<'s, WhirBits>,
     stage_allowance: usize,
     schedule: Schedule,
     advice: Option<(AdviceRegion, Schedule)>,
@@ -505,7 +504,7 @@ impl<'s> Front<'s> {
     /// a placement on more sheets than the private trace schedules price is
     /// refused (`specs/zk-whir.md`, "Committed sheets").
     pub fn new(
-        preprocessing: &'s VerifierPreprocessing<ZkBits>,
+        preprocessing: &'s VerifierPreprocessing<WhirBits>,
         statement: &'s Statement,
         shape: (TraceExponent, u8),
         reservations: Reservations,
@@ -834,13 +833,9 @@ impl<'s> Front<'s> {
             SessionTranscript::from_session(&session);
         let source = (advised.nonce, Role::AdviceCommit, Object::Advice);
         let commitment = (*advised.root, fields(advised.answers));
-        let state = bind_trace(
-            self.row,
-            schedule.clone(),
-            source,
-            commitment,
-            &mut transcript,
-        );
+        let tags = source_tags(source, 0, schedule.levels().len());
+        let state = bind_trace(self.row, schedule.clone(), commitment, &mut transcript)
+            .and_then(|state| PrivateTrace::tagged(state, tags));
         let state = state.map_err(|error| BinaryJoltVerifierError::CommitPhase(Box::new(error)))?;
         Ok(Some(state))
     }
@@ -876,18 +871,21 @@ impl<'s> Front<'s> {
     ) -> Result<Read<T>, EntryError> {
         let (row, schedule) = (self.row, self.schedule.clone());
         let source = (nonce, Role::Single, Object::Trace);
-        let state = bind_trace(row, schedule, source, commitment, &mut transcript)
-            .map_err(|error| BinaryJoltVerifierError::CommitPhase(Box::new(error)))?;
+        let tags = source_tags(source, 0, schedule.levels().len());
+        let commit_error = |error| BinaryJoltVerifierError::CommitPhase(Box::new(error));
+        let state = bind_trace(row, schedule, commitment, &mut transcript).map_err(commit_error)?;
         let trace = TraceCommitment::new(transcript, state);
         let checked = &self.checked;
         let read = with_stream(stages, at, |stream| {
             let genesis = self.advice.as_ref().map(|(region, _)| *region);
             let replayed = replay_bound_stages_in(checked, (trace, genesis), stream, domain);
-            replayed.map(|r| Read {
-                end: r.stream.position() - at,
-                transcript: r.transcript,
-                trace: r.trace,
-                auxiliary: r.auxiliary.map(AuxPending::into_state),
+            replayed.and_then(|r| {
+                Ok(Read {
+                    end: r.stream.position() - at,
+                    transcript: r.transcript,
+                    trace: PrivateTrace::tagged(r.trace, tags).map_err(commit_error)?,
+                    auxiliary: r.auxiliary.map(AuxPending::into_state),
+                })
             })
         })?;
         Ok(read)
@@ -934,7 +932,7 @@ fn private_join(
 }
 
 /// The auxiliary root of `checked`'s BitZ schedule, when it is a hiding source.
-fn hiding<'c>(checked: &'c CheckedInputs<'_, ZkBits>) -> Option<(&'c AuxSource, &'c AuxHiding)> {
+fn hiding<'c>(checked: &'c CheckedInputs<'_, WhirBits>) -> Option<(&'c AuxSource, &'c AuxHiding)> {
     let source = checked.arithmetic()?.auxiliary()?;
     Some((source, source.hiding_source()?))
 }
@@ -968,10 +966,10 @@ fn integer_class(ty: RecordType) -> Option<usize> {
 /// so release refuses integer records.
 fn with_bitz<'s>(
     row: &RegistrationDescriptor,
-    checked: CheckedInputs<'s, ZkBits>,
+    checked: CheckedInputs<'s, WhirBits>,
     shape: &IntegerShape,
     (header, trace): (&mut ClearHeader<'static, u64, Reservation>, &Schedule),
-) -> Result<CheckedInputs<'s, ZkBits>, BinaryJoltVerifierError> {
+) -> Result<CheckedInputs<'s, WhirBits>, BinaryJoltVerifierError> {
     if shape.counts.iter().all(|&count| count == 0) {
         return Ok(checked);
     }

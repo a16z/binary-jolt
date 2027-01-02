@@ -12,15 +12,16 @@ use binary_jolt_pcs::{
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::{
+    admission::descriptor::HIDING_BACKEND,
     commitment::{BitsGeometry, BitsOpening, StaticGeometry, StaticOpening},
     hash_suite::HashSuite,
     preprocessing::VerifierPreprocessing,
     whir::{
         error::WhirError,
         join::CommittedOpeningProof,
-        params::{ParameterSet, TraceOpening},
+        params::{ParameterSet, Schedule, TraceOpening},
         wire::{StaticOpeningProof, WhirCommitment, WhirOpeningProof},
-        WhirBits,
+        StaticSlot, WhirBits, WhirStaticKey,
     },
 };
 #[cfg(test)]
@@ -166,14 +167,29 @@ impl BitsCommitmentProver for WhirBits {
         setup
     }
 
+    /// Commits a hiding key's table at the private trace's width after `W(set)`.
     fn commit_static<T: PreparedTranscript>(
         (): &(),
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
-    ) -> Result<(WhirCommitment, Self::StaticProverState), WhirError> {
-        commit::commit_static_with_suite(suite, geometry, rows, transcript)
+    ) -> Result<(WhirStaticKey, Self::StaticProverState), WhirError> {
+        if backend == 1 {
+            let (key, state) = commit::commit_static_with_suite(suite, geometry, rows, transcript)?;
+            return Ok((key.into(), state));
+        } else if backend != HIDING_BACKEND {
+            return Err(WhirError::UnsupportedBackend { backend });
+        }
+        let schedule = Schedule::private_static(geometry)?;
+        transcript.append(&u64::from(StaticSlot::SET));
+        let (key, state) = commit::commit_static_on(suite, (geometry, schedule), rows, transcript)?;
+        let slot = StaticSlot {
+            convention: None,
+            root: key.root,
+        };
+        Ok((WhirStaticKey::Hiding(slot), state))
     }
 
     fn open_static<T: PreparedTranscript>(

@@ -13,6 +13,7 @@ pub mod fold;
 pub mod join;
 pub mod join_schedule;
 mod join_wire;
+pub mod key;
 pub mod lanes;
 pub mod mask;
 pub mod merkle;
@@ -25,6 +26,7 @@ pub mod wire;
 #[cfg(feature = "test-utils")]
 pub mod work;
 
+pub use key::{StaticSlot, WhirStaticKey, COMMITMENT_MARKER};
 #[cfg(feature = "test-utils")]
 pub use verify::test_utils;
 pub use verify::{WhirBits, WhirStaticState, WhirVerifierState};

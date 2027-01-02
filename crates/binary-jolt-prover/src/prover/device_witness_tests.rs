@@ -12,10 +12,6 @@ use super::{prove_device_admitted_in, ProverPreprocessing};
 use crate::backend::BinaryJoltBackend;
 use crate::bitz::bridge::members::DevicePrefixGather;
 use crate::bitz::bridge::sources::{ColumnValues, NativeKind};
-use crate::commitment::transparent::{
-    TransparentBits, TransparentCommitment, TransparentError, TransparentOpening, TransparentState,
-    TransparentStaticOpening, TransparentStaticState,
-};
 use crate::commitment::{BitsCommitmentProver, PcsDispatchError};
 use crate::continuation::{
     ChunkBuilder, ChunkingError, ContinuationSnapshots, DeviceChunkOutput, DeviceExecId,
@@ -34,7 +30,7 @@ use crate::stages::hosted::HostedProver;
 use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
 use crate::witness_fixtures::asm;
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::{Addon, BitsRow, Configuration, KeccakCall, Layout, SHEET_COLUMNS};
+use binary_jolt_arith::{Addon, Configuration, KeccakCall, Layout, SHEET_COLUMNS};
 use binary_jolt_isa::PortCall;
 use binary_jolt_isa::PortCycle;
 use binary_jolt_isa::{BigintFlavour, DecodeMode};
@@ -46,30 +42,22 @@ use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::admission::descriptor::rows::{self, RV64IM_ALL_XBIGINT};
 use binary_jolt_verifier::admission::descriptor::DomainError;
-use binary_jolt_verifier::admission::wire_bound::BackendWireBound;
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
 use binary_jolt_verifier::bitz::bridge::weights::Omega;
-use binary_jolt_verifier::commitment::{
-    BitsCommitmentScheme, BitsGeometry, BitsOpening, CommittedInput, OpeningRequest,
-    StaticGeometry, StaticOpening,
-};
-use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
-use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
-use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::snapshot::{
     SnapshotCertificate, SnapshotContext, SnapshotIdentity, SnapshotRequest,
 };
 use binary_jolt_verifier::statement::{FamilyDescriptor, Statement, TraceExponent};
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_verifier::whir::{merkle::MerkleScratch, params::TraceOpening, WhirBits};
+use binary_jolt_verifier::whir::WhirBits;
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig};
 use jolt_field::{Zero, F128};
 use jolt_program::execution::TraceInputs;
 use jolt_sumcheck::ProveRounds;
-use jolt_transcript::FieldTranscript;
 use std::sync::Arc;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
@@ -777,278 +765,11 @@ fn device_only_rejects_missing_snapshot_provider_and_bad_exec_id() {
     );
 }
 
-/// Minimal test commitment scheme carrying `BACKEND_ID = Some(3)` (`ZK_BACKEND`)
-/// so ZK rejection is exercised through `ProverPreprocessing` and `WitnessAdmission`.
-#[derive(Clone, Copy, Debug, Default)]
-struct ZkTestBits;
-
-impl BitsCommitmentScheme for ZkTestBits {
-    const BACKEND_ID: Option<u16> = Some(3);
-    type VerifierSetup = ();
-    type Commitment = TransparentCommitment;
-    type VerifierState = (BitsGeometry, TransparentCommitment);
-    type OpeningProof = TransparentOpening;
-    type Error = TransparentError;
-    type StaticKey = TransparentOpening<Arc<Vec<BitsRow>>>;
-    type StaticState = TransparentStaticState;
-    type StaticOpeningProof = TransparentStaticOpening;
-    type CommittedOpeningProof = (TransparentOpening, TransparentStaticOpening);
-
-    fn read_stream_commitment(
-        stream: &mut Stream<'_>,
-        geometry: BitsGeometry,
-        opening: TraceOpening,
-        _: u8,
-    ) -> Result<Self::Commitment, BinaryJoltVerifierError> {
-        TransparentBits::read_stream_commitment(stream, geometry, opening, 1)
-    }
-
-    fn verify_trace_stream<T: FieldTranscript<F128>>(
-        setup: &Self::VerifierSetup,
-        state: Self::VerifierState,
-        static_state: Option<&Self::StaticState>,
-        request: &OpeningRequest<'_>,
-        stream: &mut Stream<'_>,
-        session: (&mut T, &mut MerkleScratch),
-    ) -> Result<(), BinaryJoltVerifierError> {
-        TransparentBits::verify_trace_stream(setup, state, static_state, request, stream, session)
-    }
-
-    fn trace_backend_bound(
-        geometry: BitsGeometry,
-        statics: Option<StaticGeometry>,
-        configuration: Configuration,
-        _: u8,
-    ) -> Result<Option<BackendWireBound>, ProofDecodeError> {
-        TransparentBits::trace_backend_bound(geometry, statics, configuration, 1)
-    }
-
-    fn read_opening(
-        bytes: &[u8],
-        geometry: BitsGeometry,
-        opening: TraceOpening,
-        commitment: &Self::Commitment,
-    ) -> Option<Self::OpeningProof> {
-        TransparentBits::read_opening(bytes, geometry, opening, commitment)
-    }
-
-    fn write_committed_opening(
-        proof: &Self::CommittedOpeningProof,
-        out: &mut Vec<u8>,
-        geometry: BitsGeometry,
-        static_geometry: StaticGeometry,
-        configuration: Configuration,
-        commitment: &Self::Commitment,
-    ) -> Result<(), Self::Error> {
-        TransparentBits::write_committed_opening(
-            proof,
-            out,
-            geometry,
-            static_geometry,
-            configuration,
-            commitment,
-        )
-    }
-
-    fn read_committed_opening(
-        bytes: &[u8],
-        geometry: BitsGeometry,
-        static_geometry: StaticGeometry,
-        configuration: Configuration,
-        commitment: &Self::Commitment,
-    ) -> Option<Self::CommittedOpeningProof> {
-        TransparentBits::read_committed_opening(
-            bytes,
-            geometry,
-            static_geometry,
-            configuration,
-            commitment,
-        )
-    }
-
-    fn verify_committed_opening<T: FieldTranscript<F128>>(
-        setup: &Self::VerifierSetup,
-        state: Self::VerifierState,
-        static_state: &Self::StaticState,
-        opening: &BitsOpening<'_>,
-        statics: &StaticOpening<'_>,
-        proof: CommittedInput<'_, Self>,
-        transcript: &mut T,
-    ) -> Option<Result<(), Self::Error>> {
-        let CommittedInput::Owned(proof) = proof else {
-            return None;
-        };
-        TransparentBits::verify_committed_opening(
-            setup,
-            state,
-            static_state,
-            opening,
-            statics,
-            CommittedInput::Owned(proof),
-            transcript,
-        )
-    }
-
-    fn verify_static_commit<T: FieldTranscript<F128>>(
-        setup: &Self::VerifierSetup,
-        suite: HashSuite,
-        geometry: StaticGeometry,
-        key: &Self::StaticKey,
-        transcript: &mut T,
-    ) -> Result<Self::StaticState, Self::Error> {
-        TransparentBits::verify_static_commit(setup, suite, geometry, key, transcript)
-    }
-
-    fn verify_commit<T: FieldTranscript<F128>>(
-        setup: &Self::VerifierSetup,
-        suite: HashSuite,
-        geometry: BitsGeometry,
-        trace_opening: TraceOpening,
-        commitment: &Self::Commitment,
-        transcript: &mut T,
-    ) -> Result<Self::VerifierState, Self::Error> {
-        TransparentBits::verify_commit(
-            setup,
-            suite,
-            geometry,
-            trace_opening,
-            commitment,
-            transcript,
-        )
-    }
-
-    fn verify_opening<T: FieldTranscript<F128>>(
-        setup: &Self::VerifierSetup,
-        state: Self::VerifierState,
-        opening: &BitsOpening<'_>,
-        proof: &Self::OpeningProof,
-        transcript: &mut T,
-    ) -> Result<(), Self::Error> {
-        TransparentBits::verify_opening(setup, state, opening, proof, transcript)
-    }
-}
-
-impl BitsCommitmentProver for ZkTestBits {
-    type ProverSetup = ();
-    type TraceParameters = ();
-    type ProverState = TransparentState;
-    type DispatchState = TransparentState;
-    type StaticProverState = TransparentStaticState;
-
-    fn transcript_parameter_set(_params: &Self::TraceParameters) -> u8 {
-        128
-    }
-    fn verifier_setup(setup: &Self::ProverSetup) -> &Self::VerifierSetup {
-        setup
-    }
-    fn commit_static<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        suite: HashSuite,
-        geometry: StaticGeometry,
-        rows: &Arc<Vec<BitsRow>>,
-        transcript: &mut T,
-    ) -> Result<(Self::StaticKey, Self::StaticProverState), Self::Error> {
-        <TransparentBits as BitsCommitmentProver>::commit_static(
-            setup, suite, geometry, rows, transcript,
-        )
-    }
-    fn open_static<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        state: &Self::StaticProverState,
-        opening: &StaticOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<Self::StaticOpeningProof, Self::Error> {
-        TransparentBits::open_static(setup, state, opening, transcript)
-    }
-    fn commit<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        suite: HashSuite,
-        parameters: &Self::TraceParameters,
-        geometry: BitsGeometry,
-        trace_opening: TraceOpening,
-        bits: &Arc<[BitsRow]>,
-        transcript: &mut T,
-    ) -> Result<(Self::Commitment, Self::ProverState), Self::Error> {
-        TransparentBits::commit(
-            setup,
-            suite,
-            parameters,
-            geometry,
-            trace_opening,
-            bits,
-            transcript,
-        )
-    }
-    fn open<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        state: Self::ProverState,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<Self::OpeningProof, Self::Error> {
-        TransparentBits::open(setup, state, opening, transcript)
-    }
-    fn open_dispatched<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        state: Self::DispatchState,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<Self::OpeningProof, PcsDispatchError> {
-        TransparentBits::open_dispatched(setup, state, opening, transcript)
-    }
-    fn open_committed_dispatched<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        state: Self::DispatchState,
-        static_state: &Self::StaticProverState,
-        opening: &BitsOpening<'_>,
-        statics: &StaticOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<Self::CommittedOpeningProof, PcsDispatchError> {
-        TransparentBits::open_committed_dispatched(
-            setup,
-            state,
-            static_state,
-            opening,
-            statics,
-            transcript,
-        )
-    }
-    fn open_dispatched_stream<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        state: Self::DispatchState,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-        wire: &mut Output,
-    ) -> Result<(), PcsDispatchError> {
-        TransparentBits::open_dispatched_stream(setup, state, opening, transcript, wire)
-    }
-    fn open_committed_dispatched_stream<T: PreparedTranscript>(
-        setup: &Self::ProverSetup,
-        state: Self::DispatchState,
-        static_state: &Self::StaticProverState,
-        opening: &BitsOpening<'_>,
-        statics: &StaticOpening<'_>,
-        transcript: &mut T,
-        wire: &mut Output,
-    ) -> Result<(), PcsDispatchError> {
-        TransparentBits::open_committed_dispatched_stream(
-            setup,
-            state,
-            static_state,
-            opening,
-            statics,
-            transcript,
-            wire,
-        )
-    }
-}
-
-fn minimal_device_fixture<S: BitsCommitmentProver<ProverSetup = ()>>(
+fn minimal_device_fixture(
     config: Configuration,
-) -> (ProverPreprocessing<S>, Statement, DeviceChunkWitness)
-where
-    S::VerifierSetup: Clone,
-{
-    let admission = Admission::fixture::<S>(config, ProgramMode::Public);
+    fixture: fn(Configuration, ProgramMode) -> Admission,
+) -> (ProverPreprocessing<WhirBits>, Statement, DeviceChunkWitness) {
+    let admission = fixture(config, ProgramMode::Public);
     let words = [asm::addi(5, 0, 1), asm::jolt_success()];
     let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
     let memory = MemoryConfig {
@@ -1063,7 +784,7 @@ where
     let program = preprocess_with_configuration(&elf, memory, DecodeMode::Strict, config).unwrap();
     let mem_layout = program.memory_config;
     let initial_ram = Arc::new(program.image.clone());
-    let prep = ProverPreprocessing::<S>::new_descriptor(
+    let prep = ProverPreprocessing::<WhirBits>::new_descriptor(
         program.bytecode,
         program.image,
         MachineConfig {
@@ -1124,7 +845,8 @@ where
 // keep: (e) Zero-knowledge descriptors are rejected fail-closed at device witness admission.
 #[test]
 fn device_only_rejects_zero_knowledge() {
-    let (prep, statement, witness) = minimal_device_fixture::<ZkTestBits>(Configuration::RV64I);
+    let (prep, statement, witness) =
+        minimal_device_fixture(Configuration::RV64I, Admission::hiding_fixture);
     let err = WitnessAdmission::admit_device_chunk(&prep, &statement, &witness, None)
         .err()
         .unwrap();
@@ -1169,7 +891,8 @@ fn device_only_cpu_arms_return_errors() {
     assert!(prefix.output_claims().is_err());
 
     // 4. RV64I device witness: ReplayInput::DeviceOnly, TraceRef::device_only, CpuBackend commit refusal
-    let (prep, statement, witness) = minimal_device_fixture::<WhirBits>(Configuration::RV64I);
+    let (prep, statement, witness) =
+        minimal_device_fixture(Configuration::RV64I, Admission::fixture::<WhirBits>);
     let trace_ref: TraceRef<'_, u64> = TraceRef::device_only(&witness);
     assert!(trace_ref.replay().host().is_err());
     assert!(trace_ref.host_trace().is_err());
@@ -1194,8 +917,10 @@ fn device_only_cpu_arms_return_errors() {
     );
 
     // 5. M-without-Xbigint rejection
-    let (m_prep, m_stmt, m_witness) =
-        minimal_device_fixture::<WhirBits>(Configuration::RV64I.with(Addon::M));
+    let (m_prep, m_stmt, m_witness) = minimal_device_fixture(
+        Configuration::RV64I.with(Addon::M),
+        Admission::fixture::<WhirBits>,
+    );
     let (_, m_adm) =
         WitnessAdmission::admit_device_chunk(&m_prep, &m_stmt, &m_witness, None).unwrap();
     let m_params = m_prep.registered_parameters().unwrap();

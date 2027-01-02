@@ -14,7 +14,7 @@ use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
 use binary_jolt_arith::family::capacity::{RecordEntry, RecordType};
 use binary_jolt_arith::integer::bigint::BigintClass;
 use binary_jolt_arith::FamilyKind;
-use binary_jolt_pcs::commit::{commit_lanes, commit_static_on, PrivateTree, ProverState};
+use binary_jolt_pcs::commit::{commit_lanes, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::bitz::piop::IntegerMask;
@@ -27,12 +27,14 @@ use binary_jolt_prover::prover::{
     crossing_records, prove_with_front, stall_column, CrossingRecords, HiddenAdvice,
     ProverPreprocessing, TraceCommit, TraceOpeningRequest, WitnessAdmission,
 };
-use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
+use binary_jolt_verifier::admission::descriptor::{
+    DomainError, RegistrationDescriptor, HIDING_BACKEND,
+};
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::bitz::auxiliary::{AuxHiding, AuxSource};
 use binary_jolt_verifier::bitz::piop::IntegerPads;
 use binary_jolt_verifier::bitz::prepared::ArithmeticShape;
-use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
+use binary_jolt_verifier::commitment::StaticGeometry;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -55,12 +57,12 @@ use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, Opening
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     advice_session, execution_digest, session, write_header, Context, EntryError, Front,
-    ResidualError, StaticSlot, ZkBits, COMMITMENT_MARKER,
+    ResidualError, COMMITMENT_MARKER,
 };
 use std::sync::{Arc, Mutex};
 
-/// The prover side of [`ZkBits`]. A private trace commits only through
-/// [`prove`], which draws its lanes from the seed.
+/// The prover of [`WhirBits`]' hiding mode. A private trace commits only
+/// through [`prove`], which draws its lanes from the seed.
 pub struct ZkDriver;
 
 /// Why the front of a kind-8 proof failed.
@@ -99,11 +101,12 @@ pub enum BodyError {
 }
 
 impl BitsCommitmentDriver for ZkDriver {
-    type Scheme = ZkBits;
+    type Scheme = WhirBits;
     type ProverSetup = ();
     type TraceParameters = u8;
     type StaticProverState = <WhirBits as BitsCommitmentDriver>::StaticProverState;
     type TraceState = TraceState;
+    const FIXTURE_BACKEND: Option<u16> = Some(HIDING_BACKEND);
 
     fn verifier_setup(setup: &()) -> &() {
         setup
@@ -119,22 +122,16 @@ impl BitsCommitmentDriver for ZkDriver {
         *id
     }
 
-    /// Commits the static table at the private trace's width.
     fn commit_static<T: PreparedTranscript>(
         (): &(),
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<[u64; 4]>>,
         transcript: &mut T,
     ) -> Result<(StaticKey<Self>, Self::StaticProverState), WhirError> {
-        let schedule = Schedule::private_static(geometry)?;
-        transcript.append(&u64::from(StaticSlot::SET));
-        let (key, state) = commit_static_on(suite, (geometry, schedule), rows, transcript)?;
-        let slot = StaticSlot {
-            convention: None,
-            root: key.root,
-        };
-        Ok((slot, state))
+        let commit = <WhirBits as BitsCommitmentDriver>::commit_static;
+        commit(&(), suite, backend, geometry, rows, transcript)
     }
 
     /// Refuses: the trace commits privately in [`prove`].
@@ -619,7 +616,7 @@ fn component_set(row: &RegistrationDescriptor) -> Result<u8, BodyError> {
 /// The frame `ff || byte(set) || root || answers` of a private `commitment` of `row`.
 fn frame(row: &RegistrationDescriptor, commitment: &WhirCommitment) -> Result<Vec<u8>, BodyError> {
     let mut frame = vec![COMMITMENT_MARKER, component_set(row)?];
-    commitment.write(&mut frame);
+    commitment.write_canonical(&mut frame);
     Ok(frame)
 }
 

@@ -15,7 +15,7 @@ use binary_jolt_verifier::{
     key::ProgramKey,
     program::ProgramMode,
     transcript::PreparedTranscript,
-    whir::{error::WhirError, params::ParameterSet, wire::WhirCommitment, WhirBits},
+    whir::{error::WhirError, params::ParameterSet, wire::WhirCommitment, WhirBits, WhirStaticKey},
 };
 use scheme::{verify_probe, ProbeBits};
 use std::error::Error;
@@ -45,11 +45,12 @@ impl BitsCommitmentDriver for ProbeDriver {
     fn commit_static<T: PreparedTranscript>(
         setup: &(),
         suite: HashSuite,
+        backend: u16,
         geometry: StaticGeometry,
         rows: &Arc<Vec<BitsRow>>,
         transcript: &mut T,
-    ) -> Result<(WhirCommitment, Self::StaticProverState), WhirError> {
-        WhirBits::commit_static(setup, suite, geometry, rows, transcript)
+    ) -> Result<(WhirStaticKey, Self::StaticProverState), WhirError> {
+        WhirBits::commit_static(setup, suite, backend, geometry, rows, transcript)
     }
 
     fn commit_trace<T: PreparedTranscript>(

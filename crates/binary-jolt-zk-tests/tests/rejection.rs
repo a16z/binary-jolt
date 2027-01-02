@@ -43,13 +43,12 @@ use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::verifier::{self as clear, ByteAdmission, Single, VerifyRequest};
 use binary_jolt_verifier::whir::error::WhirError;
+use binary_jolt_verifier::whir::{StaticSlot, WhirBits};
 use binary_jolt_zk_common::{ClearSends, EventId, Message, Sends, F128};
 use binary_jolt_zk_prover::{prove_changed, Changes, Seed, ZkDriver};
 use binary_jolt_zk_verifier::opening::OpeningError;
 use binary_jolt_zk_verifier::residual::{Grinds, Site};
-use binary_jolt_zk_verifier::{
-    verify, Context, EntryError, Front, ResidualError, StaticSlot, ZkBits,
-};
+use binary_jolt_zk_verifier::{verify, Context, EntryError, Front, ResidualError};
 use jolt_verifier::error::VerifierError;
 
 const ONE: F128 = F128::from_raw(1);
@@ -376,7 +375,7 @@ fn wire_classes(byte: u8) -> bool {
 fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     let backend = BinaryJoltBackend::optimized();
     let (mode, configuration) = (ProgramMode::Committed, Configuration::RV64I);
-    let fixture = Admission::fixture::<ZkBits>(configuration, mode);
+    let fixture = Admission::hiding_fixture(configuration, mode);
     let admit = |capacity| {
         let mut fields = fixture.selected_row().fields().clone();
         fields.continuation_scope = ContinuationScope::SingleAdvised;
@@ -441,10 +440,11 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     assert_eq!(short.1, long.1);
     let key = short.2.verifier().key().unwrap();
     let (digest, bytes) = (admission.selected_row().digest(), key.to_bytes());
-    let read =
-        |bytes: &[u8]| ProgramKey::<ZkBits>::from_bytes_descriptor(&(), digest, bytes, &admission);
+    let read = |bytes: &[u8]| {
+        ProgramKey::<WhirBits>::from_bytes_descriptor(&(), digest, bytes, &admission)
+    };
     assert_eq!(read(&bytes).unwrap().to_bytes(), bytes);
-    let slot = [&[1, 0xff, StaticSlot::SET][..], &key.static_key().root].concat();
+    let slot = [&[1, 0xff, StaticSlot::SET][..], key.static_key().root()].concat();
     let at = bytes.windows(35).position(|w| w == slot).unwrap();
     let mut bare = bytes.clone();
     bare[at] = 0;
@@ -495,7 +495,7 @@ fn kind_8_changed_auxiliary_rows_fail_at_the_joint_opening() {
 #[test]
 fn kind_8_forged_membership_mass_fails_at_the_joint_opening() {
     let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
-    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let admission = Admission::hiding_fixture(configuration, ProgramMode::Public);
     let calls: Vec<_> = (3..6)
         .map(|x| Call::MulMod(0, [x, 0, 0, 0], [5, 0, 0, 0]))
         .collect();

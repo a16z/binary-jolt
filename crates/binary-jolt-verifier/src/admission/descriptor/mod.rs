@@ -379,6 +379,14 @@ enum ZkProfile {
 
 include!("zk_generated.rs");
 
+/// The backend of every zero-knowledge row, which WHIR serves in its hiding mode.
+pub const HIDING_BACKEND: u16 = ZK_BACKEND;
+
+/// Whether `set` is a ZkWhir set, which admission pairs only with [`HIDING_BACKEND`].
+pub fn is_hiding_set(set: u8) -> bool {
+    ZK_SETS.iter().any(|&(id, _)| id == set)
+}
+
 /// Recognizes exactly the listed (backend, set) pairs: WHIR's baseline and registered
 /// sets, the TransparentBits baseline and the ZkWhir sets.
 fn supported_set(fields: &DescriptorFields) -> bool {
@@ -388,7 +396,7 @@ fn supported_set(fields: &DescriptorFields) -> bool {
     match fields.commitment_backend {
         1 => set == 1 || set == DEFAULT_SET_ID,
         2 => set == 1,
-        ZK_BACKEND => ZK_SETS.iter().any(|&(id, _)| id == set),
+        ZK_BACKEND => is_hiding_set(set),
         _ => false,
     }
 }

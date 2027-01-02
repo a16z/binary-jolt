@@ -472,7 +472,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     });
 }
 
-// keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and opens its session; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and opens its session; a RAM below the I/O region and a count above its enabled types fail first, and `WhirBits` opens a ZK context on the routed row but not on its clear twin
 #[test]
 fn bare_rv64i_opens_its_session() {
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
@@ -504,13 +504,13 @@ fn bare_rv64i_opens_its_session() {
     });
     let knobs = Knobs::default();
     let (statement, policy) = (&knobs.statement, knobs.policy);
-    for row in [&row, &clear] {
+    let backend = DomainError::Context("commitment backend");
+    for (row, refused) in [(&row, None), (&clear, Some(backend))] {
         let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
         let program = program(statement);
         let preprocessing = VerifierPreprocessing::<WhirBits>::public(program, (), &admission);
         let context = Context::new(&preprocessing, &row.digest(), statement, policy, 4);
-        let backend = DomainError::Context("commitment backend");
-        assert_eq!(context.err(), Some(backend));
+        assert_eq!(context.err(), refused);
     }
 }
 

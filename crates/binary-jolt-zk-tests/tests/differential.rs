@@ -68,6 +68,7 @@ use binary_jolt_verifier::verifier::{
 use binary_jolt_verifier::whir::lanes::{
     classes_allowance, crossing_pads, front_pads, keccak_pads, PACKING_FIELDS,
 };
+use binary_jolt_verifier::whir::{StaticSlot, WhirBits, WhirStaticKey};
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::DEGREE;
 use binary_jolt_zk_common::rows::Event;
@@ -79,7 +80,7 @@ use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     session, verify, Context, Counting, EntryError, Equation, Front, Opening, Recording,
-    ResidualError, ResidualProof, StaticSlot, ZkBits,
+    ResidualError, ResidualProof,
 };
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
@@ -654,9 +655,9 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert_eq!(key.metadata().geometry.packed_variables(), 6);
         let digest = admission.selected_row().digest();
         let read =
-            ProgramKey::<ZkBits>::from_bytes_descriptor(&(), digest, &key.to_bytes(), admission);
+            ProgramKey::<WhirBits>::from_bytes_descriptor(&(), digest, &key.to_bytes(), admission);
         assert_eq!(read.unwrap().to_bytes(), key.to_bytes());
-        let slot = [&[0, 0xff, StaticSlot::SET][..], &key.static_key().root].concat();
+        let slot = [&[0, 0xff, StaticSlot::SET][..], key.static_key().root()].concat();
         assert!(key.to_bytes().windows(35).any(|w| w == slot));
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
         verify(&proof, &context, verifier).unwrap();
@@ -683,14 +684,14 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         );
         assert!(opening, "{refused:?}");
         if configuration == Configuration::RV64I.with(Addon::Xkeccak) {
-            let admission = Admission::fixture::<ZkBits>(configuration, public);
+            let admission = Admission::hiding_fixture(configuration, public);
             let (calls, m) = ([Call::Keccak; 3], MBlock::Run(&[]));
             let trace = bigint_fixture::trace_calls_impl::<ZkDriver>;
             let keccak = trace(8, &calls, configuration, m, None, &admission);
             let _ = verified(&keccak.preprocessing, &keccak.statement, &keccak.witness, 7);
         }
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
-            let admission = Admission::fixture::<ZkBits>(configuration, public);
+            let admission = Admission::hiding_fixture(configuration, public);
             let guest = |stored, pairs, mode| {
                 let mut words = binary_fixture::guest_words(configuration);
                 words[2] = asm::addi(2, 0, stored);
@@ -707,7 +708,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
                 }
                 let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
                 let prepare = binary_fixture::prepare_elf_with_scheme::<ZkDriver>;
-                let admission = Admission::fixture::<ZkBits>(configuration, mode);
+                let admission = Admission::hiding_fixture(configuration, mode);
                 prepare(&elf, configuration, mode, &[], (), &admission)
             };
             let (seven, nine) = (guest(7, 3, public), guest(9, 3, public));
@@ -810,7 +811,7 @@ fn records_host(
     calls: &[Call],
     words: &[u32],
 ) -> (CrossingRecords, usize, Holds) {
-    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let admission = Admission::hiding_fixture(configuration, ProgramMode::Public);
     let m = MBlock::Run(words);
     let guest =
         bigint_fixture::trace_calls_impl::<ZkDriver>(8, calls, configuration, m, None, &admission);
@@ -1057,7 +1058,7 @@ fn public_front(
     configuration: Configuration,
     n_bc: usize,
     ram: usize,
-) -> (VerifierPreprocessing<ZkBits>, Statement) {
+) -> (VerifierPreprocessing<WhirBits>, Statement) {
     let memory_layout = MemoryLayout::try_new(&MemoryConfig {
         max_input_size: 8,
         max_output_size: 8,
@@ -1073,7 +1074,7 @@ fn public_front(
         memory_layout,
         ..JoltDevice::default()
     };
-    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let admission = Admission::hiding_fixture(configuration, ProgramMode::Public);
     let digest = admission.selected_row().digest();
     let profile = configuration.source_profile();
     let halt = decode_instruction(asm::jolt_success(), RAM_START_ADDRESS, false, &profile);
@@ -1202,7 +1203,7 @@ fn private_trace_carry_covers_the_front() {
 #[test]
 fn binary_fronts_overrunning_the_carry_are_refused() {
     fn front(
-        (verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement),
+        (verifier, statement): &(VerifierPreprocessing<WhirBits>, Statement),
         t: u32,
         [gf, zbc, load, store]: [u32; 4],
     ) -> Result<Front<'_>, EntryError> {
@@ -1227,14 +1228,14 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
         assert!(fits.is_none(), "t = {t}: {fits:?}");
     }
     let (verifier, statement) = public;
-    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Committed);
+    let admission = Admission::hiding_fixture(configuration, ProgramMode::Committed);
     let mut metadata = verifier.program().metadata().clone();
     metadata.geometry = StaticGeometry::new(20, 16).unwrap();
     let digest = admission.selected_row().digest();
-    let slot = StaticSlot {
+    let slot = WhirStaticKey::Hiding(StaticSlot {
         convention: None,
         root: [1; 32],
-    };
+    });
     let key = ProgramKey::new_descriptor(&(), digest, [0; 32], metadata, slot, &admission);
     let committed = VerifierPreprocessing::committed(key.unwrap(), (), &admission);
     let wide = public_front(configuration, 20, 31);
@@ -1265,7 +1266,7 @@ fn kind_8_proves_a_second_sheet() {
     words.push(asm::jolt_success());
     let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
     let mode = ProgramMode::Public;
-    let admission = Admission::fixture::<ZkBits>(configuration, mode);
+    let admission = Admission::hiding_fixture(configuration, mode);
     let memory = MemoryConfig {
         stack_size: 4096,
         heap_size: 1 << 22,
@@ -1291,7 +1292,7 @@ fn kind_8_proves_a_second_sheet() {
 #[test]
 fn kind_8_proves_xbigint_calls() {
     let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
-    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let admission = Admission::hiding_fixture(configuration, ProgramMode::Public);
     let backend = BinaryJoltBackend::optimized();
     let mul = |slot, x| Call::MulMod(slot, [x, 0, 0, 0], [5, 0, 0, 0]);
     let class =

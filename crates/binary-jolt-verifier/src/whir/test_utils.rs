@@ -1,6 +1,6 @@
 //! Full-proof adapters for explicitly selected WHIR test schedules.
 
-use super::{join::CommittedEvidence, WhirBits, WhirStaticState, WhirVerifierState};
+use super::{join::CommittedEvidence, WhirBits, WhirStaticKey, WhirStaticState, WhirVerifierState};
 use crate::admission::{wire_bound::BackendWireBound, AdmissionError};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::GrindBits;
@@ -117,12 +117,12 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentScheme
     type VerifierState = WhirVerifierState;
     type OpeningProof = WhirOpeningProof;
     type Error = WhirError;
-    type StaticKey = WhirCommitment;
+    type StaticKey = WhirStaticKey;
     type StaticState = WhirStaticState;
     type StaticOpeningProof = StaticOpeningProof;
     type CommittedOpeningProof = CommittedOpeningProof;
 
-    const BACKEND_ID: Option<u16> = WhirBits::BACKEND_ID;
+    const BACKENDS: &'static [u16] = &[1];
 
     fn read_stream_commitment(
         stream: &mut Stream<'_>,
@@ -341,7 +341,7 @@ impl<const JOIN: bool, const LOW_GRIND: bool> BitsCommitmentScheme
         setup: &(),
         suite: HashSuite,
         geometry: StaticGeometry,
-        key: &WhirCommitment,
+        key: &WhirStaticKey,
         transcript: &mut T,
     ) -> Result<WhirStaticState, WhirError> {
         WhirBits::verify_static_commit(setup, suite, geometry, key, transcript)
