@@ -47,9 +47,17 @@ fn staged_single_chunk_role_and_index_replays_have_typed_failures() {
         let fixture = Fixture::new(RV64IM, mode, 10, 3);
         let p = &fixture.preprocessing;
         let run = fixture.run(3);
-        // The First proof fits a Single proof's byte bound, so the role mismatch reaches the prime.
         let error = verify_single(p, &fixture.statement, &run.chunks[0].proof).unwrap_err();
-        assert_grind_failed(&error, &format!("First offered as Single in {mode:?}"));
+        assert!(
+            matches!(
+                error,
+                BinaryJoltVerifierError::Wire {
+                    at: 0,
+                    error: ProofDecodeError::Length
+                }
+            ),
+            "First offered as Single in {mode:?}: {error:?}"
+        );
         let header = run.header(1);
         let state = |statement: &Statement| {
             let checked = CheckedInputs::of_record_header(

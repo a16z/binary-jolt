@@ -175,14 +175,14 @@ const EPOCH_5: &[(usize, u8, &str, &str)] = &[
     (
         6,
         3,
-        "8e8e05d3180e6dbb47aee2e24402b8b92de5633cf67a01695f0bafa31205dca6",
-        "eca84e0f281a9ac51b51cc9b1cf9479753192b8099384e0e81bfa46e3e7ee9fe",
+        "82632f5248292362a8b94887acb66e545ce1287ef2c41e11dbf25385f32c7f49",
+        "12ef0e8ef5a21857519c9b9ccefa39e94b8ed53dd58bd5a27f6aef022dd4a366",
     ),
     (
         6,
         4,
-        "2723b715af4addcb8bc579cd3a2052dc8b8474ed25fdc953107371ac6ab9c624",
-        "847cdd6c34b73f3a2b10aaf0bf78290af0e93c2e453c5241390c94f652aaf407",
+        "fbe7ccc6b82de279c0d1e91d2d355bb02a8bbbe282a8dc7ddb64199a7f149c3e",
+        "103b3cd0eda6b544b3561e54132bdb75847dd8a7829693cd8cfdaf48370e4978",
     ),
     (
         6,
@@ -313,14 +313,14 @@ const EPOCH_5: &[(usize, u8, &str, &str)] = &[
     (
         15,
         1,
-        "a97d50b4a59470069f9b518a148aca4bb20588e93ca558ad78dc5201dc566038",
-        "f5c28b274149db7b76e7393366d9f466b3a986b0e26e51a0e37b7345567903a1",
+        "a08ffaab9622a7b8b3856eb1b6df19a6ce5c17342764d69419612868b8c039c5",
+        "0bf53bcba4718b00fe78ff76b2113f7514a7bb0ccd2fba1dfe30cd97950d1b71",
     ),
     (
         16,
         5,
-        "1b63c32062bab0452d38119c8d41b74fbac543a0cc114cb320a830a938719e85",
-        "d23b5a9679e9b3558f2166e5132d3ffa9c5d89d5a41494aa54d37a039b96f4d6",
+        "e8c3cded048dbe756fd9696dbb26ccde279e6a5a6add5c49e770ca85203382df",
+        "b19b2965ef18d5afc1d5cf86f64d7af8d132612c0cca0c7fb6e8925dbe49f148",
     ),
     (
         16,
