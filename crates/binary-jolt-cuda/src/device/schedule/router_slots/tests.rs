@@ -93,13 +93,13 @@ fn case(configuration: Configuration) -> Case {
     let batch =
         RouterSlotsBatchSumchecks::new((0..6).map(field).collect(), r_1.clone(), routes, layout)
             .unwrap();
+    let columns = TraceLayout::new(layout);
     let device = {
-        use super::program::MAX_TRACE_WORDS;
         use binary_jolt_verifier::ids::Router;
 
         let mut state = state;
         let cycles = witness.cycle_count();
-        let mut words: Vec<_> = (0..MAX_TRACE_WORDS)
+        let mut words: Vec<_> = (0..columns.trace_words())
             .map(|_| Vec::with_capacity(cycles))
             .collect();
         let mut index = Vec::with_capacity(cycles);
@@ -163,7 +163,6 @@ fn case(configuration: Configuration) -> Case {
             rows: witness.bits().as_flattened().to_vec(),
         }
     };
-    let columns = TraceLayout::new(layout);
     let program = FoldProgram::new(&shapes, &columns, &**trace.view(), bytecode).unwrap();
     let challenges = batch.draw_challenges(&mut tape()).unwrap();
     let inputs = RouterSlotsBatchInputClaims {
@@ -204,7 +203,6 @@ mod device {
     use jolt_poly::UnivariatePoly;
     use jolt_sumcheck::ProveRounds;
 
-    use super::super::program::MAX_TRACE_WORDS;
     use super::*;
     use crate::device::expand::{ExpandCapacity, ExpandedTrace, TraceOrigin, TraceRows};
     use crate::device::schedule::TailMode;
@@ -298,24 +296,18 @@ mod device {
             case.program.clone(),
         )
         .unwrap();
+        shape
+            .expand(ExpandCapacity::for_trace(
+                u32::from(LOG_T),
+                case.device.layout.configuration().zicclsm(),
+                case.device.bytecode.len(),
+            ))
+            .unwrap();
         (shape, job)
     }
 
-    fn run_job_modes(
-        case: &Case,
-        configuration: Configuration,
-        values: &Values,
-    ) -> [(TailMode, Run); 2] {
-        let (mut shape, job) = job_shape(case);
-        let cycles = case.device.index.len();
-        shape
-            .expand(ExpandCapacity {
-                zicclsm: configuration.zicclsm(),
-                bytecode_rows: case.device.bytecode.len(),
-                tape: cycles,
-                patches: cycles * MAX_TRACE_WORDS,
-            })
-            .unwrap();
+    fn run_job_modes(case: &Case, values: &Values) -> [(TailMode, Run); 2] {
+        let (shape, job) = job_shape(case);
         let backend = CudaBackend::new(0, &shape).unwrap();
         let session = backend.session(&shape).unwrap();
         let ctx = session.context();
@@ -389,7 +381,7 @@ mod device {
                 .unwrap()
             };
             let expected_claim = replay_claim(&host);
-            for (mode, run) in run_job_modes(&case, configuration, &values) {
+            for (mode, run) in run_job_modes(&case, &values) {
                 assert_eq!(run, host, "{configuration:?} {mode:?}");
                 assert_eq!(
                     replay_claim(&run),
