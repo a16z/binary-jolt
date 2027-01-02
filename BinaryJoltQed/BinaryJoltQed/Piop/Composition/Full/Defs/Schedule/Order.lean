@@ -301,11 +301,11 @@ inductive Stage
   | bigintFront
   /-- Xbigint's registration: one record point per class, then the gather coefficients. Runs
   when the header reserves an Xbigint class.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-167`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-166`
   (`RegisteredBigint::with_masses`) -/
   | bigintRegistration
   /-- The Keccak GKR chain, alone. Runs with Keccak records, unless the chain shares ticks with
-  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:173-180`
+  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:172-180`
   (`verify_native_stream`) -/
   | keccakNative
   /-- The coefficients of Keccak's two RAM gathers. Runs with Keccak records.

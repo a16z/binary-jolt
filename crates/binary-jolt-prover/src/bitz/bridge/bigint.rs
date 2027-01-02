@@ -19,6 +19,7 @@ use crate::state::{
 };
 use binary_jolt_arith::family::capacity::Reservation;
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
+use binary_jolt_transcript::event::EventId;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
     increment_claim, membership_points, owns_tag, BigintBridgeProof, BigintCycleValues,
@@ -36,7 +37,9 @@ use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorChallenges;
-use binary_jolt_verifier::stages::memory::records::activate_bigint;
+use binary_jolt_verifier::stages::memory::records::{
+    activate_bigint, membership_event, neutral_event,
+};
 use binary_jolt_verifier::stages::reduce::cycles::{
     bits_reduction::BitsColumnClaim, family::TensorClaim,
 };
@@ -264,8 +267,9 @@ struct HostColumns {
     fetched: Vec<SourceColumn>,
 }
 
-/// Sends the membership masses and returns what the proof carries.
-type MassSend<'a> = &'a mut dyn FnMut(&[F128]) -> Vec<F128>;
+/// Sends the membership masses or the neutral-word corrections under their event and returns
+/// what the proof carries.
+pub(crate) type MassSend<'a> = &'a mut dyn FnMut(&EventId<'static>, &[F128]) -> Vec<F128>;
 
 impl Run {
     fn pointers(
@@ -345,23 +349,44 @@ impl Run {
         }
         let taus = membership_points(placement, (&mut *transcript, vectors))?;
         let mut masses = None;
-        if let Some(send) = send {
+        let mut send = send;
+        if let Some(send) = send.as_mut() {
             let sums = placement.classes().iter().zip(&taus);
             let sums = sums.map(|(placed, tau)| prefix_mass(tau, placed.live() as usize));
             let sums = sums
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(BinaryJoltVerifierError::from)?;
-            absorb_send(transcript, &send(&sums));
+            absorb_send(transcript, &send(&membership_event(sums.len()), &sums));
             masses = Some(sums);
         }
         let endpoints = &leaves.bigint_native;
-        let registered = RegisteredBigint::with_masses(
+        let mut registered = RegisteredBigint::with_masses(
             &ClearDomain,
             placement,
             endpoints,
             (taus, masses.as_deref()),
             transcript,
         )?;
+        if let Some(send) = send {
+            let corrections = registered.neutral_gathers(placement);
+            let corrections = corrections.map_err(BinaryJoltVerifierError::from)?;
+            let live = |ordinal| {
+                let mut classes = placement.classes().iter();
+                classes
+                    .find(|c| c.ordinal() == ordinal)
+                    .map_or(0, |c| c.live())
+            };
+            let nus = corrections.iter().map(|c| c.prefix_value(live));
+            let nus = nus.collect::<Result<Vec<_>, _>>();
+            let nus = nus.map_err(BinaryJoltVerifierError::from)?;
+            if !nus.is_empty() {
+                absorb_send(transcript, &send(&neutral_event(nus.len()), &nus));
+            }
+            for (correction, nu) in corrections.iter().zip(&nus) {
+                (registered.correct_neutral(&ClearDomain, correction, nu))
+                    .map_err(BinaryJoltVerifierError::from)?;
+            }
+        }
         Ok(Self {
             registered,
             source,

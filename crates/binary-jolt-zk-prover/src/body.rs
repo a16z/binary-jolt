@@ -11,8 +11,8 @@ use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
 use crate::pads::{integer_pads, pads, CommitAuxiliary, Masks, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
-use binary_jolt_arith::family::capacity::{RecordEntry, RecordType};
-use binary_jolt_arith::integer::bigint::BigintClass;
+use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
+use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::FamilyKind;
 use binary_jolt_pcs::commit::{commit_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
@@ -87,9 +87,8 @@ pub enum BodyError {
     /// The private cells or trace rows overrun the row's trace schedule.
     #[error("the private layout overruns the trace schedule")]
     Layout,
-    /// An Xgf128, Zbc, M or InvMod class holds fewer live records than its capacity.
-    /// Xgf128 and Zbc have no neutral record yet, M has no committed activity, and an
-    /// InvMod neutral record's nonzero words reach its BitZ endpoints
+    /// An Xgf128, Zbc or M class holds fewer live records than its capacity. Xgf128 and Zbc
+    /// have no neutral record yet, and M has no committed activity
     /// (`specs/zk-hidden-shape.md`, "Public weights and hidden products").
     #[error("class {class} holds {live} live records under capacity {capacity}")]
     DeadRecords { class: u8, live: u32, capacity: u32 },
@@ -361,12 +360,6 @@ pub fn prove_changed<S: Sends<F128>>(
     );
     let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
     let filled = |e: &&RecordEntry| {
-        if let RecordType::Bigint(flavour) = e.ty() {
-            let neutral = BigintClass::new(flavour).dummy();
-            let (words, advice) = (neutral.logical_words(), neutral.advice_words().len());
-            let mut endpoints = words.iter().take(words.len() - advice);
-            return endpoints.any(|&word| word != 0);
-        }
         matches!(
             e.ty().family(),
             FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply | FamilyKind::IntegerM
@@ -411,7 +404,14 @@ pub fn prove_changed<S: Sends<F128>>(
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
     let code = (witness.layout(), witness.bytecode().as_ref());
     let classes = crossing_records(&checked, code, witness.bits())?;
-    let layout = (shape.0.get().into(), n_bc, front.integer_bits());
+    let layout = (
+        shape.0.get().into(),
+        n_bc,
+        (front.integer_bits(), front.m_activity_bits()),
+    );
+    let placement = checked.families().integer_placement();
+    let placement = placement.filter(|_| front.m_activity_bits() > 0);
+    let active = placement.map_or_else(Vec::new, |p| live_m_ranks(p, records));
     let endpoint = endpoint_bits(&checked)?;
     let event = EventId {
         stage: "shape",
@@ -436,6 +436,7 @@ pub fn prove_changed<S: Sends<F128>>(
             head,
             &classes,
             hidden.as_ref().map(|h| (h.capacity(), h.length())),
+            &active,
         ),
         (&plan, front.integer_pads()),
         &mut stream,
@@ -545,13 +546,15 @@ struct Secrets<'s> {
 /// `head`, the endpoint bits `f, h` and the stall column, then the Classes
 /// range of the crossing records, and on an advised genesis of `A` bytes with
 /// `length` of them the prefix column `z_x = [x < length]`. The bits of the
-/// integer pads of `shape` follow, bit `j` of pad `i` at `i (b+136) + j`.
+/// integer pads of `shape` follow, bit `j` of pad `i` at `i (b+136) + j`, and
+/// after those `m_activity` M activity bits, set at the `active` M ranks.
 fn secrets<'s>(
-    (log_T, n_bc, integer): (u32, usize, u64),
-    (head, classes, prefix): (
+    (log_T, n_bc, (integer, m_activity)): (u32, usize, (u64, u64)),
+    (head, classes, prefix, active): (
         impl Iterator<Item = bool>,
         &CrossingRecords,
         Option<(u64, u64)>,
+        &[u64],
     ),
     (plan, shape): (&Plan, Option<&IntegerPads>),
     stream: &mut Session<'s>,
@@ -562,7 +565,7 @@ fn secrets<'s>(
     let masks = masks.transpose()?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
-    let W = shape_cells(log_T, n_bc, A, integer).ok_or(BodyError::Layout)?;
+    let W = shape_cells(log_T, n_bc, A, (integer, m_activity)).ok_or(BodyError::Layout)?;
     let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
@@ -570,8 +573,16 @@ fn secrets<'s>(
     let on = bits.filter(|&(_, on)| on).map(|(i, _)| i);
     let masked = shape.zip(masks.as_deref()).map(|(s, p)| s.set_bits(p));
     let at = |[bit, _]: [usize; 2]| z + A as usize + bit;
+    let integer_bits = integer as usize;
     let integer = masked.into_iter().flatten().map(at);
-    for bit in on.chain((0..length as usize).map(|x| z + x)).chain(integer) {
+    let m = active
+        .iter()
+        .map(|&rank| z + A as usize + integer_bits + rank as usize);
+    for bit in on
+        .chain((0..length as usize).map(|x| z + x))
+        .chain(integer)
+        .chain(m)
+    {
         *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
     }
     carry.extend([&pads[..], &cells, &tree.bridge()?].concat());
@@ -582,6 +593,23 @@ fn secrets<'s>(
         carry,
         integer: masks,
     })
+}
+
+/// The global ranks of the live M records under `placement`: rank `s + j` of a
+/// tile of opcode `o` at global start `s` and local start `l` is live when
+/// `l + j` is below the live count of `o` in `records`.
+fn live_m_ranks(placement: &RecordPlacement, records: &RecordEntries) -> Vec<u64> {
+    let live = |op| {
+        let entry = records.iter().find(|e| e.ty() == RecordType::M(op));
+        entry.and_then(|e| e.count()).map_or(0, u64::from)
+    };
+    let tiles = placement.tiles().iter();
+    tiles
+        .flat_map(|t| {
+            let n = live(t.class_id).saturating_sub(t.local_start);
+            (0..n.min(1 << t.log_size)).map(move |j| t.global_start + j)
+        })
+        .collect()
 }
 
 /// Commits `advice` privately on its advice `schedule` in the advice session of

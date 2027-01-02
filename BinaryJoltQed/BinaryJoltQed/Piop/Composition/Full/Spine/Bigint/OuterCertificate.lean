@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.KeepsData
 
 Before `spartan.outer` the verifier runs the Xbigint front where the shape has one, then, where
 the family has records, the advice claims' check and the registration's two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126` to `:167`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126` to `:166`).
 This file composes their certificates along `BigintParts.outerExchange`: the front's
 (`BigintParts.front_checked`), the check's (`BigintParts.checked_check`) and the registration's
 (`BigintParts.registration_checkedAt_rows`). The front hands on the truth of its native

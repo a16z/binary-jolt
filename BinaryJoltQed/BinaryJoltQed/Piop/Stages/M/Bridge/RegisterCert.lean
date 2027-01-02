@@ -147,8 +147,8 @@ $$G_j = \sum_{e \to j} c_e\,v_e,$$
 the sum over the registered claims $e$ of source $j$ (`gatherValue`): the endpoint claims with
 their values $v_e$, then the `Advice` and `Imm` membership claims with the values that $\tau$
 determines (`registeredValue`). It keeps the committed data.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134` (`RegisteredCoverage::register`)
-and `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:106-185` (`RegisteredCoverage::register`)
+and `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:73-122` (`combine_gathers`) -/
 theorem eval_registerInteger (x : I) (d : O.Data) (τ : Fin view.logRecords → F128)
     (c : Fin (view.endpointCount + 2) → F128) :
     ((registerIntegerStage view claimsOf).script x).eval d

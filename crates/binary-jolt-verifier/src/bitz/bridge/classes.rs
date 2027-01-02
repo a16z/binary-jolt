@@ -5,12 +5,14 @@ use super::failure;
 #[cfg(feature = "prover")]
 use super::gather::SourceIndex;
 use super::weights::{prefix_mass, weighted_tile_mass, Omega, OmegaTensor};
+use crate::domain::ActivityRuns;
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseSite, VectorChallenges};
-use crate::points::eq_index;
+use crate::points::{activity_runs, eq_index};
 use binary_jolt_arith::family::capacity::{ranges, Declared, RecordEntries, RecordType};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::integer::placement::RecordPlacement;
+use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{FamilyKind, Mode};
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
@@ -22,11 +24,14 @@ pub(crate) fn draw_membership<T: FieldTranscript<F128>>(
     placement: &RecordPlacement,
     log_records: u32,
     (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-) -> Result<[VirtualBitClaim; 2], BinaryJoltVerifierError> {
+) -> Result<MembershipPoint, BinaryJoltVerifierError> {
     let tau = vectors.phase(transcript, PhaseSite::Membership, |draws| {
         draws.point_scalars(log_records as usize)
     })?;
-    Ok(membership_at(placement, &tau)?)
+    Ok(MembershipPoint {
+        claims: membership_at(placement, &tau)?,
+        tau,
+    })
 }
 
 fn membership_at(
@@ -212,6 +217,54 @@ impl<'a> Membership<'a> {
             windows,
         }))
     }
+}
+
+/// The M membership point `τ` and the public Advice and Imm claims at it.
+pub struct MembershipPoint {
+    pub(crate) claims: [VirtualBitClaim; 2],
+    tau: Vec<F128>,
+}
+
+impl MembershipPoint {
+    /// The runs of the M activity range that give `μ_A = Σ_(i<S_M) eq(τ,i) a_i`, one per span
+    /// of `ranges(S_M)`, and `μ_I = Σ_(i<S_M) K(i) eq(τ,i) a_i`, one per capacity tile scaled by
+    /// its instruction code `K` (`specs/zk-hidden-shape.md`, "M checks in the record reduction").
+    pub fn runs(&self, placement: &RecordPlacement) -> Result<[ActivityRuns; 2], VerifierError> {
+        let spans = ranges(placement.live()).map(|(first, log)| (first, first, log));
+        let advice = activity_runs(&self.tau, spans).map_err(|e| failure(e.to_string()))?;
+        let mut imm = self.tile_runs(placement)?;
+        for ((_, _, scale), tile) in imm.iter_mut().zip(placement.tiles()) {
+            *scale *= code(tile.class_id);
+        }
+        Ok([advice, imm])
+    }
+
+    /// The masses `[μ_A, μ_I]` of an activity that is one exactly on the first `live(o)`
+    /// ranks of each opcode `o`'s tiles.
+    pub fn masses(
+        &self,
+        placement: &RecordPlacement,
+        live: impl Fn(MOpcode) -> u64,
+    ) -> Result<[F128; 2], VerifierError> {
+        let runs = self.tile_runs(placement)?;
+        let mut tiles = runs.iter().zip(placement.tiles());
+        tiles.try_fold([F128::default(); 2], |[a, i], ((_, point, scale), tile)| {
+            let count = live(tile.class_id).saturating_sub(tile.local_start);
+            let mass = *scale * prefix_mass(point, count.min(1 << tile.log_size) as usize)?;
+            Ok([a + mass, i + mass * code(tile.class_id)])
+        })
+    }
+
+    /// One unscaled run per capacity tile.
+    fn tile_runs(&self, placement: &RecordPlacement) -> Result<ActivityRuns, VerifierError> {
+        let tiles = placement.tiles().iter();
+        let spans = tiles.map(|t| (t.global_start, t.global_start, t.log_size));
+        activity_runs(&self.tau, spans).map_err(|e| failure(e.to_string()))
+    }
+}
+
+fn code(op: MOpcode) -> F128 {
+    F128::from_raw(u128::from(Mode::Mul(op).code()))
 }
 
 #[cfg(test)]

@@ -50,7 +50,7 @@ use binary_jolt_verifier::{
     verifier::{replay_bound_stages_in, TraceCommitment},
     whir::{
         error::WhirError,
-        lanes::{classes_allowance, PrivateJoin},
+        lanes::{classes_allowance, m_activity_allowance, PrivateJoin},
         params::{Schedule, OOD_SAMPLES},
         verify::{JointClaim, PrivateTrace, SourceWeight},
         WhirStaticState, WhirVerifierState,
@@ -619,6 +619,11 @@ impl<'s> Front<'s> {
         self.checked.integer_pad_bits()
     }
 
+    /// `S_M`, the M activity bits that the trace stores after the integer pad bits.
+    pub fn m_activity_bits(&self) -> u64 {
+        self.checked.m_activity_bits()
+    }
+
     /// The integer pads of the prime sends, on a schedule with M.
     pub fn integer_pads(&self) -> Option<&IntegerPads> {
         self.checked.integer_pads()
@@ -662,7 +667,18 @@ impl<'s> Front<'s> {
         let sheets = u32::try_from(sheets).map_err(|_| OpeningError::Layout)?;
         let t = checked.trace_exponent().get().into();
         let (n_bc, integer) = (checked.log_K_bytecode(), self.integer_bits());
-        let shape = (t, sheets, n_bc, self.capacity(), integer);
+        let allowance = m_activity_allowance(t).ok_or(OpeningError::Layout)?;
+        if self.m_activity_bits() > allowance {
+            return Err(OpeningError::Layout);
+        }
+        let shape = (
+            t,
+            sheets,
+            n_bc,
+            self.capacity(),
+            integer,
+            self.m_activity_bits(),
+        );
         let at = Coordinates::new(&self.schedule, shape, private)?;
         let Some((source, hiding)) = hiding(checked) else {
             return Ok(at);

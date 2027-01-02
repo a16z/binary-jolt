@@ -10,7 +10,7 @@ count. The pointer exists exactly when some opcode has a positive capacity
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`), and the live counts bind later
 (`crates/binary-jolt-verifier/src/statement/integer.rs:37-51`). With a
 pointer, `read_coverage` reads one contribution
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`), and `prepare` draws the
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:188-208`), and `prepare` draws the
 pointer certificate (lines 159-191) whatever the live count. A reserved table whose live prefix is
 empty therefore runs the ordinary pointer checks, `M.postCyclesMStage` on `M.bridgeRecordView`.
 
@@ -25,7 +25,7 @@ $r$ the number of column reads: $(m + 2 + [r > 0])/|F|$ for a reserved table, wh
 count (`M.bridgeRecordView_errBound`), and zero without kept M coverage
 (`M.absentPostCyclesStage_errBound`). A configuration with M and no reserved rank takes the
 zero-error path: Rust drops its coverage
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-383`) and runs the absent
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:375-392`) and runs the absent
 check (`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-783`). The error
 $[r > 0]/|F|$ of `M.EmptyView.emptyPostCyclesMStage_errBound` belongs to a model in which such a
 configuration keeps its coverage, a path Rust never takes.

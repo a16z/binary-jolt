@@ -988,6 +988,15 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         (self.admitted_registration.as_ref()).is_some_and(RegistrationDescriptor::is_zero_knowledge)
     }
 
+    /// `S_M`, the M activity bits that a zero-knowledge private trace stores
+    /// after its integer pad bits, one per reserved rank of the M table
+    /// (`specs/zk-hidden-shape.md`, "The M activity range").
+    pub fn m_activity_bits(&self) -> u64 {
+        let placement = self.families.integer_placement();
+        let placement = placement.filter(|p| self.is_zero_knowledge() && p.pointer().is_some());
+        placement.map_or(0, RecordPlacement::live)
+    }
+
     /// The family descriptor `commit` binds, with the validated exponents.
     pub fn families(&self) -> &FamilyDescriptor {
         &self.families

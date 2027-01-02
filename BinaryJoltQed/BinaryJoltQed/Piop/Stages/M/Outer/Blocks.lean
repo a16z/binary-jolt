@@ -14,7 +14,7 @@ of the sparse sources of the integer development (`blockRecords_eq_sparse`).
 The steps of the prologue visit the class blocks of the layout, one per reserved opcode, and,
 within a block, the comparison, the decoder and the sign extension that the opcode's class has
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-825`), then the auxiliary coefficients
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:437-449`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:446-458`).
 
 ## Main definitions
 
@@ -162,7 +162,7 @@ abbrev sparsePrologue :
 
 /-- **The draw of `γ` of RV64IM**, after the sparse prologue: the coefficients of the front's
 auxiliary claims over the committed payload, beside the claims `Carry`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:423-445` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:432-454` -/
 abbrev auxDraw (Carry : WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)) →
       ctx.front.extended.Data → Prop) :
     Stage ctx.front.extended (WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps inputOf)))

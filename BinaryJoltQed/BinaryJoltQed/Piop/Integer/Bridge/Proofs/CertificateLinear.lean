@@ -13,7 +13,7 @@ stored indicator by one padding coefficient
 reflected reads $D_u$ and $M_u$ use no coefficient. So the residual is a dot product of the
 coefficient vector with a vector that depends on the record, the data and the cycle point only.
 The draw of the coefficients in the pointer certificate phase relies on this
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:189-190`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:241-242`).
 
 ## Main results
 

@@ -135,7 +135,9 @@ impl PortFamily {
     /// at zero under private activity: the base in `PortBounds`, then per
     /// increment word `LinkWeights`'s `[ℓ < 1]` and whole-lane terms. Only a
     /// straddle family has record-only members that read a neutral record; an
-    /// Xbigint family gates every member by its activity.
+    /// Xbigint family gates every member except `PortOneHot` by its activity,
+    /// and `PortOneHot` reads only the bases and padding, which a neutral
+    /// record keeps well-formed.
     fn neutral_etas(&self) -> usize {
         match &self.selector {
             Selector::Tiles(tiles) if tiles.activity() && self.lowering.straddle_family().is_some() => {

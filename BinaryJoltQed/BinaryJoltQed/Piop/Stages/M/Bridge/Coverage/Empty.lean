@@ -10,7 +10,7 @@ exists exactly when some opcode has a positive capacity
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). This file models the case of a
 configuration with M whose coverage is kept but whose placement has no pointer. **Rust never takes
 this path.** It keeps the registered coverage only when the statement has integer records
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-383`), and it builds the read
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:375-392`), and it builds the read
 plan only from kept coverage (`crates/binary-jolt-verifier/src/verifier/lanes.rs:702-705`); a
 placement without a pointer has no integer records, so the verifier drops the coverage and runs the
 check of `M.absentPostCyclesStage` (`M/Bridge/Coverage/Absent.lean`) instead. Composing that
@@ -21,14 +21,14 @@ table with no live record has a pointer and runs the ordinary pointer checks
 (`M/Bridge/Coverage/Absent.lean`). On the modelled path the verifier
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-774`)
 1. reads no coverage contribution: `read_coverage` reads a vector of length zero and binds no
-   event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`). `check_coverage`
+   event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:188-208`). `check_coverage`
    takes $\mathrm{count}_M = 0$ and checks the advice coverage equation, $0$ plus the rest of the
    advice residual equals zero, and absorbs nothing
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`). Without a pointer
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:314-332`). Without a pointer
    `router.cycles` sends $\mathrm{Advice}(r_3)$ only for another family
    (`crates/binary-jolt-verifier/src/proof/router_cycle.rs:100-110`, `mul` is false);
 2. draws no pointer certificate vector and returns no record reduction, so `memory.bytecode`
-   hosts no M record member (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:172-174`);
+   hosts no M record member (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:224-226`);
 3. still draws one coefficient $\gamma_k$ per read of the read plan and hands
    $\sum_k \gamma_k\,\mathrm{read}_k$ to `reduce.cycles`
    (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`,

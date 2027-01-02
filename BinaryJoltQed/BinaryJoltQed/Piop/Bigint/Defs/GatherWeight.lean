@@ -9,8 +9,9 @@ says which tensors the verifier registers, so the membership weight is no longer
 
 ## What Rust registers
 
-`RegisteredBigint::with_masses` draws one registration point $\tau$ per class in the
-`BigintRegistration` phase. For each class it builds two weights with `membership_weights`:
+`membership_points` (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:195-202`) draws one
+registration point $\tau$ per class in the `BigintRegistration` phase, and
+`RegisteredBigint::with_masses` registers the calls at those points. For each class it builds two weights with `membership_weights`:
 $\mathrm{eq}(\tau, i)\, \mathrm{eq}(0, b)$ for the `Advice` source and
 $\mathrm{eq}(\tau, i)\, X^b$ for the `Imm` source. Here $i$ is a record and $b$ a word bit.
 It pushes the claimed values $\ell(\tau)$ and $c\, \ell(\tau)$, for the live mass $\ell$ and the

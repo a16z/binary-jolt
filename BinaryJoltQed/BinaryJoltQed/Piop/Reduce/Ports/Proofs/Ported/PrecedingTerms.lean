@@ -85,7 +85,7 @@ theorem precedingTermsAgree_of_own (contracts : PortId → PortFamilyContract O 
 /-- **The integer record member reads only its own outputs.** Its terminal is its summand at its
 point when its opened reads are honest.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:345-366` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:397-418` -/
 theorem integerRecord_ownTerminalLaw {view : Integer.Bridge.BridgeView O}
     (certificate : Integer.Bridge.PointerCertificateView view)
     (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) →

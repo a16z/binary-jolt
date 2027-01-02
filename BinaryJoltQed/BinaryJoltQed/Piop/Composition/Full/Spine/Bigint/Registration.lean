@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 
 With Xbigint records in the proof, the verifier runs two parts of the Xbigint add-on right after
 the arithmetic front, in the host stage of the Xbigint registration
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:153-171`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:153-170`).
 
 1. **Advice claims.** The verifier derives one tensor claim per Xbigint advice endpoint of the
    front, from the front's normalized values and the committed placement

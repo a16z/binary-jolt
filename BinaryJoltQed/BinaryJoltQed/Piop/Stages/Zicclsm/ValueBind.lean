@@ -57,7 +57,7 @@ reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor cla
 * `straddle.rs:179-255` (`ValuePoint::register`): the sum check (lines 188-196), the fields
   absorbed (line 197), the store increment kept as `delta_claim` (lines 200-209), the draw of
   $(\lambda, \mathrm{lo}, \mathrm{hi})$ (lines 222-225), $\lambda v_0$ added to the trace gather
-  (`MixedClaim::register_with`, `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:63`) and
+  (`MixedClaim::register_with`, `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:64`) and
   $\mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the RAM gather (lines 236-241).
 * `crates/binary-jolt-verifier/src/stages/engine/prefix.rs:107-110`: `router.slots` adds
   $\alpha G_j$ for every gather $G_j$.

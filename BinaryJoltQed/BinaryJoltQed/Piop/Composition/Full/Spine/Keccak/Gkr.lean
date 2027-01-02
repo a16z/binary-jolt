@@ -38,7 +38,7 @@ The native exchange is `KeccakParts.native` (`Slots.lean`), the chain `nativeCha
 (`Chain.lean`) on the host's data. Rust's native chain is
 `KeccakChain::verify_native_stream`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
-called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:173-180`), then
+called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:172-180`), then
 `register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:181`). Its GKR
 segment is `gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
 `gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the whole
