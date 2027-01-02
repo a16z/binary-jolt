@@ -247,7 +247,7 @@ struct PendingPlan {
 pub(super) struct Streaming<'a> {
     session: &'a ReleaseStream<'a>,
     trace: TraceExponent,
-    exec_programs: ExecProgramCache,
+    exec_programs: Arc<ExecProgramCache>,
     first: Mutex<Option<PendingPlan>>,
     #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     hold_plan_until_assemble: bool,
@@ -260,7 +260,7 @@ impl<'a> Streaming<'a> {
         Self {
             session,
             trace,
-            exec_programs: ExecProgramCache::default(),
+            exec_programs: Arc::default(),
             first: Mutex::new(None),
             #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
             hold_plan_until_assemble: HOLD_PLAN_UNTIL_ASSEMBLE.get(),
@@ -359,9 +359,8 @@ impl CutPlanner for Streaming<'_> {
                     .unwrap_or_else(|_| Err("chunk assembly panicked".into()));
                 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
                 drop(pending.release);
-                let plan = pending
-                    .result
-                    .recv()
+                let plan = tracing::info_span!("continuation.cut.join_plan", chunk = index)
+                    .in_scope(|| pending.result.recv())
                     .map_err(|_| "cut planning thread panicked")??;
                 return Ok((plan, witness?));
             }
@@ -500,13 +499,14 @@ pub(super) fn run_prestarted_scout(
     input: PrestartedScoutInput<'_>,
     send: SyncSender<PlannedChunk>,
 ) -> StreamResult<()> {
-    run_prestarted_scout_checked(input, send, None).0
+    run_prestarted_scout_checked(input, send, None, &ExecProgramCache::default()).0
 }
 
-pub(super) fn run_prestarted_scout_checked(
+fn run_prestarted_scout_checked(
     input: PrestartedScoutInput<'_>,
     send: SyncSender<PlannedChunk>,
     counters: Option<&BaseCounters>,
+    programs: &ExecProgramCache,
 ) -> (StreamResult<()>, Option<&'static str>) {
     let PrestartedScoutInput {
         scout: scout_ref,
@@ -524,22 +524,33 @@ pub(super) fn run_prestarted_scout_checked(
     let _span =
         tracing::info_span!("continuation.block.trace", start_ns = monotonic_ns()).entered();
     let preprocessing = &scout_ref.preprocessing;
-    let body_result = (|| -> StreamResult<()> {
-        let builder = ram
-            .builder(preprocessing, genesis, log_t, parameters)?
-            .with_scout_advice(advice, chunk_cap)?;
-        let cutter = builder
-            .into_scout_cutter()?
-            .with_cancel(Arc::clone(&cancel));
-        let source = BlockSource {
-            genesis,
-            source: &scout_ref.source,
-            preprocessing,
-            memory: scout_ref.memory,
-            protected: &scout_ref.protected,
-            advice,
-            native_scout: scout_source,
-        };
+    let source = BlockSource {
+        genesis,
+        source: &scout_ref.source,
+        preprocessing,
+        memory: scout_ref.memory,
+        protected: &scout_ref.protected,
+        advice,
+        native_scout: scout_source,
+    };
+    let body_result = thread::scope(|scope| -> StreamResult<()> {
+        // Binding the executable needs the program and record domains, but no genesis RAM.
+        // Use the executor's classification and check it against the cutter before starting.
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let panic_context = WorkerPanicContext::current();
+        let loader = &source;
+        let prepare = Builder::new().spawn_scoped(scope, move || {
+            panic_context.in_scope(|| {
+                tracing::dispatcher::with_default(&dispatch, || {
+                    let domains = tracing::info_span!("continuation.block.pre.exec_domains")
+                        .in_scope(|| RecordBudget::scout_domains_for(preprocessing, log_t))?;
+                    let program = loader.prepare_scout(&domains)?;
+                    Ok::<_, Box<dyn Error + Send + Sync>>((program, domains))
+                })
+            })
+        })?;
+        let builder = tracing::info_span!("continuation.block.pre.scout_builder")
+            .in_scope(|| ram.builder(preprocessing, genesis, log_t, parameters))?;
         let native_scout = Cell::new(false);
         let chunk_start = Cell::new(Instant::now());
         let chunk_cpu_start = Cell::new(0_u64);
@@ -549,14 +560,29 @@ pub(super) fn run_prestarted_scout_checked(
         let mut exec_elapsed = Duration::ZERO;
         let mut total_cpu_ns = 0_u64;
         let mut total_timings = ScoutTimings::default();
-        let _ = cutter.plan_execution(
+        let _ = builder.plan_advised_scout(
+            advice,
+            chunk_cap,
+            Arc::clone(&cancel),
             |domains, image| {
                 let b_ms = scout_spawned.elapsed().as_secs_f64() * 1e3;
                 builder_ms.set(b_ms);
                 if cancel.load(Ordering::Acquire) {
                     return Err("scout cancelled".into());
                 }
-                let (scout, status) = source.start_with_mode(domains, image)?;
+                let (prepared, expected) = tracing::info_span!("continuation.block.pre.scout_join")
+                    .in_scope(|| prepare.join())
+                    .map_err(|_| "block scout loader panicked")??;
+                if domains != expected {
+                    return Err("scout record domains differ from the executor".into());
+                }
+                programs
+                    .0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .domains = Some(ExecRecordDomains::from_record_domains(&domains));
+                drop(expected);
+                let (scout, status) = source.start_prepared(prepared, domains, image)?;
                 if let Some(counters) = counters {
                     counters.record_execution_start();
                 }
@@ -671,7 +697,7 @@ pub(super) fn run_prestarted_scout_checked(
             },
         )?;
         Ok(())
-    })();
+    });
     let worker_panic = body_result
         .as_ref()
         .err()
@@ -870,11 +896,13 @@ fn run_fresh_release_stream<T, S>(
         };
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let panic_context = WorkerPanicContext::current();
+        let programs = Arc::new(ExecProgramCache::default());
+        let scout_programs = Arc::clone(&programs);
         let scout_handle = scope.spawn(move || {
             panic_context.in_scope(|| {
                 tracing::dispatcher::with_default(&dispatch, || {
                     let (result, worker_panic) =
-                        run_prestarted_scout_checked(scout_input, send, counters);
+                        run_prestarted_scout_checked(scout_input, send, counters, &scout_programs);
                     let _ = done_tx.send(result);
                     worker_panic
                 })
@@ -916,6 +944,7 @@ fn run_fresh_release_stream<T, S>(
                 trace,
                 release_working,
                 |mut planner, session| {
+                    planner.exec_programs = programs;
                     let prepared = PreparedBlock {
                         admitted: PreparedProgram::Borrowed(&program),
                         prestarted,
