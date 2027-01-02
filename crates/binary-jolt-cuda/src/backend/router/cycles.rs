@@ -479,7 +479,7 @@ impl CyclesLayout {
         bytecode: &Bytecode,
         families: &FamilyDescriptor,
         hosted_capacity: &[HostedCyclesCapacity],
-        artifacts: Option<&mut StreamArtifacts>,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<Self, ScheduleError> {
         let log_t = shape.log_t() as usize;
         let cycles = 1usize.checked_shl(shape.log_t()).ok_or_else(shape_error)?;

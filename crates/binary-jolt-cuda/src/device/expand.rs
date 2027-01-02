@@ -319,6 +319,14 @@ pub(crate) struct TraceOrigin {
 impl TraceOrigin {
     /// Binds the layout and every bytecode value that expansion or the router reads.
     pub(crate) fn new(layout: &Layout, rows: &[BytecodeRow]) -> Self {
+        Self {
+            layout: layout.clone(),
+            bytecode: Self::digest(rows),
+        }
+    }
+
+    pub(crate) fn digest(rows: &[BytecodeRow]) -> [u8; 32] {
+        let _span = tracing::info_span!("cuda.plan.bytecode.digest", rows = rows.len()).entered();
         let digests: Vec<[u8; 32]> = rows
             .par_chunks(ORIGIN_CHUNK)
             .map(|rows| {
@@ -339,10 +347,7 @@ impl TraceOrigin {
             .collect();
         let mut hash = SuiteHasher::new(HashSuite::Sha3_256);
         hash.update(digests.as_flattened());
-        Self {
-            layout: layout.clone(),
-            bytecode: hash.finalize(),
-        }
+        hash.finalize()
     }
 }
 

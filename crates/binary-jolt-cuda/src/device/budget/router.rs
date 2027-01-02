@@ -174,7 +174,7 @@ impl Shape {
             return Err(ScheduleError::Declared("router.cycles"));
         }
         self.routers.cycles = Some(self.declaring(|shape| {
-            CyclesLayout::declare(shape, layout, bytecode, families, hosted, Some(artifacts))
+            CyclesLayout::declare(shape, layout, bytecode, families, hosted, artifacts)
         })?);
         Ok(())
     }

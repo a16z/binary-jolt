@@ -124,7 +124,10 @@ impl Shape {
                 .then(|| self.routers.cycles.as_ref().map(|cycles| &cycles.program))
                 .flatten()
         })?;
-        Some(StreamInputs::new(program.shared_rows(), program.origin()))
+        Some(StreamInputs::new(
+            program.shared_bytecode(),
+            program.origin(),
+        ))
     }
 
     pub(crate) fn has_bitz_layouts(&self) -> bool {

@@ -4,12 +4,12 @@
 //! and auxiliary schedules (`S0.2b`), `reduce_family`, routers, memory, outer,
 //! and replay expansion under fail-closed `requires_device()` enforcement.
 
-use std::mem;
 use std::sync::Arc;
+use std::{mem, ptr};
 
 use binary_jolt_arith::straddle::Family as StraddleFamily;
 use binary_jolt_arith::{Bytecode, BytecodeRow, Configuration, Layout};
-use binary_jolt_kernels::router::{cycle::RouterRoundPlan, lift::LiftPlan, shape::RouterShape};
+use binary_jolt_kernels::router::shape::RouterShape;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::bitz::front::PlacedGeometry;
@@ -46,27 +46,52 @@ use crate::device::schedule::router_cycles::{HostedCyclesCapacity, ImageError, P
 use crate::device::schedule::router_slots::{FoldProgram, Unsupported};
 use crate::device::schedule::ScheduleError;
 use crate::device::whir::OpeningPlan;
-use crate::device::{keccak, whir, ExpandCapacity};
+use crate::device::{keccak, whir, ExpandCapacity, TraceOrigin};
 use crate::CudaError;
 use thiserror::Error;
+
+#[derive(Debug)]
+struct BoundProgram {
+    binding: [u8; 32],
+    source: Arc<Bytecode>,
+    digest: [u8; 32],
+}
+
+impl BoundProgram {
+    fn origin(&self, layout: &Layout) -> TraceOrigin {
+        TraceOrigin {
+            layout: layout.clone(),
+            bytecode: self.digest,
+        }
+    }
+}
 
 /// Program-scoped compiled planning artifacts reused across distinct cut shapes
 /// in one stream. Every cached item is immutable and carries no arena `TableId`.
 #[derive(Debug, Default)]
 pub struct StreamArtifacts {
-    program: Option<[u8; 32]>,
+    program: Option<BoundProgram>,
     openings: Vec<Arc<OpeningPlan>>,
     router_folds: Vec<(bool, Arc<FoldProgram>)>,
     router_programs: Vec<Arc<ProgramBytecode>>,
 }
 
 impl StreamArtifacts {
-    pub(crate) fn bind_program(&mut self, program: [u8; 32]) {
-        if self.program != Some(program) {
-            self.router_folds.clear();
-            self.router_programs.clear();
-            self.program = Some(program);
+    pub(crate) fn bind_program(&mut self, binding: [u8; 32], source: &Arc<Bytecode>) {
+        if self
+            .program
+            .as_ref()
+            .is_some_and(|p| p.binding == binding && Arc::ptr_eq(&p.source, source))
+        {
+            return;
         }
+        self.router_folds.clear();
+        self.router_programs.clear();
+        self.program = Some(BoundProgram {
+            binding,
+            source: Arc::clone(source),
+            digest: TraceOrigin::digest(source.rows()),
+        });
     }
 
     pub(super) fn build_opening(
@@ -92,12 +117,17 @@ impl StreamArtifacts {
 
     pub(crate) fn router_fold(
         &mut self,
-        layout: &Layout,
         straddle_load: bool,
         shapes: &[RouterShape],
         columns: &TraceLayout,
         bytecode: &[BytecodeRow],
     ) -> Result<Arc<FoldProgram>, Unsupported> {
+        let layout = columns.layout();
+        let bound = self
+            .program
+            .as_ref()
+            .filter(|p| ptr::eq(p.source.rows(), bytecode))
+            .ok_or(Unsupported("router rows outside the bound program"))?;
         if let Some((_, fold)) = self.router_folds.iter().find(|(cached_straddle, fold)| {
             *cached_straddle == straddle_load
                 && fold.origin().layout == *layout
@@ -108,29 +138,44 @@ impl StreamArtifacts {
         }
         let _build =
             tracing::info_span!("cuda.plan.router_slots.build", rows = bytecode.len()).entered();
-        let fold = Arc::new(FoldProgram::from_bytecode(shapes, columns, bytecode)?);
+        let fold = Arc::new(FoldProgram::from_bound(
+            shapes,
+            columns,
+            bytecode,
+            bound.origin(layout),
+        )?);
         self.router_folds.push((straddle_load, Arc::clone(&fold)));
         Ok(fold)
     }
 
     pub(crate) fn router_program(
         &mut self,
-        lift: &LiftPlan,
-        plan: &RouterRoundPlan,
         layout: &TraceLayout,
-        columns: &[usize],
+        columns: Vec<usize>,
         rows: &[BytecodeRow],
     ) -> Result<Arc<ProgramBytecode>, ImageError> {
+        let bound = self
+            .program
+            .as_ref()
+            .filter(|p| ptr::eq(p.source.rows(), rows))
+            .ok_or(ImageError::Selector(
+                "router rows outside the bound program",
+            ))?;
         if let Some(program) = self
             .router_programs
             .iter()
-            .find(|cached| cached.matches(layout.layout(), columns, rows.len()))
+            .find(|cached| cached.matches(layout.layout(), &columns, rows.len()))
         {
             return Ok(Arc::clone(program));
         }
         let _build =
             tracing::info_span!("cuda.plan.router_cycles.build", rows = rows.len()).entered();
-        let program = Arc::new(ProgramBytecode::new(lift, plan, layout, rows)?);
+        let program = Arc::new(ProgramBytecode::new(
+            layout,
+            Arc::clone(&bound.source),
+            columns,
+            bound.origin(layout.layout()),
+        )?);
         self.router_programs.push(Arc::clone(&program));
         Ok(program)
     }
@@ -481,7 +526,10 @@ impl Shape {
         let sheets = u32::try_from(families.placement().committed_sheets())
             .map_err(|_| BudgetError::Overflow)?;
         let mut shape = Self::new(log_t, sheets, Vec::new());
-        artifacts.bind_program(*program.binding_digest());
+        artifacts.bind_program(
+            *program.binding_digest(),
+            preprocessing.shared_bytecode().bytecode(),
+        );
         shape.commit_with_artifacts(commit, Some(artifacts))?;
         shape.declare_outer_products(
             families,
@@ -578,7 +626,7 @@ impl Shape {
     pub(crate) fn declare_strict_release_stream(
         &mut self,
         cuts: &[&FamilyDescriptor],
-        bytecode: &Bytecode,
+        bytecode: &Arc<Bytecode>,
         program: [u8; 32],
         descriptor: Option<DescriptorDigest>,
         suite: HashSuite,
@@ -589,7 +637,7 @@ impl Shape {
         if cuts.is_empty() || (working && cuts.len() != 1) {
             return Err(Rv64iPlanError::Geometry);
         }
-        artifacts.bind_program(program);
+        artifacts.bind_program(program, bytecode);
         self.variable_trace_rows = self.trace_log_rows.len() > 1;
         let _ = self
             .declare_memory_trace()

@@ -198,7 +198,7 @@ impl SlotsLayout {
         let shapes = router_shapes(&columns, layout, &routes).map_err(|_| shape_error())?;
         let fold = match artifacts {
             Some(cache) => cache
-                .router_fold(layout, straddle_load, &shapes, &columns, bytecode.rows())
+                .router_fold(straddle_load, &shapes, &columns, bytecode.rows())
                 .map_err(|_| shape_error())?,
             None => Arc::new(
                 FoldProgram::from_bytecode(&shapes, &columns, bytecode.rows())

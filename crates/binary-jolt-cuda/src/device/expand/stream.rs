@@ -5,7 +5,7 @@ use jolt_field::F128;
 use rayon::prelude::*;
 use std::any::Any;
 use std::ptr;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::TraceOrigin;
 use crate::device::schedule::ram::{InputError, RamInitial};
@@ -13,12 +13,11 @@ use crate::device::table::{bytes_of, DeviceCopy};
 use crate::device::{DeviceTable, GpuError, OpError, ProofContext, TableId};
 
 /// These inputs occupy disjoint tables for the lifetime of one arena session.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct StreamInputs {
     fields: Mutex<Vec<StaticFields>>,
     ram_initial: Mutex<Option<CachedRamInitial>>,
-    source: Arc<[BytecodeRow]>,
-    validated: OnceLock<Arc<Bytecode>>,
+    source: Arc<Bytecode>,
     bytecode: [u8; 32],
     prepared: Mutex<Vec<Prepared>>,
     single_cut: bool,
@@ -76,11 +75,14 @@ fn lookup_source(
 }
 
 impl StreamInputs {
-    pub(crate) fn new(source: Arc<[BytecodeRow]>, origin: &TraceOrigin) -> Self {
+    pub(crate) fn new(source: Arc<Bytecode>, origin: &TraceOrigin) -> Self {
         Self {
             source,
             bytecode: origin.bytecode,
-            ..Self::default()
+            fields: Mutex::default(),
+            ram_initial: Mutex::default(),
+            prepared: Mutex::default(),
+            single_cut: false,
         }
     }
 
@@ -95,25 +97,10 @@ impl StreamInputs {
     pub(crate) fn set_host_quiet(&self, _: bool) {}
 
     fn same_source(&self, rows: &[BytecodeRow]) -> bool {
-        let src = self.source.as_ref();
+        let src = self.source.rows();
         ptr::eq(src, rows)
-            || self
-                .validated
-                .get()
-                .is_some_and(|owner| ptr::eq(owner.rows(), rows))
             || tracing::info_span!("cuda.source.compare", rows = rows.len())
                 .in_scope(|| src == rows)
-    }
-
-    pub(crate) fn bind_source(
-        &self,
-        layout: &Layout,
-        bytecode: &Arc<Bytecode>,
-    ) -> Result<TraceOrigin, GpuError> {
-        let origin = self.origin(layout, bytecode.rows())?;
-        // Retain the immutable owner so its validated row address cannot be reused.
-        let _ = self.validated.get_or_init(|| Arc::clone(bytecode));
-        Ok(origin)
     }
 
     pub(crate) fn origin(

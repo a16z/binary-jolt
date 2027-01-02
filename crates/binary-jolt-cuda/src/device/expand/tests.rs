@@ -43,7 +43,7 @@ fn stream_rejects_foreign_bytecode_after_binding() {
     let layout = Layout::new(3, 3, 0).unwrap();
     let program = Arc::new(Bytecode::with_rows_for_test(Vec::new(), &layout));
     let origin = TraceOrigin::new(&layout, program.rows());
-    let stream = StreamInputs::new(program.rows().into(), &origin);
+    let stream = StreamInputs::new(Arc::clone(&program), &origin);
     let other = Arc::new(Bytecode::with_rows_for_test(
         vec![BytecodeRow {
             exit: true,
@@ -52,12 +52,13 @@ fn stream_rejects_foreign_bytecode_after_binding() {
         &layout,
     ));
     assert!(matches!(
-        stream.bind_source(&layout, &other),
+        stream.origin(&layout, other.rows()),
         Err(GpuError::Op(OpError::ForeignTable))
     ));
-    assert_eq!(stream.bind_source(&layout, &program).unwrap(), origin);
+    let equal = program.rows().to_vec();
+    assert_eq!(stream.origin(&layout, &equal).unwrap(), origin);
     assert!(matches!(
-        stream.bind_source(&layout, &other),
+        stream.origin(&layout, other.rows()),
         Err(GpuError::Op(OpError::ForeignTable))
     ));
     assert_eq!(stream.origin(&layout, program.rows()).unwrap(), origin);

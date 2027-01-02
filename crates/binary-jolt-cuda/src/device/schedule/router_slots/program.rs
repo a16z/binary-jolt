@@ -191,7 +191,12 @@ impl FoldProgram {
         if bytecode.len() != source.bytecode_rows() || source.bytecode_words() != BYTECODE_WORDS {
             return Err(Unsupported("a bytecode table the source does not serve"));
         }
-        Self::build(shapes, bytecode, Builder::new(layout, Some(source)))
+        Self::build(
+            shapes,
+            bytecode,
+            Builder::new(layout, Some(source)),
+            TraceOrigin::new(layout.layout(), bytecode),
+        )
     }
 
     /// Describes the folds of the canonical bytecode and trace layout before
@@ -201,13 +206,28 @@ impl FoldProgram {
         layout: &TraceLayout,
         bytecode: &[BytecodeRow],
     ) -> Result<Self, Unsupported> {
-        Self::build(shapes, bytecode, Builder::new(layout, None))
+        Self::from_bound(
+            shapes,
+            layout,
+            bytecode,
+            TraceOrigin::new(layout.layout(), bytecode),
+        )
+    }
+
+    pub(crate) fn from_bound(
+        shapes: &[RouterShape],
+        layout: &TraceLayout,
+        bytecode: &[BytecodeRow],
+        origin: TraceOrigin,
+    ) -> Result<Self, Unsupported> {
+        Self::build(shapes, bytecode, Builder::new(layout, None), origin)
     }
 
     fn build(
         shapes: &[RouterShape],
         bytecode: &[BytecodeRow],
         mut builder: Builder<'_>,
+        origin: TraceOrigin,
     ) -> Result<Self, Unsupported> {
         if shapes.len() != SHAPES {
             return Err(Unsupported("a shape count other than five"));
@@ -237,7 +257,9 @@ impl FoldProgram {
         };
         let luts = bytecode.len() * ROW_STRIDE;
         let indices = luts + builder.luts.len();
-        let mut fields = vec![F128::default(); luts / 2];
+        let mut fields =
+            Vec::with_capacity((indices + builder.indices.len().div_ceil(2)).div_ceil(2));
+        fields.resize(luts / 2, F128::default());
         fields
             .par_chunks_exact_mut(ROW_STRIDE / 2)
             .zip(bytecode.par_iter())
@@ -285,7 +307,7 @@ impl FoldProgram {
         let sheets = builder.sheets();
         Ok(Self {
             shapes: shapes.to_vec(),
-            origin: TraceOrigin::new(layout.layout(), bytecode),
+            origin,
             fields,
             luts,
             indices,
@@ -437,6 +459,7 @@ impl SelectorProgram {
         layout: &TraceLayout,
         bytecode: &[BytecodeRow],
         columns: &[usize],
+        origin: TraceOrigin,
     ) -> Result<Self, Unsupported> {
         let mut builder = Builder::new(layout, None);
         let columns = columns
@@ -456,7 +479,7 @@ impl SelectorProgram {
             columns,
             row_digits,
             sheets: builder.sheets(),
-            origin: TraceOrigin::new(layout.layout(), bytecode),
+            origin,
         })
     }
 }

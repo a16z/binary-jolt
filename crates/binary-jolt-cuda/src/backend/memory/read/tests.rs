@@ -230,6 +230,11 @@ impl Probe<'_> {
                     witness.bytecode().rows().len(),
                 ))
                 .unwrap();
+            let mut artifacts = StreamArtifacts::default();
+            artifacts.bind_program(
+                *checked.preprocessing().program().binding_digest(),
+                witness.bytecode(),
+            );
             shape
                 .router_slots_for_families(
                     checked.layout(),
@@ -238,7 +243,7 @@ impl Probe<'_> {
                     0,
                     0,
                     0,
-                    &mut StreamArtifacts::default(),
+                    &mut artifacts,
                 )
                 .unwrap();
             let prefix = inputs
