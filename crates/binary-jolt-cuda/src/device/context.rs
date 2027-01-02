@@ -370,10 +370,19 @@ impl Submission {
             cuda_memcpy_async(dest, buffer.host, bytes, MEMCPY_HOST_TO_DEVICE, device.copy)
         };
         self.check("cudaMemcpyAsync", status)?;
+        self.record_slot(device, slot, serial)
+    }
+
+    fn record_slot(
+        &mut self,
+        device: &DeviceInner,
+        slot: usize,
+        serial: u64,
+    ) -> Result<Transfer, GpuError> {
         self.copy_tail = serial;
         self.slots[slot] = serial;
         // SAFETY: the slot's event belongs to this device's copy stream.
-        let status = unsafe { cuda_event_record(buffer.done, device.copy) };
+        let status = unsafe { cuda_event_record(device.uploads[slot].done, device.copy) };
         if let Err(error) = self.check("cudaEventRecord", status) {
             self.copy_unfenced = true;
             return Err(error);
@@ -397,15 +406,7 @@ impl Submission {
         // SAFETY: forwarded from the caller.
         let status = unsafe { cuda_memset_async(dest, 0, bytes, device.copy) };
         self.check("cudaMemsetAsync", status)?;
-        self.copy_tail = serial;
-        self.slots[slot] = serial;
-        // SAFETY: the slot's event belongs to this device's copy stream.
-        let status = unsafe { cuda_event_record(device.uploads[slot].done, device.copy) };
-        if let Err(error) = self.check("cudaEventRecord", status) {
-            self.copy_unfenced = true;
-            return Err(error);
-        }
-        Ok(Transfer { serial, slot })
+        self.record_slot(device, slot, serial)
     }
 
     /// Replicates a `seed_bytes` prefix at `base` across `total_bytes` on
@@ -462,14 +463,7 @@ impl Submission {
             self.copy_tail = serial;
             serial
         };
-        self.slots[slot] = serial;
-        // SAFETY: the slot's event belongs to this device's copy stream.
-        let status = unsafe { cuda_event_record(device.uploads[slot].done, device.copy) };
-        if let Err(error) = self.check("cudaEventRecord", status) {
-            self.copy_unfenced = true;
-            return Err(error);
-        }
-        Ok(Transfer { serial, slot })
+        self.record_slot(device, slot, serial)
     }
 
     fn copy_drained(&self) -> bool {
@@ -1080,13 +1074,12 @@ impl ProofContext {
         )
     }
 
-    fn read_host_raw_at(
+    fn read_address(
         &self,
         table: &DeviceTable<u64>,
         byte_offset: usize,
-        dst: Handle,
         bytes: usize,
-    ) -> Result<(), GpuError> {
+    ) -> Result<*const c_void, GpuError> {
         if !self.same_context(&table.ctx) {
             return Err(OpError::ForeignTable.into());
         }
@@ -1099,11 +1092,7 @@ impl ProofContext {
             }
             .into());
         }
-        if bytes == 0 {
-            return lock(&self.inner.state).healthy();
-        }
-        let src = table.device().wrapping_byte_add(byte_offset);
-        self.host_copy(table.lease.index(), dst, src, bytes, MEMCPY_DEVICE_TO_HOST)
+        Ok(table.device().wrapping_byte_add(byte_offset))
     }
 
     pub(crate) fn read_host_bytes_at(
@@ -1112,7 +1101,14 @@ impl ProofContext {
         byte_offset: usize,
         dst: &mut [u8],
     ) -> Result<(), GpuError> {
-        self.read_host_raw_at(table, byte_offset, dst.as_mut_ptr().cast(), dst.len())
+        let src = self.read_address(table, byte_offset, dst.len())?;
+        self.host_copy(
+            table.lease.index(),
+            dst.as_mut_ptr().cast(),
+            src,
+            dst.len(),
+            MEMCPY_DEVICE_TO_HOST,
+        )
     }
 
     pub(crate) fn read_host<T>(

@@ -117,7 +117,7 @@ fn admitted_trace_static_pairs_keep_the_selected_chain() {
     }
 }
 
-// keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, including a four-level schedule whose last level has 16-lane leaves
+// keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, from a 16-lane level 0 and including a four-level schedule
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_kept_levels_open_like_cpu_large() {
@@ -140,6 +140,7 @@ fn device_kept_levels_open_like_cpu_large() {
             let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
             let schedule = commit_shape.plan().schedule();
             assert_eq!(schedule.levels().len(), levels, "{log_rows}");
+            assert_eq!(schedule.levels()[0].lanes().unwrap(), 16, "{log_rows}");
             assert!(KeptLevels::plan(&arena, schedule).is_some(), "{log_rows}");
             let case = Case::with_suite(log_rows, suite);
             use binary_jolt_verifier::transcript::PreparedTranscript;

@@ -102,13 +102,13 @@
   "class_maximum": 22,
   "first_committed_mul": [
     22,
-    "r8-s1",
-    35894,
-    "r1-s1",
-    44755,
+    "r4-s1",
+    35163,
+    "r4-s1",
+    35163,
     131072,
-    27190,
-    36051
+    26459,
+    26459
   ],
   "least_budget": [
     66093,
@@ -116,13 +116,13 @@
     32
   ],
   "owner": "scripts/binary_jolt_bitz_tables.py --write",
-  "symbol_cap_2g_mul32": 120223,
+  "symbol_cap_2g_mul32": 115505,
   "target_1g_mul28": 64188,
   "three_percent_diagnostic": 147456,
   "word_taper": [
     "r6-s1",
     "r4-s1",
-    10820
+    2515
   ],
   "work_cap": 131072
 }

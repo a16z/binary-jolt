@@ -51,7 +51,7 @@ use crate::device::expand::{ConstantSuffix, ExpandLayout};
 use crate::device::ffi::{bjg_execute_segments, Handle};
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
-use crate::device::table::DeviceTable;
+use crate::device::table::{DeviceCopy, DeviceTable};
 use crate::device::whir::{self, ClaimedRows};
 
 pub const NO_RECORD_DOMAIN: u8 = 0xff;
@@ -318,6 +318,9 @@ const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 const _: () = assert!(size_of::<DeviceMOp>() == 24);
 const _: () = assert!(size_of::<DevicePortCall>() == 48);
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
+// SAFETY: the repr(C) record contains only integers and explicit padding,
+// with the same 72-byte layout as the executor's DeviceBinaryOp.
+unsafe impl DeviceCopy for DeviceBinaryOp {}
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
 const _: () = assert!(size_of::<DeviceSelectorCounts>() == 512);
 
@@ -2616,8 +2619,15 @@ pub(crate) fn execute_planned_segments(
     let ram_trace =
         ram_trace_tbl.map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
 
-    let (sidecars, post_words) = tracing::info_span!("cuda.exec.admission")
-        .in_scope(|| admission::records(&arena.scratch, &args, chunk, &program.raw_tape_pool))?;
+    let (sidecars, post_words) = tracing::info_span!("cuda.exec.admission").in_scope(|| {
+        admission::records(
+            &arena.scratch,
+            bin_off,
+            &args,
+            chunk,
+            &program.raw_tape_pool,
+        )
+    })?;
     drop(prog_tbl);
     Ok(ArenaExecOutput {
         #[cfg(all(test, feature = "test-utils"))]

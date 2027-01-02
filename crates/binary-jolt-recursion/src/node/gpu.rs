@@ -24,7 +24,7 @@ use binary_jolt_prover::{
     continuation::{capacity::CapacityPolicy, reserve_scout_chunk, SCOUT_BATCH_SIZE},
     error::BinaryJoltProverError,
     plane::{DeviceChunkInputs, DeviceChunkWitness},
-    prover::prove_device_with_untrusted_advice_in,
+    prover::prove_device_with_untrusted_advice_observed_in,
 };
 use binary_jolt_tracer::segment::{Segment, SEGMENT_ROWS};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -495,6 +495,15 @@ impl NodeProver for GpuNodeProver {
         node: &HostNode,
         request: GpuNodeRequest,
     ) -> NodeResult<SerializedNodeProof> {
+        self.dispatch_with_lookahead(node, request, || {})
+    }
+
+    fn dispatch_with_lookahead(
+        &mut self,
+        node: &HostNode,
+        request: GpuNodeRequest,
+        start_next: impl FnOnce(),
+    ) -> NodeResult<SerializedNodeProof> {
         let GpuNodeRequest {
             statement,
             advice,
@@ -588,13 +597,22 @@ impl NodeProver for GpuNodeProver {
                 exec_id: Some(exec_out.exec_id),
             })?;
             drop(assembling);
-            let wire = prove_device_with_untrusted_advice_in(
+            // Admission and GF forms still use the host pool through the outer proof.
+            let mut start_next = Some(start_next);
+            let wire = prove_device_with_untrusted_advice_observed_in(
                 pre,
                 &statement,
                 &witness,
                 &BinaryJoltBackend::optimized(),
                 &session,
                 &advice,
+                |batch| {
+                    if batch == "router.slots" {
+                        if let Some(start) = start_next.take() {
+                            start();
+                        }
+                    }
+                },
             )?;
             if !session.strict_release_completions().published
                 || session.memory_fallbacks() != MemoryWork::default()

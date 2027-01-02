@@ -110,7 +110,7 @@ cuda_api! {
     "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
-    "bjg_exec_admission" => fn bjg_exec_admission(args: *const c_void, dst: Handle, capacity: usize, first: *const u32, counts: *const u32, codes: *const u32, keccak: u32, stream: Handle);
+    "bjg_exec_admission" => fn bjg_exec_admission(args: *const c_void, dst: Handle, capacity: usize, first: u32, count: u32, codes: *const u32, keccak: u32, stream: Handle);
     "bjg_exec_keccak" => fn bjg_exec_keccak(args: *const c_void, stream: Handle);
     "bjg_exec_binary" => fn bjg_exec_binary(args: *const c_void, stream: Handle);
     "bjg_exec_place" => fn bjg_exec_place(args: *const c_void, stream: Handle);
