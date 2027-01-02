@@ -13,10 +13,11 @@ Today, Binary Jolt's zero-knowledge (ZK) code looks like an add-on. Four ZK crat
 - on the verifier side, the `shape-replay` feature and the `replay_*_in` wrappers;
 - on the prover side, `prove_with_front`, `SinkBackend`, `BitsCommitmentDriver` and the `IntegerMask::batch` hook.
 
-Three more pieces add to that impression:
+Four more pieces add to that impression:
 - The hiding WHIR commitment has its own commit, open and verify code beside the clear code.
 - 23 calls of the two `is_zero_knowledge()` methods (on `CheckedInputs` and `RegistrationDescriptor`) choose stage behaviour and key handling at run time.
 - The carry of each ZK schedule row has two owners: the generated schedule table and the hand formulas that re-derive it.
+- Two kind-8 choices for each family are predicates outside the family catalogue `crates/binary-jolt-arith/src/family/catalogue.rs::FamilySpec`: whether the records host checks a class (`crates/binary-jolt-verifier/src/stages/memory/records.rs::hosted`), and whether the prover refuses a partly filled class (the `filled` predicate of `crates/binary-jolt-zk-prover/src/body.rs::prove_changed`). Each matches only the families it names, so a new family that skips them still compiles, and kind 8 then neither hosts nor refuses its classes.
 
 This spec adopts the structure of the Whiteout branches of Akita and Jolt. A crate that owns a step owns both its clear and its hidden mode. The ZK crates keep only the sub-protocols that exist only under ZK, and they call the clear crates through ordinary public API. **No step changes a byte.** Every step is a structural move that keeps all clear and kind-8 proofs, keys, transcripts and generated tables byte for byte.
 
@@ -53,6 +54,7 @@ The rule introduces or changes these abstractions:
 - **The stage pad layout** is computed once by counting and cached in `VerifierPreprocessing`. The cache key is the full [S2](zk-pads-and-residual.md#public-layout-and-private-coordinates) key: configuration, program mode, role, `log_T`, `log_K_ram`, the checked declared reservations, advice capacity, BitZ geometry, and the protocol and encoding versions. For example, one descriptor admits `t = 1` and `t = 2` with identical hidden fields and no reservations, and the second stall stage takes one more round. The cache is bounded, and the entry checks the proof length against the row's ceiling before it counts. The prover and the verifier read the same layout.
 - **The stage recorder** is the prover's mode. A clear recorder writes each send. A padded recorder adds the next pad to each private send, as Jolt's `ModeRecorder` does. The caller supplies only the pad stream, and the prover entry selects its internal recorder from the shape. The entry takes no driver or sink type parameter. Under `test-utils` the prover keeps a recorder capture that reports each send's value before and after padding with the prover sponge, and that lets a test change a send before the prover binds it.
 - **Scheme identity.** The verifier's `WhirBits` serves backends 1 and 3, and the verifier selects the backend from the admitted row before it decodes a key. Backend 3 keeps its 35-byte static slot (convention, marker, set and root) with its convention rule, the `W(128)` static binding at the private trace's width, and its separate wire accounting, in which the entry adds the private trace's bytes and the scheme bound is zero. Backend 1 keeps its bytes and the first error it returns for each malformed input. The release policy still rejects backend 3.
+- **Kind-8 fields of the family catalogue.** Each `FamilySpec` entry states two kind-8 facts as required fields: where kind 8 reads the activity of the family's classes (nowhere, the records host, or a range of the family's own, as [PR 338](https://github.com/a16z/binary-jolt/pull/338) specifies for M), and whether kind 8 accepts dead ranks in its classes. The records host's membership test and the prover's refusal read these fields. The rest of a family's kind-8 code stays out of `FamilySpec`: its pointer cells, its cycle-to-class decoding, its neutral records, its hidden sends and their wire allowances. Most of it uses the verifier's placement types, which `binary-jolt-arith` cannot see, and all of it differs in shape from family to family.
 - **`HidingMode::{Clear, Hiding}`** selects the mode of the one WHIR commit and open in `binary-jolt-pcs` and of the one verify path in the verifier's `whir` module.
 - **The ZK crates by sub-protocol:**
 
@@ -69,6 +71,7 @@ The rule introduces or changes these abstractions:
 |---|---|---|
 | `binary-jolt-verifier` | Both stage modes and their stage types, `Shape`, the pad layout cache, the hidden-shape stages, the BitZ prime residual, scheme identity for backends 1 and 3, WHIR verify in both modes, admission of every row | Its current dependencies, plus `jolt-zk` without prover features |
 | `binary-jolt-pcs` | WHIR commit and open in both modes | Unchanged |
+| `binary-jolt-arith` | The family catalogue, with each family's two kind-8 fields | Unchanged |
 | `binary-jolt-prover` | The stage prover with both recorders, the hidden-shape batches, the BitZ prime residual | Unchanged |
 | `binary-jolt-zk-common` | The table above | `binary-jolt-verifier`, `binary-jolt-arith` (for the entry code's reservation types), `binary-jolt-transcript`, `jolt-field`, `jolt-zk` |
 | `binary-jolt-zk-verifier` | The table above | `binary-jolt-zk-common`, `binary-jolt-verifier`, `binary-jolt-arith`, `binary-jolt-integer` |
@@ -111,10 +114,11 @@ The table lists normal edges. The dependency check keeps today's dev edges (such
   - the separate hiding paths: `crates/binary-jolt-pcs/src/commit.rs::commit_private_level`, `crates/binary-jolt-pcs/src/commit.rs::commit_private_lanes`, `crates/binary-jolt-pcs/src/commit.rs::encode_private_on_host`, `crates/binary-jolt-pcs/src/open/private.rs::open_private`, `crates/binary-jolt-pcs/src/entry.rs::PrivateEntry`, `crates/binary-jolt-verifier/src/whir/verify.rs::verify_private_opening`, and the private walks beside the clear ones in the verifier's `whir/verify/body` module (`OpeningBody::run_private` and the private close);
   - the hand carry formulas that duplicate the generated table: `crates/binary-jolt-verifier/src/whir/lanes.rs::private_trace_carry` and the pad formulas only it uses;
   - the downstream driver test `crates/binary-jolt-prover/tests/downstream/main.rs::downstream_rv64i`, whose cases move to `binary-jolt-zk-tests`.
+- [ ] Every `FamilySpec` entry states its activity source and whether kind 8 accepts dead ranks in its classes. The records host's membership test and the prover's refusal read these fields and match no family.
 - [ ] `StageSink` is the prover's internal recorder trait. The clear and padded recorders implement it, no public entry takes it as a type parameter, and only the `test-utils` capture exposes sends to tests.
 - [ ] The ZK crates have the modules in the table under [Goal](#goal), and the dependency check enforces the edges in [Crates and dependencies](#crates-and-dependencies).
 - [ ] Clear and kind-8 bytes and every generated table are identical at every step.
-- [ ] Each step deletes more production lines than it adds.
+- [ ] Each step deletes more production lines than it adds. The two catalogue fields of step 7 are the one exception, at about 20 lines, because they turn two predicates that fail open into fields that every family must fill.
 - [ ] Base and head benchmarks of each mode show no clear regression and no slower ZK proving or verification at any step.
 - [ ] The recursion corpus and the trap baseline do not change, and the guest ELF size and corpus cycle counts are no larger than on the base.
 - [ ] A build with the `cuda` feature passes on a CUDA host, and a focused test checks that a hidden `Shape` returns `CudaError::ZeroKnowledge`.
@@ -193,6 +197,13 @@ A clear row has no hidden field, so its graph is today's clear graph. The `Group
 - **One leaf crate `binary-jolt-zk` that the clear crates depend on, as Jolt's `jolt-zk`.** `jolt-zk` holds generic masking machinery with no protocol knowledge, and Binary Jolt already depends on it for that role. Our ZK-only sub-protocols need the stage layout and the WHIR geometry, so a leaf crate would need them pushed down into it.
 - **Keep `BitsCommitmentDriver` as a public seam.** Only `ZkDriver` and the downstream test implement it directly. Every other bound type, including the benchmark wrappers, implements `BitsCommitmentProver` and gets the driver through the blanket impl, so no clear user needs the seam once `WhirBits` serves backend 3.
 - **Select the mode with a cargo feature, as Jolt does.** Jolt's `zk` feature accounts for about 110 `cfg` sites on its main branch and 159 on Whiteout. It also stops one verifier build from checking both kinds.
+- **Declare a family's whole kind-8 mode in the catalogue.** This would turn most of the family checklist in `CONTRIBUTING.md` ([PR 339](https://github.com/a16z/binary-jolt/pull/339)) into data, but four facts rule it out in epoch 1:
+  - the pointer cells, the wire allowances and the carry use verifier and Keccak types that `binary-jolt-arith` cannot see;
+  - the records host orders classes by `RecordType::id`, which interleaves families, so an order by family would change kind-8 bytes;
+  - neutral records and hidden sends differ from class to class and run at different transcript sites;
+  - the fields would add more lines than the matches they replace.
+
+  One pointer-cell descriptor for every family and a records host for each family need the record order and placement of the epoch 2 ISA spec ([PR 203](https://github.com/a16z/binary-jolt/pull/203)), which changes bytes.
 - **Keep runtime `is_zero_knowledge()` branches.** They scatter the mode across stages and leave the correlated choices (halt, activity, widths) as separate predicates.
 
 ## Documentation
@@ -232,6 +243,7 @@ Each step is one pull request. Each keeps every byte, deletes what it supersedes
    - Regroup the ZK crates into `residual`, `joint`, `seed` and `entry`.
    - Move the layouts, the residual transcript operations, the joint finalizer and packing operations, front construction and header binding that `binary-jolt-zk-prover` takes from `binary-jolt-zk-verifier` into `binary-jolt-zk-common`, one copy each, move the prover unit tests that import `binary-jolt-zk-verifier` to `binary-jolt-zk-tests`, then drop that dependency.
    - Add the new rule to the dependency check.
+   - Add the two kind-8 fields to `FamilySpec`, with a value for every entry of `crates/binary-jolt-arith/src/family/catalogue.rs::FAMILIES`. The reserved entries `Rmw` and `Trap`, which have no record types in epoch 1, declare no activity and refuse dead ranks. Make the records host's membership test and the prover's refusal read the fields, and update the matching items of the family checklist in `CONTRIBUTING.md` ([PR 339](https://github.com/a16z/binary-jolt/pull/339)). Until M's dead ranks are proved, `IntegerM` declares no activity and refuses dead ranks; it then declares its own range and accepts them. This part lands after [PR 338](https://github.com/a16z/binary-jolt/pull/338), which makes dead-rank acceptance a property of the whole family.
 
 Steps 1, 2 and 3 are independent and can run in parallel.
 

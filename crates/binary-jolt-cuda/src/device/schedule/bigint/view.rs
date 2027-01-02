@@ -5,10 +5,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_isa::{BigintFlavour, PortCall};
 use binary_jolt_prover::prover::bigint::ports::class_flavour;
-use binary_jolt_verifier::bitz::bigint::pointer::BigintPointer;
 use binary_jolt_verifier::bitz::bigint::BigintClassPlacement;
 use binary_jolt_verifier::format::FORMAT_EPOCH;
 use binary_jolt_verifier::stages::memory::read::RamPortPlan;
@@ -126,17 +124,11 @@ pub struct ResidentBigintPortView {
     family_id: usize,
     ordinal: usize,
     flavour: BigintFlavour,
-    readers: Vec<usize>,
-    accessors: Vec<usize>,
+    port_count: usize,
     writer: usize,
     words: usize,
     record_log: usize,
-    port_exponent: u8,
     live: usize,
-    cycle_pointer: BigintPointer,
-    base_pointers: Vec<BigintPointer>,
-    delta_rect: Rect,
-    advice_rects: Vec<(u32, Rect)>,
     headers: DeviceTable<u32>,
     old: Option<DeviceTable<u64>>,
     deltas: DeviceTable<u64>,
@@ -173,34 +165,29 @@ impl ResidentBigintPortView {
         let tiles = class
             .ports()
             .ok_or(shape("bigint class placement lacks port tiles"))?;
-        let cycle_pointer = class
+        let _ = class
             .pointer()
-            .ok_or(shape("bigint class placement lacks cycle pointer"))?
-            .clone();
+            .ok_or(shape("bigint class placement lacks cycle pointer"))?;
         let live = usize::try_from(class.live()).map_err(|_| shape("live count overflow"))?;
         let record_log = tiles.capacity_log() as usize;
-        let port_exponent =
-            u8::try_from(record_log + 1).map_err(|_| shape("port exponent overflow"))?;
+        let _ = u8::try_from(record_log + 1).map_err(|_| shape("port exponent overflow"))?;
         if live > (1usize << record_log) {
             return Err(shape("live count outside record cube"));
         }
 
-        let (mut readers, mut accessors, mut writer) = (Vec::new(), Vec::new(), None);
+        let mut port_count = 0;
+        let mut writer = None;
         for (port_idx, spec) in call.ports().enumerate() {
             if spec.words != tiles.words() {
                 return Err(shape("port word width disagrees with ISA spec"));
             }
-            accessors.push(port_idx);
-            if spec.access.writes() {
-                if writer.replace(port_idx).is_some() {
-                    return Err(shape("multiple writer ports"));
-                }
-            } else {
-                readers.push(port_idx);
+            port_count += 1;
+            if spec.access.writes() && writer.replace(port_idx).is_some() {
+                return Err(shape("multiple writer ports"));
             }
         }
         let writer = writer.ok_or(shape("missing writer port"))?;
-        if writer != tiles.writer() || tiles.bases().len() != accessors.len() {
+        if writer != tiles.writer() || tiles.bases().len() != port_count {
             return Err(shape("writer or base count disagrees with placement"));
         }
         if headers.len() != live * 4 {
@@ -209,9 +196,7 @@ impl ResidentBigintPortView {
         if deltas.len() != live * tiles.words() || !headers.ctx.same_context(&deltas.ctx) {
             return Err(shape("deltas length or context mismatch"));
         }
-        if old.len() != live * accessors.len() * tiles.words()
-            || !headers.ctx.same_context(&old.ctx)
-        {
+        if old.len() != live * port_count * tiles.words() || !headers.ctx.same_context(&old.ctx) {
             return Err(shape("old words length or context mismatch"));
         }
         if fault.is_empty() || !headers.ctx.same_context(&fault.ctx) {
@@ -225,17 +210,11 @@ impl ResidentBigintPortView {
             family_id,
             ordinal: class.ordinal(),
             flavour,
-            readers,
-            accessors,
+            port_count,
             writer,
             words: tiles.words(),
             record_log,
-            port_exponent,
             live,
-            cycle_pointer,
-            base_pointers: tiles.bases().to_vec(),
-            delta_rect: tiles.delta(),
-            advice_rects: class.rects().to_vec(),
             headers,
             old: Some(old),
             deltas,
@@ -303,14 +282,8 @@ impl ResidentBigintPortView {
         Ok(())
     }
 
-    pub fn epoch(&self) -> u32 {
-        self.epoch
-    }
     pub fn identity(&self) -> HistoryIdentity {
         self.identity
-    }
-    pub fn invocation(&self) -> u64 {
-        self.invocation
     }
     pub fn family_id(&self) -> usize {
         self.family_id
@@ -321,12 +294,6 @@ impl ResidentBigintPortView {
     pub fn flavour(&self) -> BigintFlavour {
         self.flavour
     }
-    pub fn readers(&self) -> &[usize] {
-        &self.readers
-    }
-    pub fn accessors(&self) -> &[usize] {
-        &self.accessors
-    }
     pub fn writer(&self) -> usize {
         self.writer
     }
@@ -336,26 +303,11 @@ impl ResidentBigintPortView {
     pub fn record_log(&self) -> usize {
         self.record_log
     }
-    pub fn port_exponent(&self) -> u8 {
-        self.port_exponent
-    }
     pub fn live(&self) -> usize {
         self.live
     }
     pub fn port_count(&self) -> usize {
-        self.accessors.len()
-    }
-    pub fn cycle_pointer(&self) -> &BigintPointer {
-        &self.cycle_pointer
-    }
-    pub fn base_pointers(&self) -> &[BigintPointer] {
-        &self.base_pointers
-    }
-    pub fn delta_rect(&self) -> Rect {
-        self.delta_rect
-    }
-    pub fn advice_rects(&self) -> &[(u32, Rect)] {
-        &self.advice_rects
+        self.port_count
     }
     pub fn handles(&self) -> &PortScheduleHandles {
         &self.handles
