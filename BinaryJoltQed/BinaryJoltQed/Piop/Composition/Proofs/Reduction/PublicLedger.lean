@@ -108,7 +108,7 @@ theorem sparse_nodes (f : FrontShape) :
       List.nil_append, List.append_nil]
 
 /-- Auxiliary WHIR rows occur after the main opening, outside the PIOP sum.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem whir_nodes (f : FrontShape) :
     f.openingEvents.flatMap Event.nodes = [] := by
   unfold FrontShape.openingEvents
@@ -135,7 +135,7 @@ private theorem linear_node (site : Site) (n : ℕ) (pos : n ≠ 0) :
 /-- The direct sheet fold and late point belong to the opening analysis. A
 deferred endpoint retains the column vector, scale, and indexed quadratic rounds.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem opening_nodes (r : ReplayShape) :
     r.openingEvents.flatMap Event.nodes =
       if r.grows then

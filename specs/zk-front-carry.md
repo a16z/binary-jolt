@@ -26,7 +26,7 @@ B       = max(2, pow2ceil(Σ_c B_c)) over the reserved Keccak, crossing and Xbig
 The terms are these:
 - `A` is the advice capacity in bytes of an advised genesis (the prefix column `z` of `A` bits), and 0 otherwise.
 - `J_bits` is the integer pad bits of a BitZ front.
-- `G + I + R` is the count of `crates/binary-jolt-zk-verifier/src/entry.rs::Front::plan` (through `Plan::private`): send pads, intermediate slots and residual cells.
+- `G + I + R` is the count of `crates/binary-jolt-zk-verifier/src/entry.rs::Front::plan` (through `crates/binary-jolt-zk-common/src/residual.rs::private_cells`): send pads, intermediate slots and residual cells.
 - 129 is the bridge.
 
 The shape cells and the bridge are formulas, and the rest is the count, which is exact for the declared front. Two parts of the count have closed forms that tests check:

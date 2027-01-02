@@ -19,8 +19,6 @@ keccak-precompile = [
 default = []
 node-row-profile = []
 observe-openings = []
-# The shape replay of the zero-knowledge pad plan, over a transcript that accepts every grind.
-shape-replay = ["binary-jolt-transcript/shape-replay"]
 prover = [
   "jolt-transcript/prover-grinding",
   "jolt-transcript/prover-entropy",
@@ -69,6 +67,7 @@ thiserror.workspace = true
 spongefish.workspace = true
 jolt-program.workspace = true
 jolt-verifier.workspace = true
+jolt-zk.workspace = true
 serde.workspace = true
 
 [target.'cfg(not(target_os = "zkvm"))'.dependencies]
@@ -79,7 +78,6 @@ binary-jolt-isa = { workspace = true, features = ["image"] }
 binary-jolt-transcript = { workspace = true, features = [
   "test-utils",
   "prover-grinding",
-  "shape-replay",
 ] }
 jolt-sumcheck = { workspace = true, features = ["prover"] }
 jolt-transcript = { workspace = true, features = [

@@ -1,7 +1,7 @@
 //! The checked entry of a zero-knowledge execution proof. It reads the kind-8
 //! header in wire order, checks each field against the trusted row and
-//! schedule as it reads it, derives the session identifiers, then reads the
-//! body: the stages, the residual and the opening of the private trace.
+//! schedule as it reads it, then reads the body: the stages, the residual and
+//! the opening of the private trace.
 
 #![expect(
     non_snake_case,
@@ -10,8 +10,7 @@
 
 use crate::opening::{self, Coordinates, OpeningError};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
-use crate::rows::{Counting, Plan, Recorded, Recording};
-use crate::scheme::{bind_trace, join_tags, source_tags, ZkBits};
+use crate::scheme::{join_tags, ZkBits};
 use binary_jolt_arith::{
     family::capacity::{RecordType, Reservation, Reservations},
     integer::MOpcode,
@@ -30,10 +29,11 @@ use binary_jolt_verifier::{
     bitz::plan::{IntegerClass, IntegerShape},
     bitz::prepared::ArithmeticShape,
     commitment::{BitsCommitmentScheme, StaticGeometry},
-    domain::StageDomain,
+    domain::masked::{Plan, Recorded},
+    domain::{rows::RowError, Recording},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::{read_reservations, FormatError, ProofKind, RecordBlock},
-    key::{zk_key_convention, ProgramMetadata},
+    key::ProgramMetadata,
     preprocessing::VerifierPreprocessing,
     proof::{
         admit_declarations, at_field, check_length, format_error, padded, read_advice_binding,
@@ -43,11 +43,9 @@ use binary_jolt_verifier::{
     stages::memory::{bytecode::lookup::wire_allowance, prefix, records::hosted},
     statement::CheckedInputs,
     statement::Statement,
-    transcript::{
-        BinaryJoltVerifierTranscript, Identity, ProgramMode, Session, SessionTranscript,
-        ShapeReplayTranscript,
-    },
-    verifier::{replay_bound_stages_in, TraceCommitment},
+    transcript::BinaryJoltVerifierTranscript,
+    verifier::zk::{self, source_tags, AdvisedHeader, ZkRole, ZkSession, NONCE_BYTES},
+    verifier::{stages, TraceCommitment},
     whir::{
         error::WhirError,
         lanes::{classes_allowance, PrivateJoin},
@@ -56,12 +54,10 @@ use binary_jolt_verifier::{
         WhirStaticState, WhirVerifierState,
     },
 };
-use binary_jolt_zk_common::Object;
-use binary_jolt_zk_common::{domain, Profile, Role, CATALOGUE, F128, ZK_BACKEND};
-use instance::Inputs;
+use binary_jolt_zk_common::residual::private_cells;
+use binary_jolt_zk_common::{Object, Profile, Role, CATALOGUE, F128, ZK_BACKEND};
+use std::sync::Arc;
 use thiserror::Error;
-
-pub(crate) mod instance;
 
 /// Runs `read` on a stream over `bytes` from offset `at`. The guest's stream
 /// reads whole words and S7's gapless frames leave the stages and the residual
@@ -83,7 +79,6 @@ pub(crate) fn with_stream<R>(bytes: &[u8], at: usize, read: impl FnOnce(Stream<'
 
 /// The marker byte that opens a standalone commitment frame.
 pub const COMMITMENT_MARKER: u8 = 0xff;
-const NONCE_BYTES: usize = 16;
 const FIELD_BYTES: usize = 16;
 
 #[derive(Debug, Error)]
@@ -103,6 +98,12 @@ pub enum EntryError {
 impl From<DomainError> for EntryError {
     fn from(error: DomainError) -> Self {
         BinaryJoltVerifierError::from(error).into()
+    }
+}
+
+impl From<RowError> for EntryError {
+    fn from(error: RowError) -> Self {
+        ResidualError::from(error).into()
     }
 }
 
@@ -155,7 +156,6 @@ impl<'a> Context<'a> {
         let fields = row.fields();
         let set = u8::try_from(fields.parameter_set);
         let set = set.map_err(|_| DomainError::Unknown("parameter set"))?;
-        let advised = fields.continuation_scope == ContinuationScope::SingleAdvised;
         Ok(Self {
             row,
             metadata,
@@ -163,30 +163,12 @@ impl<'a> Context<'a> {
             statement,
             policy,
             horizon_max,
-            advice: advised.then_some(Frame {
+            advice: zk::advised(row).then_some(Frame {
                 component_set: set,
                 answers: OOD_SAMPLES,
             }),
         })
     }
-}
-
-/// The advised fields: the horizon, the carried execution digest, the advice
-/// region of the layout's capacity, and the advice identity `I(advice)`.
-pub struct AdvisedHeader<'a> {
-    pub horizon: u32,
-    pub execution_digest: &'a [u8; 32],
-    pub region: AdviceRegion,
-    pub nonce: &'a [u8; NONCE_BYTES],
-    pub root: &'a [u8; 32],
-    pub answers: &'a [u8],
-}
-
-/// The session identifiers of a Single execution and of its advice commitment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sessions {
-    pub execution: [u8; 32],
-    pub advice: Option<[u8; 32]>,
 }
 
 /// A checked header, which authenticates nothing until the body binds it.
@@ -196,23 +178,7 @@ pub struct Header<'a> {
     pub reservations: Reservations,
     pub advice: Option<AdvisedHeader<'a>>,
     pub nonce: &'a [u8; NONCE_BYTES],
-    pub sessions: Sessions,
     pub body_offset: usize,
-}
-
-/// The session ID of `role` under `row`: the first 32 bytes of SHAKE128 over
-/// `D(role) || LE32(1) || W(suite, profile, mode, trace set)`.
-pub fn session_id(row: &RegistrationDescriptor, role: Role) -> Result<[u8; 32], DomainError> {
-    let fields = row.fields();
-    let mode = match fields.program_modes {
-        1 => ProgramMode::Public,
-        2 => ProgramMode::Committed,
-        _ => return Err(DomainError::Unknown("program modes")),
-    };
-    let set =
-        u8::try_from(fields.parameter_set).map_err(|_| DomainError::Unknown("parameter set"))?;
-    let identity = Identity::new(fields.configuration, mode, set).with_hash_suite(row.hash_suite());
-    Ok(identity.id_for_domain(&domain(role.suffix())))
 }
 
 /// Whether the row is a ZK Single whose scope carries advice. A clear row
@@ -298,19 +264,12 @@ pub fn inspect<'a>(bytes: &'a [u8], context: &Context<'_>) -> Result<Header<'a>,
     };
     let (nonce, tail) = split::<NONCE_BYTES>(rest, total)?;
     let body = padded(tail, total)?;
-    let sessions = Sessions {
-        execution: session_id(row, Role::Single)?,
-        advice: advised
-            .then(|| session_id(row, Role::AdviceCommit))
-            .transpose()?,
-    };
     Ok(Header {
         log_T,
         log_K_ram,
         reservations,
         advice,
         nonce,
-        sessions,
         body_offset: at(body),
     })
 }
@@ -410,51 +369,6 @@ pub fn write_header(
     out
 }
 
-/// Checks every field before the body, and returns the header with the
-/// execution session that it opens.
-pub fn session<'a>(
-    bytes: &'a [u8],
-    context: &Context<'_>,
-) -> Result<(Header<'a>, Session), EntryError> {
-    let header = inspect(bytes, context)?;
-    let session = execution(&header, context)?;
-    Ok((header, session))
-}
-
-fn execution(header: &Header<'_>, context: &Context<'_>) -> Result<Session, EntryError> {
-    let instance = Inputs::single(context, header).instance()?;
-    Ok(Session::zk(header.sessions.execution, instance))
-}
-
-/// The session of an advised row's advice commitment with `nonce`, over the
-/// layout's advice capacity.
-pub fn advice_session(
-    context: &Context<'_>,
-    nonce: &[u8; NONCE_BYTES],
-) -> Result<Session, EntryError> {
-    let frame = context.advice.ok_or(DomainError::Context("advice frame"))?;
-    let layout = &context.statement.device.memory_layout;
-    let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size);
-    let region = region.map_err(BinaryJoltVerifierError::from)?;
-    let digests = (context.row.digest().0, context.program);
-    let ids = (frame.component_set, zk_key_convention(context.row).into());
-    let instance = instance::advice(nonce, digests, region, ids);
-    let instance = instance.map_err(BinaryJoltVerifierError::from)?;
-    let id = session_id(context.row, Role::AdviceCommit)?;
-    Ok(Session::zk(id, instance))
-}
-
-/// The execution digest `E` that the advised header of `bytes` must carry
-/// under `context`, whatever digest it carries.
-pub fn execution_digest(bytes: &[u8], context: &Context<'_>) -> Result<[u8; 32], EntryError> {
-    let header = inspect(bytes, context)?;
-    let set = context.advice.map(|frame| frame.component_set);
-    let advised = header.advice.as_ref().zip(set);
-    let (advised, set) = advised.ok_or(DomainError::Context("advice frame"))?;
-    let digest = Inputs::single(context, &header).common_digest(advised, set);
-    Ok(digest.map_err(BinaryJoltVerifierError::from)?)
-}
-
 /// Checks `context` against `preprocessing`, the one it came from, [`inspect`]s
 /// the header, checks the length against the front's ceiling before it plans
 /// the front, then verifies the body: records the stages, verifies the binary
@@ -481,12 +395,11 @@ pub fn verify(
     front.finish(&plan, bytes, context, header, statics)
 }
 
-/// The admitted front of a kind-8 Single at one shape: its program, row,
-/// checked inputs, stage allowance, private trace schedule, an advised row's
+/// The admitted front of a kind-8 Single at one shape: its row, checked inputs
+/// (which hold the preprocessing), stage allowance, private trace schedule, an advised row's
 /// advice region and source schedule and, for a committed program, the join of
 /// the trace with the key's static table and any advice source.
 pub struct Front<'s> {
-    program: &'s [u8; 32],
     row: &'s RegistrationDescriptor,
     checked: CheckedInputs<'s, ZkBits>,
     stage_allowance: usize,
@@ -546,7 +459,7 @@ impl<'s> Front<'s> {
         let schedule = row.private_trace_schedule(checked.trace_exponent().get().into(), sheets);
         let schedule = schedule.map_err(opening_error)?;
         let checked = with_bitz(row, checked, &integer, (&mut header, &schedule))?;
-        let advice = if row.fields().continuation_scope == ContinuationScope::SingleAdvised {
+        let advice = if zk::advised(row) {
             let layout = &statement.device.memory_layout;
             let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size);
             let region = region.map_err(BinaryJoltVerifierError::from)?;
@@ -577,7 +490,6 @@ impl<'s> Front<'s> {
             .zip(clear)
             .and_then(|(zk, clear)| zk.checked_add(clear)?.checked_add(hidden));
         Ok(Self {
-            program: preprocessing.program().binding_digest(),
             row,
             stage_allowance: allowance.ok_or_else(length)?,
             checked,
@@ -636,22 +548,59 @@ impl<'s> Front<'s> {
         geometry.map_or(0, |geometry| 1 << geometry.packed_variables())
     }
 
-    /// The counting pass over zero stages after a private trace commitment
-    /// with zero root and answers, refused when level 0 cannot carry the shape
-    /// cells, its pads and residual cells and the bridge.
-    pub fn plan(&self) -> Result<Plan, EntryError> {
-        let samples = self.schedule.commit_samples();
-        let commitment = ([0; 32], vec![F128::default(); samples]);
-        let transcript = ShapeReplayTranscript::new();
-        let mut counting = Counting::default();
-        let zeros = (&vec![0; self.stage_allowance][..], 0);
-        // The replay transcript prices no grind, so this pass skips the
-        // round nonces and its end is not the end of the stages.
-        let nonce = [0; NONCE_BYTES];
-        let _ = self.read(&nonce, commitment, zeros, transcript, &mut counting)?;
-        let plan = counting.finish().map_err(ResidualError::from)?;
-        let _ = self.coordinates(plan.private().map_err(ResidualError::from)?)?;
-        Ok(plan)
+    /// The plan of this front's shape, which the preprocessing counts on the
+    /// shape's first proof and keeps.
+    pub fn plan(&self) -> Result<Arc<Plan>, EntryError> {
+        let count = (&self.schedule, self.stage_allowance);
+        // Level 0 must carry the shape cells, their pads and residual cells and the bridge.
+        let check = |plan: &Plan| -> Result<(), EntryError> {
+            let private = private_cells(plan).map_err(ResidualError::from)?;
+            Ok(self.coordinates(private).map(drop)?)
+        };
+        let preprocessing = self.checked.preprocessing();
+        preprocessing.pad_layout(&self.checked, Role::Single, count, check)
+    }
+
+    /// Checks every field of the header of `bytes` before the body against `context`
+    /// and this front, and returns it with the execution session that it opens.
+    pub fn session<'a>(
+        &self,
+        bytes: &'a [u8],
+        context: &Context<'_>,
+    ) -> Result<(Header<'a>, ZkSession<'_, 's, ZkBits>), EntryError> {
+        let header = inspect(bytes, context)?;
+        self.declares(context, &header)?;
+        let session = self.execution(&header)?;
+        Ok((header, session))
+    }
+
+    fn execution(&self, header: &Header<'_>) -> Result<ZkSession<'_, 's, ZkBits>, EntryError> {
+        let role = ZkRole::Single(header.nonce, header.advice.as_ref());
+        Ok(ZkSession::open(&self.checked, role)?)
+    }
+
+    /// The session of an advised row's advice commitment with `nonce`, over the
+    /// layout's advice capacity.
+    pub fn advice_session(
+        &self,
+        nonce: &[u8; NONCE_BYTES],
+    ) -> Result<ZkSession<'_, 's, ZkBits>, EntryError> {
+        let role = ZkRole::AdviceCommit(nonce);
+        Ok(ZkSession::open(&self.checked, role)?)
+    }
+
+    /// The execution digest `E` that the advised header of `bytes` must carry
+    /// under `context`, whatever digest it carries.
+    pub fn execution_digest(
+        &self,
+        bytes: &[u8],
+        context: &Context<'_>,
+    ) -> Result<[u8; 32], EntryError> {
+        let header = inspect(bytes, context)?;
+        self.declares(context, &header)?;
+        let advised = header.advice.as_ref();
+        let advised = advised.ok_or(DomainError::Context("advice frame"))?;
+        Ok(zk::execution_digest(&self.checked, header.nonce, advised)?)
     }
 
     /// Where level 0 of this front's private trace holds the fields that the
@@ -714,7 +663,7 @@ impl<'s> Front<'s> {
         statics: Option<&WhirStaticState>,
     ) -> Result<(), EntryError> {
         let nonce = *header.nonce;
-        let advice = self.bind_advice(context, &header)?;
+        let advice = self.bind_advice(&header)?;
         let (recorded, at, read) = self.record_header(plan, bytes, context, header)?;
         let Read {
             mut transcript,
@@ -722,13 +671,13 @@ impl<'s> Front<'s> {
             auxiliary,
             ..
         } = read;
-        let grinds = Grinds::of(recorded.shape())?;
+        let grinds = Grinds::of(recorded.counts())?;
         let rest = bytes.get(at..).unwrap_or_default();
-        let len = ResidualProof::len(recorded.shape(), &grinds);
+        let len = ResidualProof::len(recorded.counts(), &grinds);
         let segment = rest.get(..len).unwrap_or(rest);
         let proof = ResidualProof::read(segment, at, &recorded, &grinds)?;
         let claims = residual::verify(&recorded, &proof, &grinds, &mut transcript)?;
-        let private = plan.private().map_err(ResidualError::from)?;
+        let private = private_cells(plan).map_err(ResidualError::from)?;
         let coordinates = self.coordinates(private)?.with_statics(self.static_cells());
         let start = at + len;
         let opening = rest.get(len..).unwrap_or_default();
@@ -776,6 +725,27 @@ impl<'s> Front<'s> {
         })
     }
 
+    /// Whether `header` and `context` declare this front's program, row, statement
+    /// and shape.
+    fn declares(&self, context: &Context<'_>, header: &Header<'_>) -> Result<(), EntryError> {
+        let checked = &self.checked;
+        if self.row.digest() != context.row.digest()
+            || self.checked.preprocessing().program().binding_digest() != context.program
+        {
+            return Err(DomainError::Context("registration").into());
+        }
+        let reserved = checked.declared_capacities();
+        let reserved = reserved.map_err(BinaryJoltVerifierError::from)?;
+        let shape = (checked.trace_exponent(), checked.log_K_ram());
+        if (header.log_T, usize::from(header.log_K_ram)) != shape
+            || header.reservations != reserved
+            || context.statement != checked.statement()
+        {
+            return Err(DomainError::Context("shape").into());
+        }
+        Ok(())
+    }
+
     /// The rows that the stages record against `plan`, the residual's offset
     /// and the read stages.
     fn record_header(
@@ -784,35 +754,34 @@ impl<'s> Front<'s> {
         bytes: &[u8],
         context: &Context<'_>,
         header: Header<'_>,
-    ) -> Result<(Recorded, usize, Read<BinaryJoltVerifierTranscript<'static>>), EntryError> {
-        let checked = &self.checked;
-        if self.row.digest() != context.row.digest() || self.program != context.program {
-            return Err(DomainError::Context("registration").into());
-        }
-        let reserved = checked.declared_capacities();
-        let reserved = reserved.map_err(BinaryJoltVerifierError::from)?;
-        let shape = (checked.trace_exponent(), checked.log_K_ram());
-        if (header.log_T, usize::from(header.log_K_ram)) != shape
-            || header.reservations != *reserved
-            || context.statement != checked.statement()
-        {
-            return Err(DomainError::Context("shape").into());
-        }
+    ) -> Result<(Recorded, usize, Read), EntryError> {
+        self.declares(context, &header)?;
         check_length(bytes.len(), self.ceiling(header.body_offset)?)?;
-        let transcript = SessionTranscript::from_session(&execution(&header, context)?);
+        let session = self.execution(&header)?;
         let set = u8::try_from(self.row.fields().parameter_set);
         let frame = Frame {
             component_set: set.map_err(|_| invalid(DomainError::Context("parameter set")))?,
             answers: self.schedule.commit_samples(),
         };
         let body = bytes.get(header.body_offset..).unwrap_or_default();
-        let (root, answers, stages) = read_frame(body, bytes.len(), Some(frame))?;
-        let trace = (*root, fields(answers));
-        let at = bytes.len() - stages.len();
-        let stages = (stages.get(..self.stage_allowance).unwrap_or(stages), at);
+        let (root, answers, rest) = read_frame(body, bytes.len(), Some(frame))?;
+        let at = bytes.len() - rest.len();
+        let rest = rest.get(..self.stage_allowance).unwrap_or(rest);
         let mut rows = Recording::new(plan).map_err(ResidualError::from)?;
-        let read = self.read(header.nonce, trace, stages, transcript, &mut rows)?;
-        let residual = ResidualProof::len(plan.shape(), &Grinds::of(plan.shape())?);
+        // The private trace commitment binds in the execution session, then the stages
+        // read through the last draw before the openings.
+        let trace = TraceCommitment::bind(&session, (*root, fields(answers)))?;
+        let genesis = self.advice.as_ref().map(|(region, _)| *region);
+        let read = with_stream(rest, at, |stream| {
+            let replayed = stages(&self.checked, (trace, genesis), stream, &mut rows);
+            replayed.map(|stages| stages.into_parts()).map(|r| Read {
+                end: r.stream.position() - at,
+                transcript: r.transcript,
+                trace: r.trace,
+                auxiliary: r.auxiliary.map(AuxPending::into_state),
+            })
+        })?;
+        let residual = ResidualProof::len(plan.counts(), &Grinds::of(plan.counts())?);
         let total = self.total(header.body_offset, read.end, residual)?;
         check_length(bytes.len(), total)?;
         let recorded = rows.finish().map_err(ResidualError::from)?;
@@ -821,28 +790,13 @@ impl<'s> Front<'s> {
 
     /// Binds the advice commitment of `header`, an advised row's, in its own
     /// session.
-    fn bind_advice(
-        &self,
-        context: &Context<'_>,
-        header: &Header<'_>,
-    ) -> Result<Option<PrivateTrace>, EntryError> {
-        let (Some((_, schedule)), Some(advised)) = (&self.advice, &header.advice) else {
+    fn bind_advice(&self, header: &Header<'_>) -> Result<Option<PrivateTrace>, EntryError> {
+        let (Some(_), Some(advised)) = (&self.advice, &header.advice) else {
             return Ok(None);
         };
-        let session = advice_session(context, advised.nonce)?;
-        let mut transcript: BinaryJoltVerifierTranscript<'static> =
-            SessionTranscript::from_session(&session);
-        let source = (advised.nonce, Role::AdviceCommit, Object::Advice);
-        let commitment = (*advised.root, fields(advised.answers));
-        let state = bind_trace(
-            self.row,
-            schedule.clone(),
-            source,
-            commitment,
-            &mut transcript,
-        );
-        let state = state.map_err(|error| BinaryJoltVerifierError::CommitPhase(Box::new(error)))?;
-        Ok(Some(state))
+        let session = self.advice_session(advised.nonce)?;
+        let frame = (*advised.root, fields(advised.answers));
+        Ok(Some(session.bind_advice(frame)?))
     }
 
     /// The bytes of a proof whose body starts at `body`, given those of its
@@ -862,42 +816,12 @@ impl<'s> Front<'s> {
         let sum = parts.into_iter().try_fold(0u64, |s, p| s.checked_add(p?));
         Ok(sum.ok_or_else(length)?)
     }
-
-    /// Binds the private trace commitment, then reads the stages that start
-    /// at `at` over `domain`, through the last draw before the openings, with
-    /// `end` the bytes of the stages.
-    fn read<T: SessionTranscript, D: StageDomain>(
-        &self,
-        nonce: &[u8; NONCE_BYTES],
-        commitment: ([u8; 32], Vec<F128>),
-        (stages, at): (&[u8], usize),
-        mut transcript: T,
-        domain: &mut D,
-    ) -> Result<Read<T>, EntryError> {
-        let (row, schedule) = (self.row, self.schedule.clone());
-        let source = (nonce, Role::Single, Object::Trace);
-        let state = bind_trace(row, schedule, source, commitment, &mut transcript)
-            .map_err(|error| BinaryJoltVerifierError::CommitPhase(Box::new(error)))?;
-        let trace = TraceCommitment::new(transcript, state);
-        let checked = &self.checked;
-        let read = with_stream(stages, at, |stream| {
-            let genesis = self.advice.as_ref().map(|(region, _)| *region);
-            let replayed = replay_bound_stages_in(checked, (trace, genesis), stream, domain);
-            replayed.map(|r| Read {
-                end: r.stream.position() - at,
-                transcript: r.transcript,
-                trace: r.trace,
-                auxiliary: r.auxiliary.map(AuxPending::into_state),
-            })
-        })?;
-        Ok(read)
-    }
 }
 
-/// The stages read by [`Front::read`]: the transcript after them, their
+/// The stages that [`Front::record_header`] reads: the transcript after them, their
 /// bytes, the trace commitment's state and any hiding auxiliary root's.
-struct Read<T> {
-    transcript: T,
+struct Read {
+    transcript: BinaryJoltVerifierTranscript<'static>,
     end: usize,
     trace: PrivateTrace,
     auxiliary: Option<WhirVerifierState>,

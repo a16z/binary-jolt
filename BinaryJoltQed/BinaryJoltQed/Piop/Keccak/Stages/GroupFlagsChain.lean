@@ -66,7 +66,7 @@ outputs are the evaluations of the committed records at the reduced point.
 
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::draw_records`,
 `:250-253` (the address), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`:186-195` (the early inputs), `:207` (the batch, which reads the deferred outputs after its
+`:179-188` (the early inputs), `:200` (the batch, which reads the deferred outputs after its
 rounds), `crates/binary-jolt-verifier/src/stages/link/keccak_port/link/members.rs:266-269`
 (`members`) -/
 def PortBatchTestsGroupFlags (records : List KeccakPortRecord) (m : ℕ) (r : Fin m → F128)

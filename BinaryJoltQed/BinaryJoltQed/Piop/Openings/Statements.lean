@@ -94,7 +94,7 @@ def IdealOpeningKnowledgeSound : Prop :=
 /-- **The main opening preserves every oracle.** On every transcript, even one on which a
 check fails, the output data equals the input data. In particular, the auxiliary opening
 reads the table that the prover sent before the outer Sum-check.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ConfiguredOpeningPreservesOracles : Prop :=
   ∀ {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
       (shape : BatchShape admitted) (access : ColumnAccess view) (claim : CyclesOutput view shape)

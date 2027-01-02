@@ -243,13 +243,13 @@ structure DecodedProof (configuration : Configuration) (dimensions : Dims)
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream` -/
   columns : When (dimensions.logCommittedSheets != 0) Reduce.Columns.Message
   /-- The opening proof of the trace commitment, in the form that the program form selects.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   opening : scheme.Opening dimensions
   /-- The opening of BitZ's auxiliary table, present exactly when BitZ's front commits to one.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   auxiliaryOpening : When frontExtensions.commitsAuxiliaryTable AuxiliaryOpeningPlaceholder
   /-- The WHIR opening of the advice commitment, present exactly when `adviceReduction` is.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   adviceOpening :
     When (dimensions.advice.isAdvised && !dimensions.role.hasInput) WhirOpeningPlaceholder
 

@@ -57,7 +57,7 @@ theorem port_count (placement : PortPlacement geometry view) (input : PortInput 
       ((occupiedFamilies geometry).map fun family => (endpointPlan geometry family).length).sum := by
   simp only [portTensors, portClaims, List.length_flatMap, List.length_ofFn]
 
--- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
+-- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
 /-- The column window is empty unless a family member deferred its terminal. -/
 private theorem columns_eq (native : Memory.Bytecode.NativeConfiguration admitted)
     (view : TableView admitted bundle) (geometry : PortGeometry) (deferred : Bool) :
@@ -65,7 +65,7 @@ private theorem columns_eq (native : Memory.Bytecode.NativeConfiguration admitte
       ((tableWindows native view geometry).columns deferred).spec := by
   cases deferred <;> rfl
 
--- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
+-- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
 /-- Both opening scripts use the same column window. The auxiliary check adds
 only the final queries. -/
 theorem LastOpening.follows (native : Memory.Bytecode.NativeConfiguration admitted)

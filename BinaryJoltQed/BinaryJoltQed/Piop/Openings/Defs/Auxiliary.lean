@@ -61,7 +61,7 @@ variable {admitted : Admitted} {O : OracleBundle} {Record : Type} {highBits : â„
 /-- **The claims before the main and auxiliary openings.** The input is the record paired
 with the cycle output by `Reduce.Cycles.updateOutput`. The cycle claims must hold and each
 partial from the earlier record must agree with the auxiliary oracle at its high point.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def withAuxiliaryLanguage (view : TableView admitted O) (shape : BatchShape admitted)
     (pending : Record â†’ AuxiliaryClaim highBits)
     (auxiliary : OracleMap O (auxiliarySlot highBits).bundle) :

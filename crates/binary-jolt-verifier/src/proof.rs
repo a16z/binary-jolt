@@ -103,14 +103,13 @@ mod values;
 #[cfg(feature = "test-utils")]
 pub use execution_header::advised_record_counts;
 pub(crate) use execution_header::{
-    admit, admit_request, check_kind, read_header, staged_stream, ExecutionStream, StreamAdmission,
+    admit, admit_request, check_kind, read_header, staged_stream, StreamAdmission,
 };
 pub use execution_header::{
     admit_declarations, advised_single_header, at_field, check_registered_execution_prefix_for,
     format_error, inspect, padded, read_advice_binding, write_header, write_staged_header, Header,
 };
-#[cfg(any(test, feature = "shape-replay"))]
-pub use execution_header::{check_length, shape_header};
+pub use execution_header::{check_length, shape_header, ExecutionStream};
 use keccak_wire::KeccakWire;
 pub use router_cycle::{LinkPresence, RouterCycleValues};
 pub(crate) use schedule::geometry_for_role;

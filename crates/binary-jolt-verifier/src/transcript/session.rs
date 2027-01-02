@@ -1,5 +1,7 @@
 //! Binary-owned identity, closed payloads and native-state initialization.
 
+use super::SessionRole;
+use crate::admission::descriptor::{DomainError, RegistrationDescriptor};
 use crate::bitz::piop::{self, IntegerLayout, LogicalBitQuery, PiopError, PiopProof};
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::PrimeDomain;
@@ -29,7 +31,6 @@ use jolt_transcript::KeepChallenges;
 use jolt_transcript::ProverState;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use jolt_transcript::RecordedGrind;
-#[cfg(any(test, feature = "shape-replay"))]
 use jolt_transcript::ShapeTranscript;
 use jolt_transcript::{
     protocol_tag, word_padding, Encoding, FieldTranscript, Transcript, VerifierState,
@@ -444,7 +445,7 @@ impl Identity {
 }
 
 /// Checked binary instance. Only the binary preamble, the static initializer
-/// and the zero-knowledge entry (`Session::zk`) construct it.
+/// and the zero-knowledge entry ([`Session::zk`]) construct it.
 pub struct Session {
     id: SessionId,
     instance: PayloadBuffer,
@@ -472,13 +473,27 @@ impl Session {
         }
     }
 
-    /// A zero-knowledge session, whose entry derives `id` and `instance`.
-    #[cfg(any(test, feature = "shape-replay"))]
-    pub fn zk(id: [u8; 32], instance: PayloadBuffer) -> Self {
+    /// The session of `role` in the ZK registry under the admitted `row`, whose ID the row
+    /// and the role fix, over the `instance` that `ZkSession::open` derives from checked inputs.
+    pub(crate) fn zk(
+        row: &RegistrationDescriptor,
+        role: SessionRole,
+        instance: PayloadBuffer,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            id: SessionId::from_bytes(role.id(row)?),
+            instance,
+            #[cfg(any(test, feature = "test-utils"))]
+            public_program: false,
+        })
+    }
+
+    /// A session with any 32-byte `id`, for the probes that fix the absorbed bytes.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn with_id(id: [u8; 32], instance: PayloadBuffer) -> Self {
         Self {
             id: SessionId::from_bytes(id),
             instance,
-            #[cfg(any(test, feature = "test-utils"))]
             public_program: false,
         }
     }
@@ -615,11 +630,8 @@ impl SessionTranscript for BinaryJoltVerifierTranscript<'static> {
 }
 /// The transcript of a shape replay: it draws from a throwaway sponge over
 /// the messages it absorbs and accepts every grind, so it never backs a check.
-#[cfg(any(test, feature = "shape-replay"))]
 pub type ShapeReplayTranscript = ShapeTranscript<LaneKeccak>;
-#[cfg(any(test, feature = "shape-replay"))]
 impl Native for ShapeTranscript<LaneKeccak> {}
-#[cfg(any(test, feature = "shape-replay"))]
 impl SessionTranscript for ShapeTranscript<LaneKeccak> {
     fn from_session(_: &Session) -> Self {
         Self::new()

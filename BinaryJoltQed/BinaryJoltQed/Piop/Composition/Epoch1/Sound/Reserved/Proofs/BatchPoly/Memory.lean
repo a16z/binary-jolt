@@ -59,7 +59,7 @@ mirrors.
 The canonical claims of the final opening give the RAM and position mirrors.
 
 The price is that of `bytecode_preparation_checked`.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem bytecode_router_facts {c : PointerCertificateView v}
     (claims : MemoryClaims (geometry := portGeometry p.frame) v.bytecode
       (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records))

@@ -27,7 +27,7 @@ protocol
    (`front.rs:464-472`, `front.rs:486`).
 
 The front runs after the trace commitment and before `spartan.outer`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`), so the auxiliary
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-146`), so the auxiliary
 oracle is committed in the middle of the protocol: the front maps the committed data of the trace
 to that data beside the payload (`IntegerStage.extended`). Completeness passes the honest payload
 forward to the exponent checks; soundness asks nothing of the payload.
@@ -119,7 +119,7 @@ trace data, and ends with `x` beside the leaf split over the trace data beside t
 (`IntegerStage.inputLanguage`); the output claim is that the carried claims and the normalized
 claims on the record bits and the payload hold (`IntegerStage.outputLanguage`). The verifier runs
 the front after the trace commitment and before `spartan.outer`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`). Its script is the live
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-146`). Its script is the live
 front of the integer development, `IntegerStage.bitzFront` (`integerFront_script`).
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def integerFront :

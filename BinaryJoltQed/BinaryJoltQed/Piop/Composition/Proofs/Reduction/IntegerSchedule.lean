@@ -259,7 +259,7 @@ supplies `frontData` solely to recover the sparse windows. With its `cov`,
 `(integer_schedule_of_data front data fit pointer route cov samples certificate access).1`
 supplies `runs` for the same host. The schedule is independent of the datum.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem integer_schedule_of_data (front : IntegerLayout placed) (frontData : bundle.Data) :
     let tail := integerMoves bridge.admitted placed.frame front.reservation
       front.front.stage.plan.layout front.front.stage.levels.nonterminalCount

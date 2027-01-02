@@ -42,9 +42,7 @@ impl FamilyDescriptor {
         let capacity = if let Some(flags) = &self.partial_flags {
             flags.capacity(kind, 0)
         } else if let Some(declarations) = &self.declarations {
-            declarations
-                .entries()
-                .family_capacity(FamilyKind::from_code(kind)?)
+            (declarations.entries()).family_capacity(FamilyKind::from_code(kind)?)
         } else {
             self.flags().ok()?.capacity(kind, 0)
         };
@@ -65,9 +63,8 @@ impl FamilyDescriptor {
     /// capacities under reservations or private activity.
     pub fn straddle_tiles(&self, family: Family) -> Result<TileTable, ProofDecodeError> {
         let tiles = match &self.declarations {
-            #[cfg(any(test, feature = "shape-replay"))]
-            Some(Declarations::Reserved(records)) => {
-                TileTable::straddle(records.as_ref(), family, self.hides_crossings())
+            Some(Declarations::Reserved(_, tiled)) => {
+                TileTable::straddle(tiled, family, self.hides_crossings())
             }
             Some(Declarations::Clear(_)) | None => {
                 TileTable::straddle(self.records()?.as_ref(), family, self.hides_crossings())

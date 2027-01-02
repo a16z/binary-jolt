@@ -181,7 +181,7 @@ one-hot are rejected.
 
 The statement is `Obligations.ReductionBlock` at every instance and sheet datum.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem reductionBlock (empty : NoCrossingCapacity s) : ∀ i d, ReductionBlock off aux i d :=
   fun i d _ => LocalChecked.mono off aux i d And.left (checked_batches off aux empty i d)
 

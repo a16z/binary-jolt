@@ -41,7 +41,7 @@ variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
 /-- **The direct opening** checks that the family left no residual and that each trace
 column agrees with the witness oracle at $r_6$. The trace sheets come first, so the high
 sheet bits of each query are zero on any additional committed sheets.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def directOpening (view : TableView admitted O) (shape : BatchShape admitted)
     (access : ColumnAccess view) :
     Choreo.OracleScript (CyclesOutput view shape) O Unit O OracleProtocolSpec.done Unit Unit :=
@@ -112,7 +112,7 @@ def openColumns (view : TableView admitted O) (shape : BatchShape admitted)
 
 /-- **The opening after `reduceCycles view shape`.** The public batch shape and sheet counts
 select the protocol. The prover cannot select the direct check by omitting the endpoint.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def configuredOpening (view : TableView admitted O) (shape : BatchShape admitted)
     (access : ColumnAccess view) :
     Choreo.OracleScript (CyclesOutput view shape) O Unit O
@@ -138,7 +138,7 @@ def auxiliaryOpening (highBits : ℕ) :
 `Reduce.Cycles.updateOutput` fixes the pending claim before the main opening. The verifier
 then selects the auxiliary table from the returned bundle and checks that claim. Only
 after this check does it discard the bundle.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def openingWithAuxiliary {Record : Type} {highBits : ℕ}
     (view : TableView admitted O) (shape : BatchShape admitted) (access : ColumnAccess view)
     (pending : Record → AuxiliaryClaim highBits)

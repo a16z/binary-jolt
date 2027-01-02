@@ -95,19 +95,19 @@ class VerifierStageTest(unittest.TestCase):
                        "let checked = engine::verify(Instance::new(&outer)?, channel, domain)?;"),
             self.frame("verifier/commitments/stream.rs",
                        "let (outer, auxiliary, product, sparse) = outer_stream("),
-            self.frame("verifier/commitments/stream.rs",
-                       "read_body(checked, trace, stream, log_rows, geometry, domain)"),
             self.frame("verifier.rs",
-                       "let router = commitments::stream::read_execution(checked, body, common, &geometry, domain)?;"),
+                       "let router = commitments::stream::read_body(checked, trace, stream, &links, domain)?;"),
+            self.frame("verifier.rs", "let stages = stages(checked, (trace, genesis), stream, domain)?;"),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "spartan.outer"))
 
     # keep: (b) the clear trace binding previously counted toward router.slots
     def test_trace_binding_inside_setup(self):
         frames = [
-            self.frame("verifier/commitments/stream.rs", "let log_rows = commitment_geometry(checked)?;"),
+            self.frame("verifier/commitments.rs",
+                       "let (set, advice, mut stream) = (body.parameter_set, body.advice, body.stream);"),
             self.frame("verifier.rs",
-                       "let router = commitments::stream::read_execution(checked, body, common, &geometry, domain)?;"),
+                       "let (trace, stream, genesis) = TraceCommitment::read(checked, body, common)?;"),
         ]
         self.assertEqual(ledger_sites.stage_for_frames(frames, self.boundaries), ("direct", "verification setup"))
 

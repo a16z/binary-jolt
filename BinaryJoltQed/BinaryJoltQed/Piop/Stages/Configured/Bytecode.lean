@@ -411,7 +411,7 @@ def stage (fst_mk : ∀ y, fst (mk y) = y) {In : Type} (next : In → J) : Stage
 /-- **The address reduction with a hosted group `G`**: the draw of the coefficients, which
 passes the group's input claims on, then the native batch extended by `G` (`hostExtend`), with
 the native block at the native offset `max b n_h − b`, and the mirror side of the native batch.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:195-200` builds the senders that
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:188-193` builds the senders that
 `memory_bytecode::verify::verify` hosts. -/
 def hostedAddressStage (fst_mk : ∀ y, fst (mk y) = y) {In₁ Out₁ : Type}
     (G : HostedGroup O In₁ Out₁) : Stage O (J × In₁) (Out × Out₁) :=

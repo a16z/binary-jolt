@@ -1,5 +1,5 @@
-//! The identities of opening obligations, the typed errors of recording
-//! rows, and the affine forms that recording and the residual share.
+//! The identities of opening obligations and the typed errors of recording
+//! rows.
 //!
 //! Private coordinates are relative to the start of the binary pad range:
 //! the `G` stage sends in event and lane order, then the `I` intermediate
@@ -121,25 +121,6 @@ pub enum RowError {
     Foreign,
     #[error("every recording ID is taken")]
     Exhausted,
-}
-
-/// `Σ_x weights(x)·form(x)` as one affine form.
-pub fn combine<'f>(
-    terms: impl IntoIterator<Item = (F128, &'f AffineRow<F128>)>,
-) -> AffineRow<F128> {
-    let mut sum = AffineRow::constant(F128::default());
-    for (weight, form) in terms {
-        sum.constant += weight * form.constant;
-        sum.terms
-            .extend(form.terms.iter().map(|&(v, c)| (v, weight * c)));
-    }
-    sum.scale(F128::from_raw(1))
-}
-
-/// The affine batch `Σ_i ρ^i row_i`, one equation for the opening.
-pub fn affine_batch(rows: &[AffineRow<F128>], rho: F128) -> AffineRow<F128> {
-    let powers = std::iter::successors(Some(F128::from_raw(1)), |power| Some(*power * rho));
-    combine(powers.zip(rows))
 }
 
 /// `form` as a product operand under the affine operand rule.

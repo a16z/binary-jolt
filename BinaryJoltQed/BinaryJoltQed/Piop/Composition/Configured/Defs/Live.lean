@@ -139,7 +139,7 @@ def afterPrologue (read : bundle.Data → Witness shape)
     extend split prologue opening
 
 /-- The original sheets occupy the left slot after the auxiliary message.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def extendedAccess (view : Bridge.BridgeView live.front.stage.extended) :
     ColumnAccess (Bridge.committedTable view) where
   query point cycle := .inl (columnQuery shape point cycle)
@@ -150,7 +150,7 @@ def extendedAccess (view : Bridge.BridgeView live.front.stage.extended) :
 /-- A single level ends at the original opening. Otherwise the outer report fixes
 the pending auxiliary claim before the verifier draws the routing challenges.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def batches : Batches (original shape) :=
   let stage := live.front.stage
   live.arithmetic

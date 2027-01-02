@@ -32,7 +32,7 @@ checks it models are the registration digest
 (`crates/binary-jolt-verifier/src/key.rs:477-493`) and the descriptor compatibility of the
 metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The header's checks are the
 registration digest the header carries, the trace exponent and the RAM exponent
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:539-564`). The registration
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:534-559`). The registration
 checks are `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:186-193`),
 `validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:178-210`)
 and `validate_statement_caps`
@@ -51,7 +51,7 @@ three the registered check rejects inputs that `committedAdmit` accepts.
 
 The model covers only the trace range of the standard rows. Rust checks the trace exponent
 against the trace mask of the selected registration row (`check_trace_exponent`,
-`crates/binary-jolt-verifier/src/proof.rs:329-340`), and every row except the node's caps it at
+`crates/binary-jolt-verifier/src/proof.rs:328-339`), and every row except the node's caps it at
 `TRACE_MAX = 28` (`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:35`,
 `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:47`); `committedAdmitChecks` uses
 that cap (`fixtureTraceMax`).
@@ -65,11 +65,11 @@ The model omits these Rust checks:
 * on the native stream, the family exponent and record checks of
   `validate_registration_header`, which Rust runs only when the stream supplies no record entries
   (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`); the stream reader
-  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:701-704`),
+  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:697-700`),
   since it checked the record block when it read it;
 * after the registration binding, the comparison of the proof's total byte length with a budget
   derived from the checked geometry
-  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:629-630`), since the model
+  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:624-625`), since the model
   does not carry the encoded length of the proof.
 
 `StaticEncodes` is a premise about the static table at the stage. The equivalence
@@ -81,7 +81,7 @@ says nothing about Rust's error values.
 The verifier holds a `ProgramKey` (`crates/binary-jolt-verifier/src/key.rs:344-352`): the inner
 program digest, the eight metadata words and the static commitment. Both modes run the same
 admission (`CheckedInputs::check_header_geometry` and `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:666-769`) on `preprocessing.program().metadata()`,
+`crates/binary-jolt-verifier/src/statement.rs:664-767`) on `preprocessing.program().metadata()`,
 which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.rs:281-286`).
 `committedAdmit` runs, in Rust's order:
 
@@ -92,7 +92,7 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/key.rs:247-257`,
   `crates/binary-jolt-arith/src/bytecode/table.rs:96-115`);
 * the header and layout checks of public admission, at the key's `b` and lowest address
-  (`crates/binary-jolt-verifier/src/statement.rs:682-688`);
+  (`crates/binary-jolt-verifier/src/statement.rs:680-686`);
 * the device checks, against the key's lowest address: no trusted or untrusted advice
   (`committedAdviceCheck`), then the checks of `Verifier.checkMemoryBounds`
   (`crates/binary-jolt-verifier/src/statement.rs:134-172`);
@@ -100,7 +100,7 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/statement.rs:98-119`);
 * the code range of the key's PC base and extent
   (`crates/binary-jolt-verifier/src/statement.rs:120-127`);
-* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:570-602`);
+* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:568-600`);
 * the advice regions and the protected words, which Rust computes in `memory.read`
   (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`), as
   `Verifier.admitChecks` does.
@@ -130,7 +130,7 @@ them with the key's (`crates/binary-jolt-prover/src/key.rs:209-230`).
 Rust derives them with `describe` (`crates/binary-jolt-verifier/src/program.rs:105-133`), which
 `commit_program` calls (`crates/binary-jolt-prover/src/key.rs:396`) on the path from
 `derive_program_key` (`crates/binary-jolt-prover/src/key.rs:335-341`). The verifier takes the key
-from that trusted pipeline (`crates/binary-jolt-verifier/src/preprocessing.rs:62-69`). The static
+from that trusted pipeline (`crates/binary-jolt-verifier/src/preprocessing.rs:85-92`). The static
 commitment is not part of this premise; `StaticEncodes` states it at the stage.
 
 ## Main definitions
@@ -384,7 +384,7 @@ def committedMemoryBounds (key : CommittedKey) (dev : CommittedDevice) (logKRam 
 /-- **The admission checks of the committed verifier after registration** on a key, a device
 and a header: the checks of `Verifier.admitChecks`, in the same order, with every program field
 read from the key's metadata (`CheckedInputs::check_header_geometry`, `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:666-769`), with the advice check of
+`crates/binary-jolt-verifier/src/statement.rs:664-767`), with the advice check of
 `Statement::check_device` before the device checks. Rust runs the registration checks of
 `admit_geometry` first (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`,
 called at `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`); this
@@ -568,7 +568,7 @@ mode: no verifier check gives it. Rust derives the key from the program with `de
 (`crates/binary-jolt-verifier/src/program.rs:105-133`), which `commit_program` calls
 (`crates/binary-jolt-prover/src/key.rs:396`) on the path from `derive_program_key`
 (`crates/binary-jolt-prover/src/key.rs:335-341`), and the verifier retains a key that it derived
-or that the trusted pipeline supplied (`crates/binary-jolt-verifier/src/preprocessing.rs:62-69`).
+or that the trusted pipeline supplied (`crates/binary-jolt-verifier/src/preprocessing.rs:85-92`).
 The premise says nothing about the static commitment, which `StaticEncodes` covers. -/
 def HonestKey (i : Instance s) (key : CommittedKey) : Prop :=
   key = CommittedKey.ofProgram (rv64iTrustedProgram hcfg i.base.statement.program)

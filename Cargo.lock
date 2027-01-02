@@ -725,6 +725,7 @@ dependencies = [
  "jolt-sumcheck",
  "jolt-transcript",
  "jolt-verifier",
+ "jolt-zk",
  "keccak",
  "num-bigint",
  "rayon",
@@ -746,9 +747,9 @@ name = "binary-jolt-zk-common"
 version = "0.1.0"
 dependencies = [
  "binary-jolt-transcript",
+ "binary-jolt-verifier",
  "jolt-field",
  "jolt-zk",
- "thiserror",
 ]
 
 [[package]]

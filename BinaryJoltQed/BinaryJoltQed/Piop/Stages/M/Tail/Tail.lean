@@ -90,7 +90,7 @@ certificate takes them as premises for any `family`; `M.pointerFamily_holds` and
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-54` runs `memory.read`, lines
   81-104 `memory.value` and lines 189-234 `memory.bytecode` with its hosted senders.
-* `crates/binary-jolt-verifier/src/verifier/openings.rs:118-127` runs `reduce.cycles`, lines
+* `crates/binary-jolt-verifier/src/verifier/openings.rs:102-111` runs `reduce.cycles`, lines
   119-143 `open.columns`, and lines 276-298 the auxiliary opening.
 -/
 

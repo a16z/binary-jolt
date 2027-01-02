@@ -316,7 +316,7 @@ No check is required to pass.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::take_straddles`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem transported_withoutInteger :
     let e := noM (oracles := o) p off
     let l := Placed.fixed p prog ρ

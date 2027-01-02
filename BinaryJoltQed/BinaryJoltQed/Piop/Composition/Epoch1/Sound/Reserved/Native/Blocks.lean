@@ -92,7 +92,7 @@ The block has no premise. If the chunks are not one-hot, some fixed polynomial o
 sheet is nonzero. Its degree is at most two in each variable. Every batch of this wire carries
 it to the final openings. These openings also open the record columns of the M reservation.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ReductionBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
   ReservedChecked on cursor π ρ i d (ChunksHold i d.2)
 

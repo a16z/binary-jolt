@@ -14,7 +14,7 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::proof::inspect_checked;
 use binary_jolt_verifier::transcript::RecordedTranscript;
-use binary_jolt_verifier::verifier::{replay_bytes_in, replay_stages_in};
+use binary_jolt_verifier::verifier::{replay_bytes_in, stages, TraceCommitment};
 use jolt_field::{Ring, F128};
 use jolt_transcript::{ClaimDomain, ClearDomain, Encoding, RuntimePrimeChallenge};
 use std::borrow::Cow;
@@ -258,14 +258,25 @@ enum End {
     ColumnPartials,
 }
 
+/// The transcript through the stages of `proof` over `domain`.
+fn hidden_stages(
+    prepared: &Prepared,
+    proof: &[u8],
+    domain: &mut Opaque,
+) -> Result<RecordedTranscript, BinaryJoltVerifierError> {
+    let (header, checked) = request(prepared, proof).admit()?;
+    let (trace, stream, genesis) =
+        TraceCommitment::read(&checked, header.execution_stream(), None)?;
+    let stages = stages(&checked, (trace, genesis), stream, domain)?;
+    Ok(stages.into_parts().transcript)
+}
+
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
 /// and checks that they end at the column-point draw if `column_draw`, and
 /// otherwise at the end of the full clear transcript.
 fn reaches_the_openings(prepared: &Prepared, proof: &[u8], column_draw: bool) -> Opaque {
     let mut opaque = Opaque::default();
-    let (hidden, _) =
-        replay_stages_in::<RecordedTranscript, _, _>(request(prepared, proof), &mut opaque)
-            .unwrap();
+    let hidden = hidden_stages(prepared, proof, &mut opaque).unwrap();
     let full =
         replay_bytes_in::<RecordedTranscript, _, _>(request(prepared, proof), &mut ClearDomain)
             .unwrap();
@@ -372,10 +383,7 @@ fn stages_run_over_an_opaque_domain() {
                 reject: true,
                 ..Opaque::default()
             };
-            let result = replay_stages_in::<RecordedTranscript, _, _>(
-                request(&prepared, &proof),
-                &mut rejects,
-            );
+            let result = hidden_stages(&prepared, &proof, &mut rejects);
             assert!(matches!(
                 result,
                 Err(BinaryJoltVerifierError::HiddenValue { check: "round" })

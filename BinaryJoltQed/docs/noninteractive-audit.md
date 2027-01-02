@@ -156,6 +156,6 @@ replay alone cannot establish the resampling bound.
   and non-exceptional witness lifting per round. `BatchSchedule`,
   `OutOfDomainSample` and `PositionSampler` give zero-evasion, collision and miss
   bounds for specific samplers. This pin has no end-to-end WHIR extractor for
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`. Both
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body`. Both
   sheet routes, the main and auxiliary commitments, list ambiguity and timing of
   witness recovery still require proofs. Keep opening losses separate from binding.

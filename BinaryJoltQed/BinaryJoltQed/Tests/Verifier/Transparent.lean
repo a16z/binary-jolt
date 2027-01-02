@@ -25,7 +25,7 @@ accepted each proof, so the Lean scheme must accept it. For each run the test:
   after the first event;
 * reads the opening request from the recorded transcript: the last event draws the eight column
   coordinates (`transcript.challenge_vector(LOG_SHEET_COLUMNS)`,
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`, with
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body`, with
   `LOG_SHEET_COLUMNS = 8` at `crates/binary-jolt-arith/src/layout.rs::LOG_SHEET_COLUMNS`) with no
   tag before it (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`), the 256 events
   before it absorb the column values, one per sheet column (`SHEET_COLUMNS`,
@@ -37,7 +37,7 @@ accepted each proof, so the Lean scheme must accept it. For each run the test:
   in draw order. Rust builds the opening request from the folded row point and columns
   (`crates/binary-jolt-verifier/src/verifier/openings.rs::request`) and passes it to `verify_trace_stream`
   (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme::verify_trace_stream`,
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`);
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body`);
 * decodes the opened table, the tail of the opening section, with `readOpening`, and checks that
   `transparentBits.verifyOpening` accepts with the retained commitment state and no transcript
   effect;

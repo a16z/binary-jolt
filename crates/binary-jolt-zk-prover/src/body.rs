@@ -33,6 +33,8 @@ use binary_jolt_verifier::bitz::auxiliary::{AuxHiding, AuxSource};
 use binary_jolt_verifier::bitz::piop::IntegerPads;
 use binary_jolt_verifier::bitz::prepared::ArithmeticShape;
 use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
+use binary_jolt_verifier::domain::masked::{Plan, Recorded};
+use binary_jolt_verifier::domain::rows::ObligationId;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -47,15 +49,12 @@ use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::wire::WhirCommitment;
 use binary_jolt_verifier::whir::WhirBits;
-use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{
     ClearSends, Encoding, EventId, Message, Object, Profile, Role, Sends, CATALOGUE, F128,
 };
 use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, Weight};
-use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
-    advice_session, execution_digest, session, write_header, Context, EntryError, Front,
-    ResidualError, StaticSlot, ZkBits, COMMITMENT_MARKER,
+    write_header, Context, EntryError, Front, ResidualError, StaticSlot, ZkBits, COMMITMENT_MARKER,
 };
 use std::sync::{Arc, Mutex};
 
@@ -394,7 +393,7 @@ pub fn prove_changed<S: Sends<F128>>(
     let committed = hidden
         .as_ref()
         .zip(schedule)
-        .map(|(hidden, schedule)| commit_advice(row, schedule, (&context, &streams), hidden));
+        .map(|(hidden, schedule)| commit_advice(row, schedule, (&front, &streams), hidden));
     let committed = committed.transpose()?;
     let header = |e| {
         let advised = committed.as_ref().zip(hidden.as_ref());
@@ -403,11 +402,12 @@ pub fn prove_changed<S: Sends<F128>>(
         write_header(row, shape, &reservations, &nonce, advised)
     };
     let header = if committed.is_some() {
-        header(&execution_digest(&header(&[0; 32]), &context)?)
+        header(&front.execution_digest(&header(&[0; 32]), &context)?)
     } else {
         header(&[0; 32])
     };
-    let transcript = BinaryJoltTranscript::from_session(&session(&header, &context)?.1);
+    let (_, session) = front.session(&header, &context)?;
+    let transcript = BinaryJoltTranscript::from_session(session.session());
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
     let code = (witness.layout(), witness.bytecode().as_ref());
     let classes = crossing_records(&checked, code, witness.bits())?;
@@ -585,19 +585,19 @@ fn secrets<'s>(
 }
 
 /// Commits `advice` privately on its advice `schedule` in the advice session of
-/// `streams` under `context`, with a fresh advice nonce. Returns the nonce, the
+/// `streams` under `front`, with a fresh advice nonce. Returns the nonce, the
 /// frame and the source.
 fn commit_advice(
     row: &RegistrationDescriptor,
     schedule: &Schedule,
-    (context, streams): (&Context<'_>, &Streams),
+    (front, streams): (&Front<'_>, &Streams),
     advice: &HiddenAdvice,
 ) -> Result<([u8; 16], Vec<u8>, Source), BodyError> {
     let mut stream = streams.session(Role::AdviceCommit, 0)?;
     let nonce = stream.proof_nonce();
     let tree = stream.standalone(Object::Advice)?;
-    let session = advice_session(context, &nonce)?;
-    let mut transcript = BinaryJoltTranscript::from_session(&session);
+    let session = front.advice_session(&nonce)?;
+    let mut transcript = BinaryJoltTranscript::from_session(session.session());
     let committed = commit_trace(
         row,
         schedule.clone(),

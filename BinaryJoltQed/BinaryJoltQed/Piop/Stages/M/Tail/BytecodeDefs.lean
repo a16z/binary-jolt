@@ -43,7 +43,7 @@ Every definition here is the configuration-generic stage of `Configured/Bytecode
 view of the native configuration (`NativeConfiguration.view`), on the RV64I input claims.
 
 The batch may host members of other parts of the protocol, such as the record reduction of the
-integer multiplication rows (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:195-200`,
+integer multiplication rows (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:188-193`,
 the senders of `memory_bytecode::verify::verify`). `configuredHostedAddressStage` extends the
 batch by a hosted group (`hostExtend`), with the native block at the native offset
 `max b n_h − b`; with no hosted member the stage is `configuredBytecodeStage`.
@@ -302,7 +302,7 @@ def configuredBytecodeStage {In : Type} (next : In → ConfiguredBytecodeInput a
 /-- **The address reduction with a hosted group `G`**: the draw of the coefficients, then the
 native batch extended by `G` (`hostExtend`), with the native block at the native offset
 `max b n_h − b`, and the mirror side of the native batch.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:195-200` builds the senders that
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:188-193` builds the senders that
 `memory_bytecode::verify::verify` hosts. -/
 def configuredHostedAddressStage {In₁ Out₁ : Type} (G : HostedGroup O In₁ Out₁) :
     Stage O (ConfiguredBytecodeInput admitted A × In₁)

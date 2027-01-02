@@ -18,6 +18,7 @@
 
 use crate::residual::{Equation, Opening};
 use binary_jolt_verifier::advice::MIN_LOG_WORDS;
+use binary_jolt_verifier::domain::rows::ObligationId;
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
@@ -33,7 +34,6 @@ use binary_jolt_verifier::whir::lanes::{
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::SourceWeight;
 use binary_jolt_zk_common::residual::eq_table;
-use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};

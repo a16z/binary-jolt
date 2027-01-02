@@ -94,7 +94,7 @@ structure FrontAccess {placed : Placement (committedTable bridge)}
 
 /-- The pending partials and their coordinates come from the same outer report as the
 slot and advice claims. A one-level front has no auxiliary opening.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def FrontAccess.opening {placed : Placement (committedTable bridge)}
     {layout : IntegerLayout placed} (access : FrontAccess layout) :
     LastOpening (committedTable bridge) :=

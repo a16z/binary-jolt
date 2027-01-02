@@ -792,7 +792,7 @@ theorem original_agrees (rows : NativeRows inst native) :
   intro data x r
   exact column_answer (shape := shape) rfl rows.1 data x r
 
--- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
+-- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
 /-- The column query of the two-oracle branch still reads the original sheets. -/
 theorem extended_agrees (live : LivePlan inst) (bridge : BridgeView live.front.stage.extended)
     (matched : live.Matches Prod.fst bridge) : (extendedAccess live bridge).Agrees := by

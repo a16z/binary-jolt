@@ -23,11 +23,11 @@ partials pass to the separate auxiliary opening (`AuxOpening.lean`).
 
 With a one-level exponent schedule there is no nonterminal level, the front commits no payload,
 and Rust draws no coefficient and hosts no member
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:438-449`). The draw is then the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:404-415`). The draw is then the
 empty stage, and the group has no member and no round.
 
-In Rust the sparse prologue draws first (`SparsePrologue::verify_in`, `stream.rs:415-422`) and
-the coefficients `γ` after it, on the same transcript (`stream.rs:442`); the two draws are
+In Rust the sparse prologue draws first (`SparsePrologue::verify_in`, `stream.rs:370-377`) and
+the coefficients `γ` after it, on the same transcript (`stream.rs:397`); the two draws are
 separate, and each is a stage here. The hosted members follow the order sparse, auxiliary, then
 products (`crates/binary-jolt-verifier/src/verifier/outer.rs:221-240`).
 
@@ -197,7 +197,7 @@ def auxSkipDraw : Stage O In (WithValue In (Fin levels.nonterminalCount → F128
 /-- **The draw of the auxiliary coefficients** `γ ∈ F^{L−1}`, one per nonterminal level, at error
 `1 / |F|`; the empty stage with one level.
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:217-240` (`AuxDraw::new`, the draw at
-line 233) and `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:438-449` -/
+line 233) and `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:404-415` -/
 def auxDrawStage : Stage O In (WithValue In (Fin levels.nonterminalCount → F128)) :=
   if levels.nonterminalCount = 0 then auxSkipDraw levels claims payloadOf Rest
   else drawStage (Fin levels.nonterminalCount → F128) (AuxDrawPre levels claims payloadOf Rest)
@@ -219,7 +219,7 @@ def auxDrawTranscript (γ : Fin levels.nonterminalCount → F128) :
 nonterminal level, checks nothing, and outputs the claims `x` with `γ`; the committed data does
 not change. With one level it draws nothing, and `γ` is the empty vector.
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:217-240`,
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:437-449` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:403-415` -/
 theorem eval_auxDraw (x : In) (d : O.Data) (γ : Fin levels.nonterminalCount → F128) :
     ((auxDrawStage levels claims payloadOf Rest).script x).eval d
         (auxDrawTranscript levels claims payloadOf Rest γ) = ([], ⟨x, γ⟩, d) := by

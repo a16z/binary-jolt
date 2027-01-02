@@ -27,10 +27,10 @@ its own output. So `finish` is not a fact about the host output alone.
 
 ## Which stages reduce these claims
 
-Rust runs `router.cycles`, then `memory.read`, then `openings::verify_stream`
+Rust runs `router.cycles`, then `memory.read`, then `openings::finish_stages` and `openings::open`
 (`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). The memory segment ends with
-`memory.bytecode` and the port reduction. `openings::verify_stream` runs `reduce.cycles` first
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:99`), then the opening (line 100).
+`memory.bytecode` and the port reduction. `verify_body` runs `reduce.cycles` first, at the end of
+`stages` (`crates/binary-jolt-verifier/src/verifier.rs:97`), then the opening (line 97).
 `reduce.cycles` reads the bytecode output in
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`. It reads the port
 packet and the Keccak and Xbigint claims as family claims
@@ -113,7 +113,7 @@ reduction's errors, then the opening's.
 
 Why each premise is there. `agree` says the opening's column reader reads the committed table.
 
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_cycles_then_opening {access : ColumnAccess view} (agree : access.Agrees)
     (input : ConfiguredInput view sh) (data : O.Data) :
     Checked ((reduceCycles view sh input).bind (configuredOpening view sh access)) data

@@ -2,9 +2,9 @@
 
 mod session;
 pub(crate) mod tag;
+mod zk;
 #[cfg(feature = "prover")]
 pub use session::PreparedTranscript;
-#[cfg(any(test, feature = "shape-replay"))]
 pub use session::ShapeReplayTranscript;
 pub use session::{
     absorb, BinaryJoltTranscript, BinaryJoltVerifierTranscript, Digest256, Fields128, Identity,
@@ -12,6 +12,7 @@ pub use session::{
     Session, SessionTranscript, Word,
 };
 pub use tag::{absorb_new, absorb_send, absorb_tag, tag};
+pub use zk::{CutObject, Object, SessionRole, Side};
 
 use crate::{
     admission::descriptor::{DescriptorDigest, ENVELOPE_VERSION},
@@ -87,7 +88,6 @@ pub fn preamble<S: BitsCommitmentScheme, T: SessionTranscript>(
         parameters.id(),
     )
     .with_hash_suite(checked.preprocessing().hash_suite());
-    #[cfg(any(test, feature = "shape-replay"))]
     if checked.families().reservations().is_some() {
         let empty = PayloadBuffer::new();
         return Ok(T::from_session(&Session::new(identity, false, empty)));

@@ -12,7 +12,7 @@ import BinaryJoltQed.Piop.Openings.Defs.ProtocolSpec
 After the cycle reduction the verifier runs five opening stages, in Rust's order: the column
 opening or the sheet fold, the trace opening, the auxiliary opening and the advice opening. Then
 the closing script ends the proof stream.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`.
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`.
 
 At the level of the interactive oracle proof, each opening is a query to a committed oracle. The
 draws of the WHIR openings and of the sheet fold belong to the commitment's analysis. The ledger
@@ -83,18 +83,18 @@ def columnRows : List Ledger.Full.Event :=
 
 /-- **The sheet fold's rows**: the row point over the trace sheets and the column point $\rho$,
 both draws of the opening.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:156` (`SheetFold::fold`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:140` (`SheetFold::fold`) -/
 def sheetFoldRows : List Ledger.Full.Event :=
   lift (Ledger.Epoch1.draw .sheetFold .opening [group (.point full.base.logSheets) 0] ++
     Ledger.Epoch1.draw .rho .opening [group (.point 8) 0])
 
 /-- **The auxiliary opening's rows**: the WHIR draws of the front's auxiliary commitment.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:286` (`auxiliary::open_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:270` (`auxiliary::open_stream`) -/
 def auxiliaryRows : List Ledger.Full.Event :=
   lift ((full.front.map FrontShape.openingEvents).getD [])
 
 /-- **The advice opening's rows**: the WHIR draws of the advice commitment.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:309` (`verify_opening_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:293` (`verify_opening_stream`) -/
 def adviceRows : List Ledger.Full.Event :=
   (full.advice.map AdviceShape.openingEvents).getD []
 
@@ -221,7 +221,7 @@ end Columns
 /-! ### The segments of the opening stages -/
 
 /-- **The opening stages, in Rust's order.**
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def openingStages : List Stage :=
   [.columnOpening, .sheetFold, .traceOpening, .auxiliaryOpening, .adviceOpening]
 
@@ -235,7 +235,7 @@ the protocol: the direct opening and the auxiliary opening only query committed 
 (`Openings.directOpening`, `Openings.auxiliaryOpening`), and the advice opening is a query of
 the advice oracle. Their WHIR and fold draws are rows without a node. A stage that is not an
 opening stage has no segment here.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def openingSegment (full : FullShape) (view : TableView admitted O) :
     Stage → Option (List Ledger.Full.Event × OracleProtocolSpec)
   | .columnOpening => some ((FullShape.columnRows full), Openings.openColumnsProtocolSpec view)

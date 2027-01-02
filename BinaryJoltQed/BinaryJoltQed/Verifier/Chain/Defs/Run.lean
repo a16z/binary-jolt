@@ -55,7 +55,7 @@ def run (a : Admitted) (m : Decode.Body a) : FS StageError (Trace a) := do
 reduction, with no absorb before them: `SheetFold::new` draws no sheet challenge for one sheet
 (`crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`), and
 `challenge_vector(LOG_SHEET_COLUMNS)` draws the coordinates
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`). -/
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). -/
 def finish {a : Admitted} (st : Transparent.State) (m : Decode.Body a) (t : Trace a) :
     FS Transparent.TransparentError Unit := do
   let ρ ← drawF 8

@@ -8,69 +8,36 @@ use std::borrow::Cow;
 
 /// The slot projection remains for schedules and pinned images. Only the
 /// original declarations distinguish different classes of the same height.
+/// Admission reads `entries` for their capacities only.
 #[derive(Clone, Copy)]
 pub(crate) struct NativeRecords<'a> {
     pub exponents: &'a [u8],
-    pub entries: Option<Entries<'a>>,
-}
-
-/// Borrowed declarations, read by admission for their capacities only.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Entries<'a> {
-    Clear(&'a RecordEntries),
-    #[cfg(any(test, feature = "shape-replay"))]
-    Reserved(&'a Reservations),
-}
-
-impl Entries<'_> {
-    pub(crate) fn flags(self) -> Flags {
-        match self {
-            Self::Clear(records) => Flags::from_records(records),
-            #[cfg(any(test, feature = "shape-replay"))]
-            Self::Reserved(records) => Flags::from_records(records),
-        }
-    }
-
-    pub(crate) fn family_capacity(self, family: FamilyKind) -> u64 {
-        match self {
-            Self::Clear(records) => records.family_capacity(family),
-            #[cfg(any(test, feature = "shape-replay"))]
-            Self::Reserved(records) => records.family_capacity(family),
-        }
-    }
+    pub entries: Option<&'a RecordEntries>,
 }
 
 /// The declarations bound to a checked context: clear entries with their live
-/// counts, or reservations whose counted classes carry none.
+/// counts, or reservations whose counted classes carry none, with the clear
+/// entries that tile as they do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Declarations {
     Clear(Arc<RecordEntries>),
-    #[cfg(any(test, feature = "shape-replay"))]
-    Reserved(Arc<Reservations>),
+    Reserved(Arc<Reservations>, Arc<RecordEntries>),
 }
 
 impl Declarations {
-    pub(super) fn entries(&self) -> Entries<'_> {
+    /// The entries that the stages read: under reservations, each counted
+    /// class tiles its whole capacity.
+    pub(super) fn entries(&self) -> &RecordEntries {
         match self {
-            Self::Clear(records) => Entries::Clear(records),
-            #[cfg(any(test, feature = "shape-replay"))]
-            Self::Reserved(records) => Entries::Reserved(records),
+            Self::Clear(records) | Self::Reserved(_, records) => records,
         }
     }
 
     /// The clear entries. Reservations have no live counts to give.
-    #[cfg_attr(
-        not(any(test, feature = "shape-replay")),
-        expect(
-            clippy::unnecessary_wraps,
-            reason = "only the shape path binds reservations, which have no clear form"
-        )
-    )]
     pub(crate) fn clear(&self) -> Result<&Arc<RecordEntries>, BinaryJoltVerifierError> {
         match self {
             Self::Clear(records) => Ok(records),
-            #[cfg(any(test, feature = "shape-replay"))]
-            Self::Reserved(_) => Err(BinaryJoltVerifierError::HiddenValue {
+            Self::Reserved(..) => Err(BinaryJoltVerifierError::HiddenValue {
                 check: "live record counts",
             }),
         }
@@ -81,34 +48,31 @@ impl Declarations {
 pub(crate) trait HeaderEntry: Declared {
     fn declarations(records: Arc<RecordEntries<Self>>) -> Declarations;
     /// The view that admission reads.
-    fn entries(records: &RecordEntries<Self>) -> Entries<'_>;
+    fn entries(records: &RecordEntries<Self>) -> Cow<'_, RecordEntries>;
 }
 
 impl HeaderEntry for RecordEntry {
     fn declarations(records: Arc<RecordEntries>) -> Declarations {
         Declarations::Clear(records)
     }
-    fn entries(records: &RecordEntries) -> Entries<'_> {
-        Entries::Clear(records)
+    fn entries(records: &RecordEntries) -> Cow<'_, RecordEntries> {
+        Cow::Borrowed(records)
     }
 }
 
-#[cfg(any(test, feature = "shape-replay"))]
 impl HeaderEntry for Reservation {
     /// A list without counted classes is its own clear form.
     fn declarations(records: Arc<Reservations>) -> Declarations {
-        let clear = (records.iter()).map(|r| RecordEntry::new(r.ty(), r.capacity(), None));
-        match clear
-            .collect::<Result<Vec<_>, _>>()
-            .and_then(RecordEntries::new)
-        {
-            Ok(clear) => Declarations::Clear(Arc::new(clear)),
-            Err(_) => Declarations::Reserved(records),
+        let tiled = Arc::new(records.tiled());
+        if records.iter().any(|r| r.ty().has_count()) {
+            Declarations::Reserved(records, tiled)
+        } else {
+            Declarations::Clear(tiled)
         }
     }
     /// Straddle tiles come from capacities.
-    fn entries(records: &Reservations) -> Entries<'_> {
-        Entries::Reserved(records)
+    fn entries(records: &Reservations) -> Cow<'_, RecordEntries> {
+        Cow::Owned(records.tiled())
     }
 }
 
@@ -319,7 +283,7 @@ impl FamilyDescriptor {
         }
         self.declarations.as_ref().map_or_else(
             || Flags::from_slots(self.families.iter().copied()),
-            |declarations| Ok(declarations.entries().flags()),
+            |declarations| Ok(Flags::from_records(declarations.entries())),
         )
     }
 
@@ -338,17 +302,15 @@ impl FamilyDescriptor {
     }
 
     /// The bound reservations of a shape header, which carry no live counts.
-    #[cfg(any(test, feature = "shape-replay"))]
     pub(crate) fn reservations(&self) -> Option<&Reservations> {
         match self.declarations.as_ref()? {
-            Declarations::Reserved(records) => Some(records),
+            Declarations::Reserved(records, _) => Some(records),
             Declarations::Clear(_) => None,
         }
     }
 
     /// The declared capacities under either declaration form.
     pub(crate) fn declared_reservations(&self) -> Result<Cow<'_, Reservations>, ProofDecodeError> {
-        #[cfg(any(test, feature = "shape-replay"))]
         if let Some(reserved) = self.reservations() {
             return Ok(Cow::Borrowed(reserved));
         }
@@ -468,18 +430,17 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
     }
 
     /// The declared capacities, under either declaration form.
-    pub fn declared_capacities(&self) -> Result<Cow<'_, Reservations>, ProofDecodeError> {
-        self.families.declared_reservations()
+    pub fn declared_capacities(&self) -> Result<Reservations, ProofDecodeError> {
+        Ok(self.entries()?.reservations())
     }
 
-    /// The declarations under either form: clear entries with their live
-    /// counts, or reservations.
-    pub(crate) fn entries(&self) -> Result<Entries<'_>, ProofDecodeError> {
-        #[cfg(any(test, feature = "shape-replay"))]
-        if let Some(reserved) = self.families.reservations() {
-            return Ok(Entries::Reserved(reserved));
+    /// The entries that the stages read: clear entries with their live
+    /// counts, or the tiled form of reservations.
+    pub(crate) fn entries(&self) -> Result<&RecordEntries, ProofDecodeError> {
+        if let Some(declarations @ Declarations::Reserved(..)) = &self.families.declarations {
+            return Ok(declarations.entries());
         }
-        self.records().map(Entries::Clear)
+        self.records()
     }
 
     /// The clear declarations. Reservations without live counts have none.

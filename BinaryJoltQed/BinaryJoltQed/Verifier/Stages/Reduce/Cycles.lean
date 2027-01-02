@@ -190,7 +190,7 @@ structure Out (adm : Admitted) where
 
 /-- The commitment opening of an output, with the column coordinates `ρ` that the opening step
 draws: the geometry of $t$ row variables, `ρ`, $r_6$ and the columns
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`). Four fields and
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). Four fields and
 no field operations: `Vector.toArray` returns the underlying array. -/
 def Out.opening {adm : Admitted} (o : Out adm) (ρ : Array F128) : BitsOpening :=
   ⟨⟨adm.logT⟩, ρ, o.r₆.toArray, o.columns.toArray⟩

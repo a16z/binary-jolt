@@ -55,7 +55,7 @@ def Follows : {bundle : OracleBundle} → Batches bundle → OracleProtocolSpec 
       ∀ output, (rest output).Follows tail
 
 /-- Discard the oracle handles once all the opening checks have run.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def discard (bundle : OracleBundle) :
     Choreo.OracleScript Unit bundle Unit .empty OracleProtocolSpec.done :=
   protocol

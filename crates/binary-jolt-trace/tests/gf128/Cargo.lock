@@ -265,6 +265,7 @@ dependencies = [
  "jolt-sumcheck",
  "jolt-transcript",
  "jolt-verifier",
+ "jolt-zk",
  "keccak",
  "num-bigint",
  "rayon",

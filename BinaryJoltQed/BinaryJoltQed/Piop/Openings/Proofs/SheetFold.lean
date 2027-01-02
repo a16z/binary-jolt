@@ -52,7 +52,7 @@ private theorem rounds_performs (tail : List OpeningStep) (values : Fin (2 ^ (8 
 
 /-- After phase exhaustion Rust draws one scalar per sheet bit, absorbs the phase separator when
 it drew any, then draws one eight-element vector. For one sheet the vector is the first event.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new` -/
 theorem run_draws (planned : ℕ) (cycle : Fin t → F128) (columns : Array F128)
     (size : columns.size = 2 ^ (8 + s)) :
@@ -175,7 +175,7 @@ theorem row_eval (agree : access.Agrees) (data : O.Data) (cycle : Fin admitted.l
 
 /-- The configured witness receives the three coordinate blocks in precisely
 this order. Only the sheet block changes direction.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem columnQuery_eq (spec : Spec.Shape) (cycle : Fin spec.logT → F128)
     (π : Fin spec.placement.logSheets → F128) (ρ : Fin 8 → F128) :
     Composition.columnQuery spec (Fin.append ρ (π ∘ Fin.rev)) cycle =
@@ -227,7 +227,7 @@ private theorem partials_eval (v w : Fin (2 ^ 8) → F128) (ρ : Fin 8 → F128)
 
 /-- An authenticated request gives exactly the ideal answer at the sampled
 point. The left side uses the original, unfolded claims in flat column order.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem authenticated_eval {accepts : BitsOpening → Prop} {data : O.Data}
     (auth : Authenticates view data accepts) (agree : access.Agrees)
     (cycle : Fin admitted.logT → F128) (values : Fin (2 ^ columnRounds view) → F128)
@@ -246,7 +246,7 @@ def reported (same : view.logTraceSheets = view.logCommittedSheets)
 
 /-- An accepted replay of the no-growth branch agrees with the ideal query at
 the drawn point and leaves exactly the supplied suffix for the main proof.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem authenticated_replay {accepts : BitsOpening → Prop} {data : O.Data}
     (auth : Authenticates view data accepts) (agree : access.Agrees)
     (same : view.logTraceSheets = view.logCommittedSheets) (claim : CyclesOutput view shape)
@@ -275,7 +275,7 @@ private theorem all_points {v w : Fin (2 ^ (8 + s)) → F128}
 /-- The ideal direct check is equivalent to an absent endpoint and agreement
 at *every* choice of Rust's sheet and column draws. A single authenticated
 request gives one instance of the universal condition via `authenticated_eval`.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem directOpening_iff (same : view.logTraceSheets = view.logCommittedSheets)
     (agree : access.Agrees) (claim : CyclesOutput view shape) (data : O.Data) :
     ((directOpening view shape access claim).eval data ⟨⟩).1.all Choreo.VerifierCheck.holds = true ↔

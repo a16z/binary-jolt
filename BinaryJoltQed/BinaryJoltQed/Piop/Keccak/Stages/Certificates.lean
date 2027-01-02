@@ -9,12 +9,12 @@ All Rust paths are under `crates/`. Verifier paths omit `crates/binary-jolt-veri
 
 ## The stages in Rust's order
 
-**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:173-181`, in `read_body`).
+**Front, before `spartan.outer`** (`verifier/commitments/stream.rs:179-187`, in `read_body`).
 Without shared ticks, `KeccakChain::verify_native_stream` runs stages 1 to 4
 (`stages/link/keccak/framework.rs::KeccakChain::verify_native_stream`). Then
 `KeccakChain::register_ram` runs stage 5
 (`stages/link/keccak/framework.rs::KeccakChain::register_ram`). With shared ticks, stages 1 to 4 run
-inside the integer front instead (`verifier/commitments/stream.rs:120-152`, `bitz/front.rs:486`
+inside the integer front instead (`verifier/commitments/stream.rs:117-149`, `bitz/front.rs:486`
 `verify_exponent`, routing at `bitz/front.rs:537-539`, head at `bitz/front.rs:547`).
 
 1. **Routing.** One phase draws the low instance coordinates as a double point (`KeccakLow`).
@@ -65,8 +65,8 @@ inside the integer front instead (`verifier/commitments/stream.rs:120-152`, `bit
     runs with the early members first among its hosted inputs, then the integer, product and
     Xbigint records and the port families. It checks the Keccak residual against the increments
     and the early members' sums. The batch reads the early members' values after its rounds.
-    `verifier/memory/stream.rs::verify`, `:179` (`prepare_ports_stream`), `:187-196` (the hosted
-    inputs, early members first), `:208` (the batch).
+    `verifier/memory/stream.rs::verify`, `:172` (`prepare_ports_stream`), `:180-189` (the hosted
+    inputs, early members first), `:201` (the batch).
 
 **Cycle reduction and openings.**
 

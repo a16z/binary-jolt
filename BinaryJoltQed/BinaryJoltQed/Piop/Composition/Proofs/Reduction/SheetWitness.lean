@@ -261,7 +261,7 @@ open CrossingRegistration
 /-- The selected table, its opening and the two crossing readers share the first
 message. The configured program and the placement are fixed before that message.
 The value sources here specialize to its decoded pointers only at that datum.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles` -/
 theorem sheet_witness :
     ∃ (a : Admitted) (n : Memory.Bytecode.NativeConfiguration a)

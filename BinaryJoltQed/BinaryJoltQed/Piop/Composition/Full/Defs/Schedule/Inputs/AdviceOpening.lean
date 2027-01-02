@@ -119,7 +119,7 @@ def Shape.adviceSchedule (s : Shape) : Option Schedule :=
 
 Read `s.adviceOpening`. The ledger reads it only when the shape has advice.
 
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceRegion::schedule` -/
 def Shape.adviceOpening (s : Shape) : List WhirDraw :=
   (s.adviceSchedule.map Schedule.ledgerDraws).getD []

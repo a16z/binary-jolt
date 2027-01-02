@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Stages.ScopeBlock
 # `spartan.outer` of RV64IM as one block
 
 On RV64IM with a reserved M table the verifier runs `spartan.outer` in three parts
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:397-405` for the sparse
-prologue, `stream.rs:415-421` for `γ`, `stream.rs:432` for the batch). This file writes them as
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:363-371` for the sparse
+prologue, `stream.rs:370-376` for `γ`, `stream.rs:387` for the batch). This file writes them as
 one block, one `run` line per stage in transcript order, and certifies it:
 
 ```
@@ -160,7 +160,7 @@ variable (ctx : Rv64imContext) (inputOf : Block → ctx.front.Split → DecoderI
 
 /-- **The draw of `γ` in `spartan.outer` of RV64IM**: `auxDraw` with the claims after the sparse
 prologue, every draw's claim at its challenge (`SparseAfter`), passing beside it.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-425` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-391` -/
 abbrev outerAuxDraw :=
   ctx.auxDraw inputOf fun y d => SparseAfter (ctx.sparseSteps inputOf) y.claims y.value d
 
@@ -178,7 +178,7 @@ abbrev spartanOuterBlockSpec : OracleProtocolSpec :=
 /-- **`spartan.outer` of RV64IM as a block**: the sparse prologue on the front's claims, the draw
 of `γ` on its output, the hosted stage on the input `hostedOuterInputOf` built from the claims,
 the sparse draws and `γ`, and an `output` line that keeps the prologue's output beside the hosted
-stage's. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:397-432` -/
+stage's. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:363-398` -/
 def spartanOuterBlock :
     Choreo.OracleScript ctx.FrontOutput ctx.front.extended (ctx.OuterOutput inputOf (admitted :=
       admitted)) ctx.front.extended (ctx.spartanOuterBlockSpec inputOf bitsOf bytecode routes)
@@ -221,7 +221,7 @@ their points), and the zero claims of the sign extensions at the drawn challenge
 (`SparseUnhosted`), which no member reads.
 
 *Error*: the prologue's, then the draw of `γ`'s, then the hosted stage's, each charged at its own
-challenges. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:397-432` -/
+challenges. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:363-398` -/
 def spartanOuterBlockStage :
     Stage ctx.front.extended ctx.FrontOutput (ctx.OuterOutput inputOf (admitted := admitted)) where
   spec := ctx.spartanOuterBlockSpec inputOf bitsOf bytecode routes

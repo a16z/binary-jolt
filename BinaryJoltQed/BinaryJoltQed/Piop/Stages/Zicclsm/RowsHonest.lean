@@ -388,7 +388,7 @@ This is `Rect::valid_set`
 (`crates/binary-jolt-arith/src/straddle/geometry.rs::Segment::pieces`, lines 25-29). The
 verifier does not check it: it recomputes the placement with the segment allocator
 (`crates/binary-jolt-arith/src/family/segments.rs::Placement::new`, lines 355-357, called at
-`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:812`) and splits it per family
+`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:809`) and splits it per family
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 368-392),
 without running `Rect::valid_set` on the straddle rectangles. The allocator's output has this
 property (`ZicclsmPlacement.valid_of_allocate`). -/

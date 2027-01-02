@@ -90,7 +90,7 @@ variable {logRecords sourceCount endpointCount : ℕ}
 `Integer.Bridge.prefixGatherSummand` at the gather weights of the registration), and no exit
 field after `c_native`. The output claim is the pending cycle claim: the residual is
 `∑_j α G_j(r_bit)`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:206-208` (the gathers of the
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:212-214` (the gathers of the
 registration), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::SlotsShape::exit`
 (lines 107-114) -/
 def rv64imSlotsGathers

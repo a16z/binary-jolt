@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.Cycles.Defs
 
 On RV64IM with a reserved M table the verifier runs the integer front right after it reads the
 trace commitment and before `spartan.outer`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`, which calls
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-146`, which calls
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`). The front proves the
 integer equations of the M records modulo a prime `q`, reduces them to one query on the logical
 record bits, and checks that query over `𝔽_{2^128}` through the exponent forest.
@@ -113,7 +113,7 @@ end Rv64imContext
 /-- **Column `c` of sheet `s` among the committed columns**: committed column `s * 256 + c`.
 The opening point binds the 8 in-sheet column bits first and then the sheet bits
 (`openingRounds` in `Piop/Stages/Openings.lean`), as the committed rows of
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:22-34` lay out
+`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-40` lay out
 `log_T + log_committed_sheets` variables. -/
 def committedColumn {logT : ℕ} {O : OracleBundle} {sheets : ℕ} (view : SizedTable logT O)
     (same : view.logCommittedSheets = sheets) (sheet : Fin (2 ^ sheets)) (column : Fin 256) :

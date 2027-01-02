@@ -75,8 +75,8 @@ structure JointTickOutput : Type where
 
 /-- **Whether the joint tick output is exposed**: Xkeccak or Xbigint is on. The M front alone
 stays inside the host's own stages.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:123`
-(`has_shared_ticks`) and `:126` (`xbigint`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:120`
+(`has_shared_ticks`) and `:123` (`xbigint`) -/
 def jointTickLive (s : Shape) : Bool :=
   Addon.xkeccak.enabled s.configuration || Addon.xbigint.enabled s.configuration
 

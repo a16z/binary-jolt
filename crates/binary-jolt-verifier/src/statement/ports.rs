@@ -151,13 +151,9 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
     pub(super) fn refresh_straddle_tiles(&mut self) -> Result<(), BinaryJoltVerifierError> {
         let activity = self.families.hides_crossings();
         let bound = match &self.families.declarations {
-            Some(Declarations::Clear(records)) => self
-                .port_families
-                .bind_straddle_tiles(records.as_ref(), activity)?,
-            #[cfg(any(test, feature = "shape-replay"))]
-            Some(Declarations::Reserved(records)) => self
-                .port_families
-                .bind_straddle_tiles(records.as_ref(), activity)?,
+            Some(declarations) => {
+                (self.port_families).bind_straddle_tiles(declarations.entries(), activity)?
+            }
             None => false,
         };
         if bound {

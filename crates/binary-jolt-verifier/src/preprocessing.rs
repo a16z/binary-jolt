@@ -1,10 +1,18 @@
 //! The verifier's program view and scheme setup. A public program retains its
 //! encoded bytecode rows and image; a committed key retains no program rows.
 
+use crate::advice::AdviceRegion;
+use crate::domain::masked::Plan;
+use crate::domain::{rows::RowError, Counting};
 use crate::hash_suite::{HashSuite, SuiteHasher};
-use crate::statement::{BigintNativePlacement, ShapePlans};
+use crate::proof::stream::Stream;
+use crate::statement::{BigintNativePlacement, CheckedInputs, ShapePlans};
+use crate::transcript::SessionRole;
+use crate::verifier::{stages, zk::advised, TraceCommitment};
+use crate::whir::{params::Schedule, verify::PrivateTrace};
+use binary_jolt_arith::family::capacity::Reservations;
 use binary_jolt_arith::Layout;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::{
     admission::descriptor::{
@@ -36,6 +44,20 @@ enum IntegerSchedules {
 #[cfg(any(test, feature = "test-utils"))]
 use crate::{admission::descriptor::rows::TRACE_MAX, continuation::CHUNK_LOG_RAM_MAX};
 
+/// The pad layouts that one preprocessing keeps, one for each shape it has verified.
+const PAD_LAYOUTS: usize = 64;
+
+/// What fixes a pad layout besides the preprocessing: the row, which fixes the
+/// configuration, program mode, BitZ versions and encodings, then the session
+/// role, `log_T`, `log_K_ram`, the checked reservations and the advice capacity.
+type PadKey = (
+    DescriptorDigest,
+    SessionRole,
+    (TraceExponent, usize),
+    Reservations,
+    u64,
+);
+
 /// A trusted program view and scheme setup.
 pub struct VerifierPreprocessing<S: BitsCommitmentScheme> {
     program: Program<S>,
@@ -43,6 +65,7 @@ pub struct VerifierPreprocessing<S: BitsCommitmentScheme> {
     integer_schedules: IntegerSchedules,
     pub(crate) bigint_native_placement: BigintNativePlacement,
     pub(crate) shape_plans: ShapePlans,
+    pad_layouts: Mutex<Vec<(PadKey, Arc<Plan>)>>,
     descriptor: Option<DescriptorDigest>,
     admission: Admission,
     registration: Result<(), DomainError>,
@@ -76,6 +99,7 @@ impl<S: BitsCommitmentScheme> VerifierPreprocessing<S> {
             integer_schedules: IntegerSchedules::Optional(&[]),
             bigint_native_placement: BigintNativePlacement::default(),
             shape_plans: ShapePlans::default(),
+            pad_layouts: Mutex::default(),
             descriptor,
             admission: admission.clone(),
             registration: Ok(()),
@@ -141,7 +165,6 @@ impl<S: BitsCommitmentScheme> VerifierPreprocessing<S> {
     }
 
     /// Whether host replay binds the live counts of a scoped node.
-    #[cfg(any(test, feature = "shape-replay"))]
     pub(crate) fn requires_scoped_node_counts(&self) -> bool {
         matches!(
             self.integer_schedules,
@@ -398,6 +421,69 @@ impl<S: BitsCommitmentScheme> VerifierPreprocessing<S> {
     /// The setup borrowed by both commitment openings.
     pub fn scheme(&self) -> &S::VerifierSetup {
         &self.scheme
+    }
+}
+
+impl<S: BitsCommitmentScheme<VerifierState = PrivateTrace>> VerifierPreprocessing<S> {
+    /// The pad layout of `role` at `checked`'s shape, which the first call at the shape
+    /// counts: the stages over [`Counting`] after the counting commitment on the private
+    /// `schedule`, on `allowance` zero bytes with the advice reduction of an advised row's
+    /// region, which the row and layout fix. `check` runs on the plan on every call,
+    /// outside the cache lock. Recording checks every proof against the layout, so the key
+    /// only decides reuse; `checked` must come from this preprocessing, whose program the
+    /// key leaves out, and concurrent misses at one key return the plan cached first.
+    pub fn pad_layout<E: From<BinaryJoltVerifierError> + From<RowError>>(
+        &self,
+        checked: &CheckedInputs<'_, S>,
+        role: SessionRole,
+        (schedule, allowance): (&Schedule, usize),
+        check: impl FnOnce(&Plan) -> Result<(), E>,
+    ) -> Result<Arc<Plan>, E> {
+        if !std::ptr::eq(checked.preprocessing(), self) {
+            return Err(
+                BinaryJoltVerifierError::from(DomainError::Context("preprocessing")).into(),
+            );
+        }
+        let row = checked.admitted_registration();
+        let layout = &checked.statement().device.memory_layout;
+        let advice = layout.max_untrusted_advice_size;
+        let advised = row.is_some_and(advised) && role == SessionRole::Single;
+        let genesis = advised.then(|| AdviceRegion::new(layout, advice));
+        let genesis = genesis.transpose().map_err(BinaryJoltVerifierError::from)?;
+        let reserved = checked.declared_capacities().ok();
+        let shape = (checked.trace_exponent(), checked.log_K_ram());
+        let key = row
+            .zip(reserved)
+            .map(|(row, reserved)| (row.digest(), role, shape, reserved, advice));
+        let find = |key| {
+            let layouts = self.pad_layouts.lock().ok()?;
+            let (_, plan) = layouts.iter().find(|(cached, _)| cached == key)?;
+            Some(Arc::clone(plan))
+        };
+        if let Some(plan) = key.as_ref().and_then(find) {
+            check(&plan)?;
+            return Ok(plan);
+        }
+        let trace = TraceCommitment::counting(checked, schedule.clone())?;
+        let zeros = vec![0_u64; allowance.div_ceil(8)];
+        let zeros: &[u8] = bytemuck::cast_slice(&zeros);
+        let stream = Stream::new(zeros.get(..allowance).unwrap_or(zeros), 0);
+        let mut counting = Counting::default();
+        // The replay transcript prices no grind, so this pass skips the round
+        // nonces and its end is not the end of the stages.
+        drop(stages(checked, (trace, genesis), stream, &mut counting)?);
+        let plan = Arc::new(counting.finish()?);
+        check(&plan)?;
+        let (Some(key), Ok(mut layouts)) = (key, self.pad_layouts.lock()) else {
+            return Ok(plan);
+        };
+        if let Some((_, cached)) = layouts.iter().find(|(cached, _)| *cached == key) {
+            return Ok(Arc::clone(cached));
+        }
+        if layouts.len() < PAD_LAYOUTS {
+            layouts.push((key, Arc::clone(&plan)));
+        }
+        Ok(plan)
     }
 }
 

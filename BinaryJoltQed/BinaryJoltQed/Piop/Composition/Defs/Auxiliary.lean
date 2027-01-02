@@ -24,7 +24,7 @@ open Interactive Interaction OracleComp Integer Openings Verifier.Transcript
 variable {shape : Spec.Shape} {inst : Spec.Instance shape} {logBits : ℕ}
 
 /-- The original sheets occupy the left slot after the auxiliary message.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def extendedAccess (live : LivePlan inst) (view : Bridge.BridgeView live.front.stage.extended) :
     ColumnAccess (Bridge.committedTable view) where
   query point cycle := .inl (columnQuery shape point cycle)

@@ -125,7 +125,7 @@ RV64I block `rv64i` is, beside `frontChain`). The checks and their order are the
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:237-256`: the value bind runs
+* `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:234-253`: the value bind runs
   after the outer stream.
 * `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`: the slots are read after
   it.

@@ -13,22 +13,22 @@ All paths are under `crates/binary-jolt-verifier/src/`.
 1. **Arithmetic front** (host: the front). With Xbigint on, the BitZ front runs at
    `BitzVersion::XBIGINT` over the M and Xbigint classes. It draws the prime and the front's
    challenges. Keccak's shared ticks may interleave with its draws.
-   `verifier/commitments/stream.rs::read_body`, `:126-139`,
+   `verifier/commitments/stream.rs::read_body`, `:123-136`,
    `bitz/front.rs::verify_arithmetic_stream`.
 2. **Advice claims** (host: the Xbigint registration). The verifier derives the advice claims of
    the Xbigint classes from the front's normalized values. It draws nothing.
-   `verifier/commitments/stream.rs::read_body`, `:156-163` (`advice_claims_with_plan`).
+   `verifier/commitments/stream.rs::read_body`, `:153-160` (`advice_claims_with_plan`).
 3. **Registration** (host: the Xbigint registration). The `BigintRegistration` phase draws one
    record point per class. Then one coefficient per native endpoint, then two per class for
    the membership gathers. It checks that every class has port tiles.
-   `verifier/commitments/stream.rs::read_body`, `:164-167`, `bitz/bridge/bigint.rs:296`
+   `verifier/commitments/stream.rs::read_body`, `:163-174`, `bitz/bridge/bigint.rs:296`
    (`RegisteredBigint::with_masses`), draws at `bitz/bridge/bigint.rs:302`, `:350` and `:367`.
 4. **Sparse prologue** (host: `spartan.outer`). The outer batch hosts the front's sparse
    prologue. Its draws are the outer batch's.
    `verifier/commitments/stream.rs::outer_stream`.
 5. **Slot gathers** (host: `router.slots`). The registration's gathers join the slot batch's
    gathers. The slot batch checks them with its shared draws.
-   `verifier/commitments/stream.rs::read_body`, `:222` (`OffsetGather::prefix_claim`).
+   `verifier/commitments/stream.rs::read_body`, `:230` (`OffsetGather::prefix_claim`).
 6. **Cycle member** (host: `router.cycles`). The pending claim gives each part, Xbigint's among
    them, the prefix's one coefficient repeated once per gather of the part, with a zero residual
    (`verifier/lanes.rs::PrefixContinuation::new`, `:86-92`). Then
@@ -54,12 +54,12 @@ All paths are under `crates/binary-jolt-verifier/src/`.
     `verifier/memory/stream.rs::verify`, `:45`.
 11. **Port parameters** (host: the port parameters). The verifier builds the Xbigint port prefix
     from the registration's gathers. It then draws the port families' parameters.
-    `verifier/memory/stream.rs::verify`, `:168` (`port_prefix`),
+    `verifier/memory/stream.rs::verify`, `:167` (`port_prefix`),
     `stages/reduce/ports/batch/pipeline.rs::prepare_ports_stream`, `:205`
     (`draw_parameters`).
 12. **Bytecode members** (host: `memory.bytecode`). The batch hosts the Xbigint record members and
     the Xbigint port families. Each record member's endpoint gives its tensor claims.
-    `verifier/memory/stream.rs::verify`, `:195-196`, `:235` (`verifier_claims`).
+    `verifier/memory/stream.rs::verify`, `:188-189`, `:228` (`verifier_claims`).
 13. **Family claims** (host: `reduce.cycles`). The Xbigint tensor claims join the family group
     with family code 6. The port claims join the Xbigint claims.
     `verifier/reduce.rs::family_claims`, `stages/reduce/ports/batch/claims.rs::PortClaims::join`,

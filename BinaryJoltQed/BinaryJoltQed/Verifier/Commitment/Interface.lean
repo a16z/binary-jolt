@@ -19,7 +19,7 @@ scheme's can run these programs. The two programs run here:
 - `verifyOpening setup state opening proof` runs at the end, after the late opening sequence has
   absorbed the column values, one append per column
   (`crates/binary-jolt-verifier/src/stages/mod.rs::append_output_values`), and drawn
-  the `LOG_SHEET_COLUMNS` column coordinates (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`). A
+  the `LOG_SHEET_COLUMNS` column coordinates (`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). A
   sheet has 256 columns, so there are eight coordinates (`SHEET_COLUMNS` and `LOG_SHEET_COLUMNS`,
   `crates/binary-jolt-arith/src/layout.rs::SHEET_COLUMNS`,
   `crates/binary-jolt-arith/src/layout.rs::LOG_SHEET_COLUMNS`). Rust builds the opening request from

@@ -42,7 +42,7 @@ the points of `a`. The lemmas here say the spec would not move.
   depends on `a` as well. The other three read only earlier stages.
 * The BitZ bridge's record checks. The port prefix reads the bridge's deltas and the cycle
   stage's draws (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-  `:166-174`). It reads nothing of the memory output.
+  `:155-161`). It reads nothing of the memory output.
 
 ## Main results
 

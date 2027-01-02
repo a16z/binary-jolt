@@ -100,7 +100,7 @@ structure ColumnQuery (shape : StaticShape) where
 /-- **The committed table as an input oracle.** A query returns the true partial of its index at
 its row point and last column coordinate. This is the ideal model of the static opening. The
 opening proves the 128 partials of the claims against the commitment.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/whir/bridge.rs::slice_claims` -/
 @[reducible]
 def programSlot (shape : StaticShape) : Choreo.OracleSlot where

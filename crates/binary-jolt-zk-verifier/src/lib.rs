@@ -28,18 +28,15 @@ mod entry;
 pub mod opening;
 pub mod prime;
 pub mod residual;
-pub mod rows;
 pub mod run;
 mod scheme;
 
+pub use binary_jolt_verifier::verifier::zk::{tree_tag, AdvisedHeader};
 pub use entry::{
-    advice_session, execution_digest, inspect, session, session_id, verify, write_header,
-    AdvisedHeader, Context, EntryError, Front, Header, Sessions, COMMITMENT_MARKER,
+    inspect, verify, write_header, Context, EntryError, Front, Header, COMMITMENT_MARKER,
 };
-pub use prime::{PrimeError, PrimeRecording};
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
-pub use rows::{Counting, Recording};
-pub use scheme::{tree_tag, StaticSlot, ZkBits};
+pub use scheme::{StaticSlot, ZkBits};
 
 #[cfg(test)]
 mod tests {

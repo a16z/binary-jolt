@@ -11,7 +11,7 @@ import BinaryJoltQed.Piop.Stages.Configured.Cycle.Routers
 With reserved M ranks the verifier runs, after the trace commitment, the integer front, then
 `spartan.outer` with its sparse prologue, M registration, `router.slots` in prefix mode,
 `router.cycles` with the M gather member, and the M checks
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149` for the front,
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-146` for the front,
 lines 185-200 for `spartan.outer`, 203-205 for registration and 258-273 for `router.slots`;
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`, lines 592-686,
 for `router.cycles` and `RouterSession::read_cycles`, lines 768-776, for the M checks). This file
@@ -70,7 +70,7 @@ The block takes eight parameters that fix what some of its lines do:
   claims are an obligation on the input (`spartanOuterBlockStage`).
 * `endpointsOf`, the endpoint values that registration reads from the front's output and the
   outer stage's output: the front's native endpoints, then the zero claims of the sign extensions
-  and the sparse endpoint values (`stream.rs:330-385`, `register_integer`).
+  and the sparse endpoint values (`stream.rs:285-340`, `register_integer`).
 * `N`, the native data of the prefix `router.slots`.
 * `B`, `S`, `T`, `native` and `advice`, the data of `router.cycles`: the cycle batch, its side
   family, the sources, the cell reader and the advice cell. For RV64IM these are the concrete

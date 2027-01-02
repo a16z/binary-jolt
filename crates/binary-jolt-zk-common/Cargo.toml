@@ -10,6 +10,6 @@ workspace = true
 
 [dependencies]
 binary-jolt-transcript.workspace = true
+binary-jolt-verifier.workspace = true
 jolt-field = { workspace = true, features = ["binary"] }
 jolt-zk.workspace = true
-thiserror.workspace = true

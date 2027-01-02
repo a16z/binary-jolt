@@ -295,6 +295,8 @@ fn continuation_advice_requirement_uses_exact_key_identity() {
 // keep: (e) an advised shape requires advice, sizes it by the capacity `A` and reads only capacities
 #[test]
 fn shape_replay_requires_advice_on_an_advised_key() {
+    use crate::transcript::ShapeReplayTranscript;
+    use crate::verifier::{stages, TraceCommitment};
     use crate::{advice::ShapeAdvice, domain::Tally, proof::header_probe};
     let configuration = RV64IM_ZICCLSM_XKECCAK.with(Addon::Zbc);
     let benchmark = rows::continuation_advice_benchmark(configuration).unwrap();
@@ -315,15 +317,15 @@ fn shape_replay_requires_advice_on_an_advised_key() {
     let dimensions = (BLOCK_TRACE, 25);
     let replay = |advice| {
         let mut tally = Tally(0);
-        crate::verifier::replay_shape_in(
-            &preprocessing,
-            &statement,
-            dimensions,
-            Default::default(),
-            advice,
-            &mut tally,
-        )
-        .map(|()| tally.0)
+        let records = Default::default();
+        let (header, checked) =
+            shape_header(&preprocessing, &statement, dimensions, records, advice)?;
+        let zeros = vec![0; usize::try_from(header.byte_bound()).unwrap()];
+        let header = header.with_body(&zeros)?;
+        let body = header.execution_stream();
+        let (trace, stream, genesis) =
+            TraceCommitment::<ShapeReplayTranscript, _>::read(&checked, body, None)?;
+        stages(&checked, (trace, genesis), stream, &mut tally).map(|_| tally.0)
     };
     assert!(matches!(
         replay(None),

@@ -2,14 +2,14 @@
 //! sum, the rounds of the sum-check on `U + εG` and the endpoint, in the
 //! order of `binary_jolt_zk_verifier::residual::bind`.
 
+use binary_jolt_verifier::domain::masked::{Plan, Recorded, Resolved};
+use binary_jolt_verifier::domain::rows::{Counter, RowError};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_zk_common::residual::{mask_term, Cells, Tables, DEGREE};
-use binary_jolt_zk_common::rows::{Counter, RowError};
+use binary_jolt_zk_common::residual::{mask_term, variables, Cells, Tables, DEGREE};
 use binary_jolt_zk_common::{AffineRow, Encoding, EventId, Message, PadIndex, Sends, F128};
 use binary_jolt_zk_verifier::residual::{bind, conclude, cover, Grinds, Side};
-use binary_jolt_zk_verifier::rows::{Plan, Recorded, Resolved};
 use binary_jolt_zk_verifier::{Opening, ResidualError, ResidualProof};
 
 use crate::seed::{Session, StreamError};
@@ -28,11 +28,7 @@ const ZERO: F128 = F128::from_raw(0);
 /// sized by the counting plan so that they are committed before the first
 /// challenge. Each of the four streams starts at slot zero.
 pub fn cells(plan: &Plan, session: &Session<'_>) -> Result<Vec<F128>, StreamError> {
-    let masks = Cells {
-        base: 0,
-        k: plan.rounds(),
-    }
-    .masks() as u64;
+    let masks = Cells::after(0, plan.counts()).masks() as u64;
     let mut cells = session.binary_mask(0..masks)?;
     cells.extend(session.cover_a(0..1)?);
     cells.extend(session.cover_b(0..1)?);
@@ -71,7 +67,7 @@ pub fn prove<T: PreparedTranscript, S: Sends<F128>>(
     transcript: &mut T,
     sends: &mut S,
 ) -> Result<(ResidualProof, Opening), ResidualError> {
-    let planned = recorded.cells().count();
+    let planned = Cells::after(0, recorded.counts()).count();
     let Some((masks, &[xi_a, xi_b, pi_c])) = cells.split_last_chunk::<3>() else {
         return Err(cell_count(planned, cells.len()));
     };
@@ -135,7 +131,7 @@ impl<S: Sends<F128>> Prover<'_, S> {
 
     /// The mask polynomial of the next round after the challenges `prefix`.
     fn mask(&self, prefix: &[F128]) -> [F128; DEGREE + 1] {
-        let k = self.recorded.cells().k;
+        let k = variables(self.recorded.counts().pairs);
         let mut sum = [ZERO; DEGREE + 1];
         for (index, &sigma) in self.masks.iter().enumerate() {
             let term = mask_term(index / DEGREE, index % DEGREE, k, prefix);

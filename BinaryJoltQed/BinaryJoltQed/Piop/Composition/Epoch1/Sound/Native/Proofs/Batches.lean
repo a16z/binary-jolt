@@ -74,7 +74,7 @@ point, the cycle point and the RAM read point.
 
 The bytecode chunks come from the configured bytecode identity. The RAM chunks and the
 position digits come from the canonical mirror claims of the final opening.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem sampled_router_mirrors
     (m : MemoryClaims (geometry := portGeometry p.frame) s.native view
       ((Crossings.fromRouter y.after).sources s.records))

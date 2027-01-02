@@ -3,7 +3,8 @@
 //! weights of the mask cells in `U`. Points are least-significant bit first,
 //! and variable `j` of the text is coordinate `j − 1` here.
 
-use crate::rows::{Counter, RowError};
+use binary_jolt_verifier::domain::masked::{Counts, Plan};
+use binary_jolt_verifier::domain::rows::{Counter, RowError};
 use jolt_field::F128;
 use jolt_zk::masking::{AffineRow, ProductRow};
 
@@ -43,6 +44,13 @@ pub struct Cells {
 }
 
 impl Cells {
+    /// The residual cells after `pads`, the stage pads and slots `G + I` of a
+    /// plan with `counts`.
+    pub fn after(pads: usize, counts: Counts) -> Self {
+        let k = variables(counts.pairs);
+        Self { base: pads, k }
+    }
+
     pub fn masks(self) -> usize {
         DEGREE * (self.k + 1)
     }
@@ -67,6 +75,32 @@ impl Cells {
     pub fn count(self) -> usize {
         self.masks() + 3
     }
+}
+
+/// The `G + I` pads and the residual cells of `plan`, which level 0 carries
+/// after the shape cells.
+pub fn private_cells(plan: &Plan) -> Result<usize, RowError> {
+    let cells = Cells::after(plan.layout()?.num_pads, plan.counts());
+    Ok(cells.base + cells.count())
+}
+
+/// `Σ_x weights(x)·form(x)` as one affine form.
+pub fn combine<'f>(
+    terms: impl IntoIterator<Item = (F128, &'f AffineRow<F128>)>,
+) -> AffineRow<F128> {
+    let mut sum = AffineRow::constant(F128::default());
+    for (weight, form) in terms {
+        sum.constant += weight * form.constant;
+        sum.terms
+            .extend(form.terms.iter().map(|&(v, c)| (v, weight * c)));
+    }
+    sum.scale(F128::from_raw(1))
+}
+
+/// The affine batch `Σ_i ρ^i row_i`, one equation for the opening.
+pub fn affine_batch(rows: &[AffineRow<F128>], rho: F128) -> AffineRow<F128> {
+    let powers = std::iter::successors(Some(F128::from_raw(1)), |power| Some(*power * rho));
+    combine(powers.zip(rows))
 }
 
 /// `eq(point, x)` for every `x` of the cube over `point`.

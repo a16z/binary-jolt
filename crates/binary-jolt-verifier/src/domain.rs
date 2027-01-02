@@ -1,8 +1,11 @@
 //! Private stage values and their original transcript messages.
 
+pub mod masked;
 mod prime;
+pub mod rows;
 
-pub use prime::{BatchedTarget, PrimeDomain, PrimeWork};
+pub use masked::{Counting, Recording};
+pub use prime::{BatchedTarget, PrimeDomain, PrimeError, PrimeRecording, PrimeWork};
 
 use crate::bitz::front::BITZ;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};

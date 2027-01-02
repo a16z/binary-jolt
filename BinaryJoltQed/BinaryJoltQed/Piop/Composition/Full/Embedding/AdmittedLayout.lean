@@ -13,7 +13,7 @@ shape admission they lie in the exponent range. These are the fields `widths`, `
 
 The widths here are the native widths. A record placement may select other chunk counts for the
 committed table: the M placement (`crates/binary-jolt-verifier/src/statement/integer.rs:83`) and
-the retained search (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:742`)
+the retained search (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:739`)
 replace the layout, and the cycle reduction reads the replaced one.
 
 ## Main results

@@ -250,7 +250,7 @@ Why each premise is there, and what would discharge each one that remains.
   outputs are its true outputs at its point, and the residual is the deferred member's term
   (`Hosted.hostOutputLanguage`). It holds trivially when `portPost` is that language. In Rust
   the host's output claims pass to `reduce.cycles` and then to the opening
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`). Their
+  (`crates/binary-jolt-verifier/src/verifier.rs::verify_body`). Their
   soundness would give it. No theorem on this head composes the bytecode host's output with
   those stages; `Reduce.Cycles.output_iff` covers only the cycle reduction's own host.
 
