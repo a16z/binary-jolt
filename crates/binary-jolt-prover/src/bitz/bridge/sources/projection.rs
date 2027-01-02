@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::Arc;
+use tracing::field::Empty;
 
 pub(crate) mod cycle;
 
@@ -384,11 +385,46 @@ struct ProjectedTile<'a> {
     equality: &'a [F128],
 }
 
+// Each stripe intersects only a subset of the class windows. Reserve the
+// bounded scratch once, but initialize and merge only slots actually read.
+struct PartialSums {
+    starts: Vec<Option<usize>>,
+    values: Vec<F128>,
+}
+
+impl PartialSums {
+    fn new(slots: usize, total: usize) -> Self {
+        Self {
+            starts: vec![None; slots],
+            values: Vec::with_capacity(total),
+        }
+    }
+
+    fn slot(&mut self, offsets: &[usize], slot: usize) -> &mut [F128] {
+        let len = offsets[slot + 1] - offsets[slot];
+        let start = *self.starts[slot].get_or_insert_with(|| {
+            let start = self.values.len();
+            self.values.resize(start + len, F128::zero());
+            start
+        });
+        &mut self.values[start..start + len]
+    }
+
+    fn visit(&self, offsets: &[usize], mut apply: impl FnMut(usize, &[F128])) {
+        for (slot, &start) in self.starts.iter().enumerate() {
+            if let Some(start) = start {
+                let len = offsets[slot + 1] - offsets[slot];
+                apply(slot, &self.values[start..start + len]);
+            }
+        }
+    }
+}
+
 struct Output<'a> {
     mode: OutputMode,
     maps: &'a [Vec<BitLinearMap<F128>>],
     offsets: &'a [usize],
-    values: &'a mut [F128],
+    values: &'a mut PartialSums,
     buckets: &'a mut [[F128; 16]; 16],
 }
 
@@ -717,7 +753,14 @@ impl<'a> Projection<'a> {
         load: impl Fn(Range<usize>, &mut [Vec<u64>], &[ActiveWindow<'_>], &mut Vec<usize>) -> Result<(), E>
             + Sync,
     ) -> Result<(Vec<F128>, Vec<usize>), E> {
-        let _span = tracing::info_span!("bitz.bridge.prefix_run").entered();
+        let span = tracing::info_span!(
+            "bitz.bridge.prefix_run",
+            live = self.live,
+            jobs = self.jobs.len(),
+            stripes = Empty,
+            entries = Empty
+        )
+        .entered();
         let contract = mode == OutputMode::Split;
         let offsets = self.output_offsets(mode);
         let total = offsets.last().copied().unwrap_or(0);
@@ -734,6 +777,7 @@ impl<'a> Projection<'a> {
             Vec::new()
         };
         let worker_bytes = total * size_of::<F128>()
+            + (offsets.len() - 1) * size_of::<Option<usize>>()
             + tile * (self.sources * size_of::<u64>() + size_of::<F128>())
             + size_of::<[F128; NibbleBuckets::ELEMENTS_PER_WORD]>()
             + self.sources * (size_of::<Vec<u64>>() + size_of::<usize>())
@@ -749,20 +793,22 @@ impl<'a> Projection<'a> {
         .min(max_stripes)
         .max(1);
         let stripe = self.live.div_ceil(target_stripes * tile) * tile;
+        let _ = span.record("stripes", self.live.div_ceil(stripe));
+        let _ = span.record("entries", total);
         struct Worker<'a> {
-            output: Vec<F128>,
+            output: PartialSums,
             words: Vec<Vec<u64>>,
             loaded_through: Vec<usize>,
             weights: Vec<F128>,
             active: Vec<ActiveWindow<'a>>,
             buckets: [[F128; 16]; 16],
         }
-        let values = WindowCursor::stripes(&self.groups, self.live, stripe)
+        let partials = WindowCursor::stripes(&self.groups, self.live, stripe)
             .into_par_iter()
             .enumerate()
             .try_fold(
                 || Worker {
-                    output: vec![F128::zero(); total],
+                    output: PartialSums::new(offsets.len() - 1, total),
                     words: vec![Vec::new(); self.sources],
                     loaded_through: Vec::new(),
                     weights: Vec::new(),
@@ -831,11 +877,16 @@ impl<'a> Projection<'a> {
             )
             .map(|res| res.map(|worker| worker.output))
             .try_reduce_with(|mut left, right| {
-                add(&mut left, &right);
+                right.visit(&offsets, |slot, sums| add(left.slot(&offsets, slot), sums));
                 Ok(left)
             })
-            .transpose()?
-            .unwrap_or_else(|| vec![F128::zero(); total]);
+            .transpose()?;
+        let mut values = vec![F128::zero(); total];
+        if let Some(partials) = partials {
+            partials.visit(&offsets, |slot, sums| {
+                values[offsets[slot]..offsets[slot + 1]].copy_from_slice(sums);
+            });
+        }
         Ok((values, offsets))
     }
 
@@ -877,14 +928,15 @@ impl<'a> Projection<'a> {
                         .map(|(_, &weight)| weight)
                         .sum::<F128>();
                     if output.mode == OutputMode::Factors {
-                        output.values[output.offsets[job.slots[0]] + low] += value;
+                        output.values.slot(output.offsets, job.slots[0])[low] += value;
                     } else {
                         let slot = if output.mode == OutputMode::Split {
                             id
                         } else {
                             job.slots[0]
                         };
-                        output.values[output.offsets[slot]] += value * job.tensor.table()[low];
+                        output.values.slot(output.offsets, slot)[0] +=
+                            value * job.tensor.table()[low];
                     }
                 }
                 at += 1;
@@ -903,7 +955,7 @@ impl<'a> Projection<'a> {
                     for (&word, &weight) in words.iter().step_by(window.low).zip(weights) {
                         sum.fmadd(map.evaluate(word), weight);
                     }
-                    output.values[id] += sum.reduce();
+                    output.values.slot(output.offsets, id)[0] += sum.reduce();
                 }
                 at += 1;
                 continue;
@@ -937,13 +989,13 @@ impl<'a> Projection<'a> {
                     let member_job = &self.jobs[member];
                     if output.mode == OutputMode::Split {
                         let table_at = low * WORD_LEN;
-                        output.values[member] += dot(
+                        output.values.slot(output.offsets, member)[0] += dot(
                             &member_job.tensor.table()[table_at..table_at + WORD_LEN],
                             &sums,
                         );
                     } else {
                         let s = member_job.slots[low];
-                        let dst = &mut output.values[output.offsets[s]..output.offsets[s + 1]];
+                        let dst = output.values.slot(output.offsets, s);
                         if member_job.coefficient == F128::one() {
                             add(dst, &sums);
                         } else {
@@ -1026,6 +1078,17 @@ fn word_sums(
 ) -> [F128; WORD_LEN] {
     let count = words.len().div_ceil(stride);
     if stride == 1 {
+        // Membership immediates often fill a tile. Check the fetched words themselves.
+        if count >= SHORT_WORD_ROWS && words.iter().all(|&word| word == words[0]) {
+            let mass = weights.iter().take(count).copied().sum::<F128>();
+            return std::array::from_fn(|bit| {
+                if words[0] >> bit & 1 != 0 {
+                    mass
+                } else {
+                    F128::zero()
+                }
+            });
+        }
         sum_words(words.iter().zip(weights), count, scratch)
     } else {
         sum_words(words.iter().step_by(stride).zip(weights), count, scratch)

@@ -5,8 +5,8 @@
 namespace bjc::exec {
 
 struct AdmissionWindow {
-  unsigned first[2];
-  unsigned count[2];
+  unsigned first;
+  unsigned count;
   unsigned codes[4];
   unsigned keccak;
 };
@@ -20,7 +20,7 @@ __global__ void project_admission(const __grid_constant__ ExecArgs a, uint64_t* 
   if (threadIdx.x == 0) fault = atomicAdd(&a.fault->code, 0u);
   __syncthreads();
   if (fault != 0) return;
-  if (j < a.segment_count && w.count[0]) {
+  if (j < a.segment_count) {
     const auto& seg = a.segments[j];
     unsigned rank = seg.keccak_start;
     const unsigned end = j + 1 < a.segment_count ? a.segments[j + 1].keccak_start : w.keccak;
@@ -33,8 +33,8 @@ __global__ void project_admission(const __grid_constant__ ExecArgs a, uint64_t* 
         atomicCAS(&a.fault->code, 0u, unsigned(kFaultRecordCountMismatch));
         return;
       }
-      const unsigned index = rank++ - w.first[0];
-      if (index >= w.count[0]) continue;
+      const unsigned index = rank++ - w.first;
+      if (index >= w.count) continue;
       auto* row = dst + 4 * index;
       const auto base = [&](unsigned k) -> uint64_t {
         return k < p.port_count ? (p.first_addr[k] - a.lowest_address) / 8 : 0;
@@ -53,50 +53,22 @@ __global__ void project_admission(const __grid_constant__ ExecArgs a, uint64_t* 
     }
     if (rank != end) atomicCAS(&a.fault->code, 0u, unsigned(kFaultRecordCountMismatch));
   }
-  dst += 4 * w.count[0];
-  if (j < w.count[1]) {
-    auto* row = dst + 9 * j;
-    const auto& b = a.sidecar_binary[w.first[1] + j];
-    row[0] = b.rs1;
-    row[1] = b.rs2;
-    row[2] = b.rd_pre;
-    row[3] = b.inc;
-    row[4] = b.rs1_hi;
-    row[5] = b.rs2_hi;
-    row[6] = b.rd_hi_pre;
-    row[7] = b.rd_hi_post;
-    row[8] = b.cycle | (uint64_t(b.kind) << 32) | (uint64_t(b.flavour) << 40);
-  }
 }
 
 }  // namespace bjc::exec
 
 extern "C" int bjg_exec_admission(const bjc::exec::ExecArgs* a, uint64_t* dst,
-                                  size_t capacity, const unsigned* first,
-                                  const unsigned* count, const unsigned* codes,
+                                  size_t capacity, unsigned first,
+                                  unsigned count, const unsigned* codes,
                                   unsigned keccak, cudaStream_t stream) {
   using namespace bjc::exec;
-  if (!a || !a->fault || !a->segments || !codes || keccak > a->sidecar_port_cap ||
-      !dst || !first || !count || a->cycles > (1u << 28) ||
-      a->ram_address_limit > (8ull << 32)) return int(cudaErrorInvalidValue);
-  const unsigned limits[] = {keccak, a->sidecar_binary_cap};
-  const void* inputs[] = {a->sidecar_port, a->sidecar_binary};
-  constexpr size_t widths[] = {4, 9};
-  AdmissionWindow w{};
-  w.keccak = keccak;
+  if (!a || !a->fault || !a->segments || !a->sidecar_port || !codes || !dst ||
+      !count || first > keccak || count > keccak - first || count > capacity / 4 ||
+      keccak > a->sidecar_port_cap || a->cycles > (1u << 28) ||
+      a->ram_address_limit > (8ull << 32) || !a->segment_count ||
+      a->segment_count > (1u << 28)) return int(cudaErrorInvalidValue);
+  AdmissionWindow w{first, count, {}, keccak};
   for (unsigned k = 0; k < 4; ++k) w.codes[k] = codes[k];
-  for (unsigned k = 0; k < 2; ++k) {
-    if (first[k] > limits[k] || count[k] > limits[k] - first[k] ||
-        (count[k] && !inputs[k]) || count[k] > capacity / widths[k]) {
-      return int(cudaErrorInvalidValue);
-    }
-    capacity -= count[k] * widths[k];
-    w.first[k] = first[k];
-    w.count[k] = count[k];
-  }
-  const unsigned rows = w.count[0] && a->segment_count > w.count[1]
-                            ? a->segment_count : w.count[1];
-  if (!rows || rows > (1u << 28)) return int(cudaErrorInvalidValue);
-  project_admission<<<(rows + 255) / 256, 256, 0, stream>>>(*a, dst, w);
+  project_admission<<<(a->segment_count + 255) / 256, 256, 0, stream>>>(*a, dst, w);
   return int(cudaGetLastError());
 }

@@ -15,7 +15,6 @@
       capacity[i] = n[i];
       patterns[i] = reinterpret_cast<F128*>(p[i+2]);
       pattern_capacity[i] = n[i+2];
-      maps[i] = {reinterpret_cast<bjc_intervals::Span*>(p[i+10]),n[i+10]/2,0,0,0};
     }
     bases = reinterpret_cast<F128*>(p[4]); base_capacity = n[4];
     roots = reinterpret_cast<F128*>(p[5]); root_capacity = n[5];
@@ -23,7 +22,12 @@
     point = reinterpret_cast<F128*>(p[7]); point_capacity = n[7];
     equality = reinterpret_cast<F128*>(p[8]); equality_capacity = n[8];
     stripes = reinterpret_cast<U*>(p[9]); stripe_words = n[9]*2;
-    tiles = {reinterpret_cast<bjc_intervals::Span*>(p[14]),n[14]/2,0,0,0};
+    if ((n[10]%2) || n[11]*16 < columns*sizeof(Map)) return false;
+    spans = reinterpret_cast<bjc_intervals::Span*>(p[10]);
+    span_capacity = n[10]/2;
+    maps = reinterpret_cast<Map*>(p[11]);
+    parity = reinterpret_cast<uint8_t*>(p[14]);
+    parity_capacity = n[14]*16;
     levels = columns+1;
     plan = reinterpret_cast<const ForestGeneration*>(p[13]);
     initial = {reinterpret_cast<bjc_intervals::Span*>(p[12]),n[12]/2,n[12]/2,
@@ -66,29 +70,4 @@
     }
     forest_sync();
     return true;
-  }
-
-  template<unsigned A>
-  BJC_BATCH void packed_read(U group, U col, U span, unsigned k, F128 (&out)[A],
-                             bjc::BitzBitReader reader = {nullptr,~U(0)}) const {
-    unsigned mask[A]{};
-    const U count = U(1)<<k, first = col*count;
-    const unsigned width = unsigned(span*count);
-    if (A == 4 && k && span == 1 && stripe_words) {
-      const auto& run = tiles.find<false>(first/16);
-      if (run.recipe) {
-        const U rank = run.base+(run.recipe == 1 ? first/16-run.first : 0);
-        const U stripe = stripes[stripe_index(U(1)<<row_log,rank,group)] >> (4*(first%16));
-        for (unsigned h = 0; h < A; ++h)
-          mask[h] = stripe_child(stripe,h)&((1u<<width)-1);
-      }
-    } else {
-      for (unsigned j = 0; j < count; ++j) {
-        const U data = bjc::bitz_bits(bits,((first+j)<<row_log)+group*A*span,unsigned(span*A),reader);
-        for (unsigned h = 0; h < A; ++h)
-          mask[h] |= unsigned((data >> (span*h)) & ((U(1)<<span)-1)) << (j*span);
-      }
-    }
-    for (unsigned h = 0; h < A; ++h)
-      out[h] = patterns[k%2][((group*A+h)<<width)+mask[h]];
   }
