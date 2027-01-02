@@ -37,6 +37,65 @@ the feature must do and how it will be checked.
 `retired`) and the grammar of the `Supersedes` and `Superseded by` rows.
 `python3 -B scripts/check_specs_index.py` checks both.
 
+## Adding a precompile family
+
+A precompile, or an instruction that needs its own records, is a family with its own record
+types. Kind-8 (zero-knowledge) proofs must cover every family, so a family's spec states its
+zero-knowledge mode from the start, item by item from the list below. Most items are code written
+for each family today. The integration steps of [`specs/zk-integration.md`](specs/zk-integration.md)
+replace them with generic code over time, so check each site on main. Paths are relative to
+`crates/`.
+
+1. **Spec rows.** Classify the family's values in the
+   [leak table](specs/zk-hidden-shape.md#leak-table) and add its row to
+   [Neutral records](specs/zk-hidden-shape.md#neutral-records): the class key, the host (the
+   records host, BitZ or the family's own stages) and what each check reads on a dead rank.
+2. **Catalogue row.** A `FamilyKind` code and a `FamilySpec` row in
+   `binary-jolt-arith/src/family/catalogue.rs::FAMILIES`, and an `Addon` bit. `FamilySpec` has
+   no zero-knowledge field yet, so the row decides nothing in kind 8.
+3. **Record types.** `RecordType` variants and their IDs, and the family list of
+   `RecordEntries::class_tiles` (`binary-jolt-arith/src/family/capacity/entries.rs`). The ID
+   fixes the class's place in the records host. The compiler lists the exhaustive matches to
+   extend, including `Front::new` and `integer_class` in `binary-jolt-zk-verifier/src/entry.rs`.
+4. **Capacities.** The clear record domains and limits
+   (`binary-jolt-verifier/src/admission/descriptor/mod.rs::record_keys`). The kind-8 header
+   reads reservations for every record type (`binary-jolt-verifier/src/format.rs::read_reservations`).
+5. **Route at the entry.** `Front::new` sends each class to the records host, to BitZ or to the
+   family's own stages over full capacity tiles. Hosted classes count against
+   `binary-jolt-verifier/src/whir/lanes.rs::classes_allowance`, and a front above it fails with
+   `EntryError::Classes`.
+6. **Records host.** A hosted family joins `stages/memory/records.rs::hosted`, decodes its
+   pointer and flags (`statement/straddle.rs::CheckedInputs::pointer_cells`,
+   `records.rs::flag_width`) in `binary-jolt-verifier/src/`, and maps cycles to classes in
+   `binary-jolt-prover/src/prover/batches/records.rs::classes`.
+7. **Private activity.** The family's checks read the host's activity instead of public tiles,
+   with the activity correction, as
+   `binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::hosted_class` does for
+   Xbigint.
+8. **Neutral record.** A record that fills each dead rank, as `MOpcode::dummy` and
+   `BigintClass::dummy` in `binary-jolt-arith/src/integer/` define, and the prover code that
+   writes it.
+9. **Hidden sends.** Where a check's target used a live count, a padded mass replaces it
+   (`records.rs::receive_masses`, `bitz/bridge/bigint.rs::RegisteredBigint::with_masses`). A
+   neutral record whose routed words are nonzero also needs a send for each gather.
+10. **Framing.** Each new send gets a transcript event in
+    [`specs/zk-formats.md`](specs/zk-formats.md#events-randomness-and-grinding), and its bytes
+    join the stage's `wire_allowance` in `records.rs`.
+11. **Level-0 carry.** The family's pads join
+    `binary-jolt-verifier/src/whir/lanes.rs::private_trace_carry`; otherwise a front that
+    overruns the carry fails with a typed `Carry` error. [`specs/zk-front-carry.md`](specs/zk-front-carry.md)
+    replaces these terms with one count, and a hosted family joins the sum that sizes it.
+12. **Prover refusal.** Until items 6 to 11 land, the family stays in the `filled` predicate of
+    `binary-jolt-zk-prover/src/body.rs::prove_changed`, so a partly filled class fails with
+    `BodyError::DeadRecords`. A family missing from the predicate is not refused.
+13. **Generated files.** `python3 scripts/binary_jolt_regen.py --write cpu` and `--write guests`
+    regenerate the artifacts in `scripts/binary-jolt-epoch-artifacts.json`, including the
+    zero-knowledge schedules and the recursion guest's trap baselines, and refresh their pins.
+14. **Tests.** A kind-8 proof with a full and a partly filled class; tampered activity or flags
+    refused by the records host; a forged hidden send refused at the joint opening; and a front
+    one record above the allowance refused. While dead ranks are unsupported, test the
+    `DeadRecords` refusal instead of the partly filled proof.
+
 ## Repository layout
 
 | Path | Contents |
