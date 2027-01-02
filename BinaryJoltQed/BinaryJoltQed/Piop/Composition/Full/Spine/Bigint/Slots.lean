@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.Ram
 # The Xbigint slot gathers and their provider
 
 The Xbigint registration leaves four gathers, in this order
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:335-377`, `RegisteredBigint::register`):
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:335-377`, `RegisteredBigint::with_masses`):
 
 1. the `RamPre` gather and 2. the `RamPost` gather, where each native endpoint adds its value
    and its port weights, scaled by its own coefficient, to the gather of its source;
@@ -71,7 +71,7 @@ How to read the fields: `endpoints` are the native endpoints, each with its sour
 value and port weights, and `coefficients` their coefficients, one per endpoint in Rust's draw
 order. `classes` are the classes in placement order with their record point and two gather
 coefficients. `advice` and `imm` are the source tables on the trace.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 structure BigintGathers (O : OracleBundle) where
   /-- The RAM words that the port weights read. -/
   sources : RamSources O
@@ -91,7 +91,7 @@ namespace BigintGathers
 variable (g : BigintGathers O)
 
 /-- **The four Xbigint gathers, in Rust's order**: `RamPre`, `RamPost`, `Advice`, `Imm`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def gathers : List (RoutedGather O) :=
   Keccak.Link.registerGathers g.sources g.endpoints g.coefficients ++
     [adviceGather g.classes g.advice, immGather g.classes g.imm]
@@ -173,7 +173,7 @@ theorem registrations_views {logT : ℕ} (load store : Bool)
 first entries of the vector, and each class takes its two gather coefficients after them, in
 class order (`Bigint.splitGammas`).
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:350` and `:367`
-(`RegisteredBigint::register`) -/
+(`RegisteredBigint::with_masses`) -/
 def ofDraws {n : ℕ} (sources : RamSources O) (endpoints : List Keccak.Link.Endpoint)
     (classes : Fin n → ClassRecords O)
     (taus : ∀ j, Fin (classes j).reduction.logRecords → F128) (advice imm : O.Data → Weight F128)

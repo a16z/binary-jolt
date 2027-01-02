@@ -144,7 +144,7 @@ theorem productReads_exactlyPricedBy (product : Ledger.Epoch1.Product) (reads : 
 
 /-- **The class points of the Xbigint registration.** Each occupied class draws a point of its
 `logRecords` coordinates, in its own relation. These are the groups of the registration phase.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def bigintPointGroups (records : Ledger.Full.BigintRecords) : List ChallengeGroup :=
   records.classes.zipIdx.flatMap fun (bigint, relation) =>
     group (.point bigint.logRecords) relation
@@ -156,9 +156,9 @@ endpoint, then two per class.
 Rust draws the gather coefficients one at a time, with nothing between them. The spec draws them
 as one vector, as the ledger does. `runDuplexFrom_drawScalars_bind` shows that the two give the
 same wire when `gathers` fits one draw (`drawFits`).
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:302` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:350` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:367` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:302` (`RegisteredBigint::with_masses`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:350` (`RegisteredBigint::with_masses`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:367` (`RegisteredBigint::with_masses`) -/
 abbrev bigintRegistrationProtocolSpec (points gathers : ℕ) : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin points → F128)
     (OracleProtocolSpec.challenge (Fin gathers → F128) OracleProtocolSpec.done)
@@ -166,7 +166,7 @@ abbrev bigintRegistrationProtocolSpec (points gathers : ℕ) : OracleProtocolSpe
 /-- **The Xbigint registration is exactly priced by its rows.** The rows are the registration
 phase over the class points, then one plain draw of the gather coefficients. Each prices one
 vector challenge, or is left out with it when the vector is empty.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem bigintRegistration_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.registrationEvents
       (bigintRegistrationProtocolSpec (coordinates (bigintPointGroups records))

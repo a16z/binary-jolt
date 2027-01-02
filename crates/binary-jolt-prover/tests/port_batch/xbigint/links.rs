@@ -23,8 +23,10 @@ use binary_jolt_transcript::sumcheck::PHASE_SEPARATOR;
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::admission::DescriptorPolicy;
+use binary_jolt_verifier::bitz::bridge::bigint::{
+    membership_points, BigintCycleValues, RegisteredBigint,
+};
 use binary_jolt_verifier::bitz::bridge::bigint::{record_phase, registration_phase};
-use binary_jolt_verifier::bitz::bridge::bigint::{BigintCycleValues, RegisteredBigint};
 use binary_jolt_verifier::bitz::bridge::ports::PortView;
 use binary_jolt_verifier::claims::router_cycle::ports::PortCells;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -878,8 +880,9 @@ fn a_missing_class_coverage_rejects() {
     ])
     .unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
+    let taus = membership_points(placement, (&mut t, &mut vectors)).unwrap();
     let registered =
-        RegisteredBigint::register(&ClearDomain, placement, &[], (&mut t, &mut vectors)).unwrap();
+        RegisteredBigint::with_masses(&ClearDomain, placement, &[], (taus, None), &mut t).unwrap();
     let cycle = BigintCycleValues {
         pushed: Vec::new(),
         inc: None,

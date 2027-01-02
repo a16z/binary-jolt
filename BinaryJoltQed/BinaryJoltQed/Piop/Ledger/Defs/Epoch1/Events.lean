@@ -31,7 +31,7 @@ verifier absorbs it at the following places, so that the draws after it start a 
 `crates/binary-jolt-transcript/src/sumcheck.rs::separate_phase`,
 `crates/binary-jolt-verifier/src/stages/engine.rs::verify`,
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::ColumnMix::draw`,
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`
 

@@ -49,8 +49,9 @@ impl IntegerRegistration {
 }
 
 impl FamilyDescriptor {
-    /// Whether the bound row is zero-knowledge, so that its crossing records stay private.
-    pub(super) fn hides_crossings(&self) -> bool {
+    /// Whether the bound row is zero-knowledge, so that its crossing and Bigint records stay
+    /// private.
+    pub fn hides_crossings(&self) -> bool {
         self.registration.is_some_and(|row| row.zero_knowledge)
     }
 

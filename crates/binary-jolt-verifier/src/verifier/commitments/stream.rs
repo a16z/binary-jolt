@@ -8,7 +8,7 @@ use crate::{
         auxiliary::AuxPending,
         bigint::reads::advice_claims_with_plan,
         bridge::{
-            bigint::RegisteredBigint,
+            bigint::{membership_points, RegisteredBigint},
             coverage::{RegisteredCoverage, RegisteredProduct},
             ports::OffsetGather,
             slots::{self, SlotsShape},
@@ -32,6 +32,7 @@ use crate::{
         hosted::gf::{self, ProductEndpoint},
         link::keccak::framework::KeccakChain,
         link::keccak_port::link::LinkGeometry,
+        memory::records,
         reduce::cycles::family::TensorClaim,
         router::slots::Output as RouterOutput,
         spartan::lane::{verify::OutputClaims, Output as SpartanOutput},
@@ -163,9 +164,18 @@ pub(in crate::verifier) fn read_body<
         )
         .map_err(FrontError::from)?;
         let endpoints = &normalized.bigint_native;
-        let registered = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-            RegisteredBigint::register(&*domain, placement, endpoints, (t, v))
+        let taus = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
+            membership_points(placement, (t, v))
         })?;
+        let classes = records::classes(checked)?;
+        let hidden = records::receive_masses(&classes, (placement, &taus), &mut channel, domain)?;
+        let registered = RegisteredBigint::with_masses(
+            &*domain,
+            placement,
+            endpoints,
+            (taus, hidden.as_deref()),
+            &mut channel.transcript,
+        )?;
         (Some(registered), Some(claims))
     } else {
         (None, None)

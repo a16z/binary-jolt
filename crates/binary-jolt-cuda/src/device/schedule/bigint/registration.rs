@@ -8,7 +8,7 @@ use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
-    class_draws, log_class_records, registration_phase, RegisteredBigint,
+    class_draws, log_class_records, membership_points, registration_phase, RegisteredBigint,
 };
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::leaves::BigintNativeEndpoint;
@@ -370,8 +370,14 @@ impl RegistrationGate {
             .ok_or(BigintScheduleError::Shape("bigint proof offset overflow"))?;
         self.consume_and_check(&token, transcript, "register_bigint")?;
 
-        let registered =
-            RegisteredBigint::register(&ClearDomain, placement, endpoints, (transcript, vectors))?;
+        let taus = membership_points(placement, (&mut *transcript, &mut *vectors))?;
+        let registered = RegisteredBigint::with_masses(
+            &ClearDomain,
+            placement,
+            endpoints,
+            (taus, None),
+            transcript,
+        )?;
         let proof = token.proof;
         let generation = token.generation;
         token.vector_cursor = cursor;
