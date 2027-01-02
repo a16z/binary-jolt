@@ -12,17 +12,27 @@ extern crate alloc;
 #[cfg(not(target_os = "none"))]
 use alloc::vec::Vec;
 
+#[cfg(not(feature = "projected-calls"))]
 mod block;
+pub mod bonsai;
+mod buf;
+pub mod calls;
 pub mod keccak;
 pub mod lean;
+#[cfg(not(feature = "projected-calls"))]
 mod path;
 pub mod slh;
+
+use core::mem::MaybeUninit;
 
 use keccak::{Input, keccak256_prefix};
 use lean::sphincs::{
     self, MESSAGE as SPHINCS_MESSAGE, PK as SPHINCS_PK, SIGNATURE_WORDS as SPHINCS_WORDS,
+    Work as SphincsWork,
 };
-use lean::xmss::{self, MESSAGE as XMSS_MESSAGE, PK as XMSS_PK, SIGNATURE_WORDS as XMSS_WORDS};
+use lean::xmss::{
+    self, MESSAGE as XMSS_MESSAGE, PK as XMSS_PK, SIGNATURE_WORDS as XMSS_WORDS, Work as XmssWork,
+};
 
 /// The final byte must be nonzero because Jolt zero-fills missing input and advice bytes.
 pub const END: u64 = u64::from_le_bytes(*b"PQSIG\0\0\x01");
@@ -48,22 +58,30 @@ pub fn aggregate(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
     }
     check_end_at(claims, at + 1)?;
     let mut sig = 0;
-    for k in 0..xmss_claims {
-        let pk = 8 + CLAIM * k;
-        let words = advice.array::<XMSS_WORDS>(sig)?;
-        if !xmss::verify(claims, pk, pk + XMSS_PK, words) {
-            return None;
+    if xmss_claims > 0 {
+        let mut buffers = MaybeUninit::uninit();
+        let work = XmssWork::new(&mut buffers);
+        for k in 0..xmss_claims {
+            let pk = 8 + CLAIM * k;
+            let words = advice.array::<XMSS_WORDS>(sig)?;
+            if !work.verify(claims, pk, pk + XMSS_PK, words) {
+                return None;
+            }
+            sig += XMSS_WORDS;
         }
-        sig += XMSS_WORDS;
     }
-    let first = 16 + CLAIM * xmss_claims;
-    for k in 0..sphincs_claims {
-        let pk = first + CLAIM * k;
-        let words = advice.array::<SPHINCS_WORDS>(sig)?;
-        if !sphincs::verify(claims, pk, pk + SPHINCS_PK, words) {
-            return None;
+    if sphincs_claims > 0 {
+        let mut buffers = MaybeUninit::uninit();
+        let work = SphincsWork::new(&mut buffers);
+        let first = 16 + CLAIM * xmss_claims;
+        for k in 0..sphincs_claims {
+            let pk = first + CLAIM * k;
+            let words = advice.array::<SPHINCS_WORDS>(sig)?;
+            if !work.verify(claims, pk, pk + SPHINCS_PK, words) {
+                return None;
+            }
+            sig += SPHINCS_WORDS;
         }
-        sig += SPHINCS_WORDS;
     }
     check_end(advice, sig)?;
     Some(keccak256_prefix(claims, at + 1))
@@ -71,11 +89,7 @@ pub fn aggregate(claims: &Input<'_>, advice: &Input<'_>) -> Option<[u8; 32]> {
 
 /// Public input (`claims || END`) and untrusted advice (`signatures || END`) for `aggregate`.
 #[cfg(not(target_os = "none"))]
-pub fn aggregate_inputs(
-    claims: &[u8],
-    xmss: &[&[u8]],
-    sphincs: &[&[u8]],
-) -> (Vec<u8>, Vec<u8>) {
+pub fn aggregate_inputs(claims: &[u8], xmss: &[&[u8]], sphincs: &[&[u8]]) -> (Vec<u8>, Vec<u8>) {
     let mut public_input = Vec::with_capacity(claims.len() + 8);
     public_input.extend_from_slice(claims);
     public_input.extend_from_slice(&END.to_le_bytes());

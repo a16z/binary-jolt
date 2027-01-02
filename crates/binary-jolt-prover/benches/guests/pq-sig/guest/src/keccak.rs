@@ -1,5 +1,5 @@
-//! Keccak-f[1600] on lanes: the permutation, a byte-stream sponge, lane messages absorbed a block a call, and the
-//! guest input as aligned words. Every hash writes into a state its caller provides: nothing state-sized moves.
+//! Keccak-f[1600] on lanes: the permutation, a byte-stream sponge and the guest input as aligned words. Every hash
+//! writes into a state its caller provides: nothing state-sized moves.
 //!
 //! Keccak-256 here is the original Keccak (first padding byte `0x01`); SHAKE256's is `0x1F`. Both have rate 136 bytes,
 //! 17 lanes, and read their output from lane 0 up, little endian.
@@ -32,6 +32,22 @@ pub fn permute(state: &mut State) {
     }
     #[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
     keccak256::keccak_f(state);
+}
+
+/// `s` unchanged, as a new value in `x10`. A loop of [`permute`] calls on one scratch state that takes its pointer
+/// from here keeps it in the register `KeccakF` reads; a pointer that stays live around the loop is reloaded on every
+/// call instead.
+#[inline(always)]
+pub fn in_x10(s: *mut u64) -> *mut u64 {
+    #[cfg(all(target_arch = "riscv64", target_os = "none"))]
+    // SAFETY: an empty instruction sequence.
+    unsafe {
+        let mut s = s;
+        core::arch::asm!("", inout("x10") s, options(nomem, nostack, preserves_flags));
+        s
+    }
+    #[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
+    s
 }
 
 /// XORs `block` into the rate, then permutes: `KeccakFXor` in the guest.
@@ -159,17 +175,6 @@ impl<'a> Sponge<'a> {
         }
     }
 
-    /// Absorbs `bytes`.
-    pub fn push_slice(&mut self, bytes: &[u8]) {
-        let (lanes, tail) = bytes.as_chunks::<8>();
-        for lane in lanes {
-            self.push(u64::from_le_bytes(*lane), 64);
-        }
-        for &byte in tail {
-            self.push(u64::from(byte), 8);
-        }
-    }
-
     /// Absorbs whole blocks of aligned lanes; only at a block boundary.
     pub fn absorb_blocks(&mut self, blocks: &[[u64; RATE_LANES]]) {
         debug_assert!(self.lane == 0 && self.bits == 0);
@@ -184,62 +189,6 @@ impl<'a> Sponge<'a> {
         self.state[self.lane] ^= self.pending | u64::from(pad) << self.bits;
         self.state[RATE_LANES - 1] ^= PAD_LAST;
         permute(self.state);
-    }
-}
-
-/// Lanes of a message padded to whole blocks: `bytes` the message's length.
-pub const fn padded_lanes(bytes: usize) -> usize {
-    (bytes / (8 * RATE_LANES) + 1) * RATE_LANES
-}
-
-/// A message of whole lanes written in order into a buffer of `L` lanes, its length padded to whole blocks
-/// ([`padded_lanes`]), and absorbed with `KeccakFXor`.
-pub struct Lanes<'a, const L: usize> {
-    lanes: &'a mut MaybeUninit<[u64; L]>,
-    len: usize,
-}
-
-impl<'a, const L: usize> Lanes<'a, L> {
-    const BLOCKS: () = assert!(L.is_multiple_of(RATE_LANES));
-
-    #[inline(always)]
-    pub fn new(lanes: &'a mut MaybeUninit<[u64; L]>) -> Self {
-        let () = Self::BLOCKS;
-        Self { lanes, len: 0 }
-    }
-
-    #[inline(always)]
-    pub fn push(&mut self, lane: u64) {
-        assert!(self.len < L);
-        // SAFETY: `len < L`, inside the buffer.
-        unsafe {
-            self.lanes
-                .as_mut_ptr()
-                .cast::<u64>()
-                .add(self.len)
-                .write(lane)
-        };
-        self.len += 1;
-    }
-
-    /// Pads with first byte `pad` and hashes into `state`, which must be all zero.
-    #[inline(always)]
-    pub fn finish(self, state: &mut State, pad: u8) {
-        assert!(self.len < L && L - self.len <= RATE_LANES);
-        let base = self.lanes.as_mut_ptr().cast::<u64>();
-        // SAFETY: lanes `len..L` are inside the buffer; volatile keeps the run of stores from becoming a `memset`.
-        unsafe {
-            base.add(self.len).write_volatile(u64::from(pad));
-            for k in self.len + 1..L {
-                base.add(k).write_volatile(0);
-            }
-            *base.add(L - 1) |= PAD_LAST;
-        }
-        // SAFETY: every lane is written.
-        let lanes = unsafe { self.lanes.assume_init_ref() };
-        for block in lanes.as_chunks::<RATE_LANES>().0 {
-            absorb_block(state, block);
-        }
     }
 }
 
@@ -304,6 +253,16 @@ impl<'a> Input<'a> {
             return None;
         }
         self.words.get(word..end)?.first_chunk::<N>()
+    }
+
+    /// The `n` words from word `word`, if inside the input.
+    #[inline(always)]
+    pub fn words(&self, word: usize, n: usize) -> Option<&'a [u64]> {
+        let end = word.checked_add(n)?;
+        if end.checked_mul(8)? > self.len {
+            return None;
+        }
+        self.words.get(word..end)
     }
 
     /// The `K` lanes from byte `at`, as [`Input::lane`] reads them, from `K + 1` aligned words.

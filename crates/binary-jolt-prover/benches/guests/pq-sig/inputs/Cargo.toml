@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# Inputs for the guests on the proposed epoch 2 calls, whose advice lays out path nodes for the calls.
+projected-calls = ["pq-sig-guest/projected-calls"]
+
 [dependencies]
 lean_xmss = { workspace = true, features = ["std"] }
 lean_sphincs = { workspace = true, features = ["std"] }

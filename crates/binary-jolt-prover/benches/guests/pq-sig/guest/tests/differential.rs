@@ -7,12 +7,18 @@ use lean_xmss::{LeanXmssExpandedSecretKey, SIG_SIZE};
 use pq_sig_guest::keccak::{Input, padded_words};
 use pq_sig_guest::lean::sphincs::MESSAGE as SPHINCS_MESSAGE;
 use pq_sig_guest::lean::{sphincs, xmss};
-use pq_sig_guest::slh::shake::PK;
-use pq_sig_guest::slh::{MESSAGE_LEN, verify_batch_sha2_128s, verify_batch_shake_128s};
+use pq_sig_guest::slh::{
+    MESSAGE_LEN, verify_batch_sha2_128f, verify_batch_sha2_128s, verify_batch_sha2_192f,
+    verify_batch_sha2_192s, verify_batch_sha2_256f, verify_batch_sha2_256s,
+    verify_batch_shake_128s,
+};
 use pq_sig_guest::{END, aggregate, aggregate_inputs};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use slh_dsa::signature::{Keypair, Signer, Verifier};
-use slh_dsa::{ParameterSet, Sha2_128s, Shake128s, Signature, SigningKey, VerifyingKey};
+use slh_dsa::{
+    ParameterSet, Sha2_128f, Sha2_128s, Sha2_192f, Sha2_192s, Sha2_256f, Sha2_256s, Shake128s,
+    Signature, SigningKey, VerifyingKey,
+};
 
 type Guest = fn(&Input<'_>, &Input<'_>) -> Option<[u8; 32]>;
 
@@ -46,12 +52,13 @@ fn aggregates(bytes: &[u8], claim: usize, sphincs: bool) -> bool {
     run(&public_input, &advice, aggregate).is_some()
 }
 
-/// Checks `lane(bytes) == reference(bytes)` on `claim` and on `mutations` one-bit flips of it: one at every 64th
-/// byte, the rest at random bytes.
+/// Checks `lane(bytes) == reference(bytes)` on `claim` and on `mutations` one-bit flips of it: one at every
+/// `stride`-th byte, the rest at random bytes.
 fn differential(
     claim: &[u8],
     mutations: usize,
     seed: u64,
+    stride: usize,
     lane: impl Fn(&[u8]) -> bool,
     reference: impl Fn(&[u8]) -> bool,
 ) {
@@ -59,8 +66,8 @@ fn differential(
     let mut rng = StdRng::seed_from_u64(seed);
     for m in 0..mutations {
         let mut bytes = claim.to_vec();
-        let at = if m < claim.len() / 64 {
-            64 * m
+        let at = if m < claim.len() / stride {
+            stride * m
         } else {
             rng.random_range(0..claim.len())
         };
@@ -101,6 +108,7 @@ fn lean_xmss_matches_upstream() {
             &claim,
             300,
             seed,
+            64,
             |bytes| aggregates(bytes, pk + msg, false),
             |bytes| {
                 let key = LeanXmssPublicKey::from_bytes(bytes[..pk].try_into().unwrap());
@@ -121,6 +129,7 @@ fn sphincs_differential(claim: &[u8], seed: u64) {
         claim,
         300,
         seed,
+        64,
         |bytes| aggregates(bytes, pk + msg, true),
         |bytes| {
             let key = LeanSphincsPublicKey::from_bytes(bytes[..pk].try_into().unwrap());
@@ -211,34 +220,46 @@ fn lean_sphincs_unkept_top_leaves() {
     }
 }
 
-// keep: (c) the SLH-DSA-SHAKE-128s and SLH-DSA-SHA2-128s lane verifiers match RustCrypto on valid and mutated signatures
+/// The claim `vk | message | signature` of signer `k` of the set `P` with `n`-byte values.
+fn slh_signed<P: ParameterSet>(n: usize, k: u8) -> Vec<u8> {
+    let key = SigningKey::<P>::slh_keygen_internal(&vec![k; n], &vec![k + 1; n], &vec![k + 2; n]);
+    let message = [k ^ 0x5A; MESSAGE_LEN];
+    let signature = key.sign(&message).to_vec();
+    [&key.verifying_key().to_bytes()[..], &message, &signature].concat()
+}
+
+// keep: (c) every SLH-DSA verifier matches RustCrypto on valid signatures and on flips spread over the claim
 #[test]
-fn slh_dsa_128s_matches_rustcrypto() {
-    fn check<P: ParameterSet>(guest: Guest) {
-        let msg = MESSAGE_LEN;
+fn slh_dsa_matches_rustcrypto() {
+    fn check<P: ParameterSet>(guest: Guest, n: usize, mutations: usize) {
+        let (pk, msg) = (2 * n, MESSAGE_LEN);
         for k in 0..2u8 {
-            let key = SigningKey::<P>::slh_keygen_internal(&[k; 16], &[k + 1; 16], &[k + 2; 16]);
-            let message = [k ^ 0x5A; 32];
-            let signature = key.sign(&message).to_vec();
-            let claim = [&key.verifying_key().to_bytes()[..], &message, &signature].concat();
+            let claim = slh_signed::<P>(n, k);
+            let stride = claim.len() / (mutations * 3 / 4);
             differential(
                 &claim,
-                300,
+                mutations,
                 k.into(),
+                stride,
                 |bytes| {
-                    let (public_input, advice) = slh_inputs(bytes);
+                    let (public_input, advice) = slh_inputs(bytes, pk);
                     run(&public_input, &advice, guest).is_some()
                 },
                 |bytes| {
-                    let key = VerifyingKey::<P>::try_from(&bytes[..PK]).unwrap();
-                    let signature = Signature::<P>::try_from(&bytes[PK + msg..]).unwrap();
-                    key.verify(&bytes[PK..PK + msg], &signature).is_ok()
+                    let key = VerifyingKey::<P>::try_from(&bytes[..pk]).unwrap();
+                    let signature = Signature::<P>::try_from(&bytes[pk + msg..]).unwrap();
+                    key.verify(&bytes[pk..pk + msg], &signature).is_ok()
                 },
             );
         }
     }
-    check::<Shake128s>(verify_batch_shake_128s);
-    check::<Sha2_128s>(verify_batch_sha2_128s);
+    check::<Shake128s>(verify_batch_shake_128s, 16, 300);
+    check::<Sha2_128s>(verify_batch_sha2_128s, 16, 300);
+    check::<Sha2_128f>(verify_batch_sha2_128f, 16, 160);
+    check::<Sha2_192s>(verify_batch_sha2_192s, 24, 160);
+    check::<Sha2_192f>(verify_batch_sha2_192f, 24, 160);
+    check::<Sha2_256s>(verify_batch_sha2_256s, 32, 160);
+    check::<Sha2_256f>(verify_batch_sha2_256f, 32, 160);
 }
 
 fn signed_xmss(count: u8) -> Vec<(LeanXmssClaim, [u8; SIG_SIZE])> {
@@ -368,8 +389,8 @@ fn aggregate_framing_and_lane_padding() {
     assert_eq!(run(&public_input, &advice, aggregate), None);
 }
 
-fn slh_inputs(signed: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let (claim, sig) = signed.split_at(PK + MESSAGE_LEN);
+fn slh_inputs(signed: &[u8], pk: usize) -> (Vec<u8>, Vec<u8>) {
+    let (claim, sig) = signed.split_at(pk + MESSAGE_LEN);
     let public_input = [&1u64.to_le_bytes()[..], claim, &END.to_le_bytes()].concat();
     let advice = [sig, &END.to_le_bytes()].concat();
     (public_input, advice)
@@ -383,10 +404,10 @@ fn slh_batch_digests_and_framing() {
         let message = [4; MESSAGE_LEN];
         let signature = key.sign(&message).to_vec();
         let signed = [&key.verifying_key().to_bytes()[..], &message, &signature].concat();
-        let (public_input, advice) = slh_inputs(&signed);
+        let (public_input, advice) = slh_inputs(&signed, 32);
         assert_eq!(
             run(&public_input, &advice, guest),
-            Some(keccak256::hash(&public_input[..8 + PK + MESSAGE_LEN]))
+            Some(keccak256::hash(&public_input[..8 + 32 + MESSAGE_LEN]))
         );
         check_framing(&public_input, &advice, guest);
     }
