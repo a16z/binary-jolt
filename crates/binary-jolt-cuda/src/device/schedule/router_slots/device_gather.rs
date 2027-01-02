@@ -921,11 +921,13 @@ mod tests {
         use std::env;
 
         use binary_jolt_arith::{BytecodeRow, Configuration, Variant};
+        use binary_jolt_prover::optimized::routers::router_shapes;
         use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
         use binary_jolt_verifier::program::ProgramMode;
+        use binary_jolt_verifier::public::routes::RouteTensors;
         use binary_jolt_verifier::whir::WhirBits;
 
-        use super::super::program::fold_row;
+        use super::super::FoldProgram;
         use crate::device::{GpuError, ROUTER_SLOTS};
         use crate::{CudaBackend, Shape};
 
@@ -945,13 +947,12 @@ mod tests {
         let scratch_id = shape
             .table::<u64>(gather_scratch_words(), ROUTER_SLOTS..=ROUTER_SLOTS)
             .unwrap();
-        let program_words: Vec<_> = bytecode
-            .rows()
-            .iter()
-            .flat_map(|row| fold_row(row, 0))
-            .collect();
+        let columns = TraceLayout::new(layout);
+        let routes = RouteTensors::lane(layout, false).unwrap();
+        let shapes = router_shapes(&columns, layout, &routes).unwrap();
+        let fold = FoldProgram::from_bytecode(&shapes, &columns, bytecode.rows()).unwrap();
         let program_id = shape
-            .table::<u64>(program_words.len(), ROUTER_SLOTS..=ROUTER_SLOTS)
+            .table::<F128>(fold.fields_len(), ROUTER_SLOTS..=ROUTER_SLOTS)
             .unwrap();
         let out_id = shape
             .table::<F128>(64, ROUTER_SLOTS..=ROUTER_SLOTS)
@@ -1118,7 +1119,7 @@ mod tests {
             assert_eq!(out.to_host().unwrap().as_slice(), expected.as_slice());
         }
         ctx.write_host_bytes_at(&scratch, 0, &original).unwrap();
-        let program = DeviceTable::from_host(ctx, program_id, &program_words).unwrap();
+        let program = DeviceTable::from_host(ctx, program_id, fold.packed_fields()).unwrap();
         ctx.write_host_bytes_at(&scratch, weights_byte_off, &factors.bytes())
             .unwrap();
         for field in [

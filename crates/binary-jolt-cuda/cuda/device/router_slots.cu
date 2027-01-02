@@ -26,9 +26,10 @@ constexpr unsigned kFactors = 3;
 constexpr unsigned kPasses = 6;
 constexpr unsigned kShapes = 5;
 constexpr unsigned kTraceWords = 8;
-constexpr unsigned kRowStride = 6;
-constexpr unsigned kFoldWarps = 8;
-constexpr unsigned kFoldThreads = kFoldWarps * 32;
+using bjg::router_selector::kHotWords;
+constexpr unsigned kFoldThreads = 256;
+constexpr unsigned kSegmentThreads = 512;
+constexpr unsigned kSegmentWarps = kSegmentThreads / 32;
 constexpr unsigned kMaxShards = 16;
 constexpr unsigned kRoundThreads = 256;
 constexpr unsigned kShapeBlocks = 256;
@@ -164,8 +165,15 @@ namespace {
 
 template <unsigned Groups>
 struct PackedDigits {
-  uint64_t row;
+  uint64_t row, indicators;
   uint64_t words[Groups == 0 ? 1 : Groups];
+
+  // Position, branch and the first committed Variant source share this word.
+  __device__ __forceinline__ uint64_t committed(const RouterFoldArgs& a, uint64_t cycle,
+                                                unsigned word) const {
+    if (word == 1 && a.column_count != 0) return indicators;
+    return bjg::router_selector::sheet_row(a.rows, a.cycles, word * 64, cycle)[word % 4];
+  }
 
   __device__ __forceinline__ unsigned at(unsigned column) const {
     uint64_t word = row;
@@ -182,15 +190,28 @@ struct PackedDigits {
   }
 };
 
+template <unsigned Groups>
 __device__ __forceinline__ uint64_t pack_digits(const RouterFoldArgs& a, const uint32_t* columns,
-                                                uint64_t cycle, unsigned first) {
+                                                uint64_t cycle, unsigned first,
+                                                const PackedDigits<Groups>& digits) {
   uint64_t packed = 0;
   for (unsigned c = first; c < first + kDigitsPerWord && c < a.column_count; ++c) {
-    const uint64_t digit =
-        bjg::router_selector::column_digit(a.rows, a.cycles, columns[c], cycle, 0);
+    const uint64_t digit = bjg::router_selector::decode(
+        columns[c], 0, [&](unsigned word) { return digits.committed(a, cycle, word); });
     packed |= digit << (8 * (c - first));
   }
   return packed;
+}
+
+// The hot rows are followed by one PC per row, then one flag byte per row.
+__device__ __forceinline__ const uint64_t* pcs(const RouterFoldArgs& a) {
+  return a.program + a.bytecode_rows * kHotWords;
+}
+
+__device__ __forceinline__ uint64_t bytecode_word(const RouterFoldArgs& a, const uint64_t* row,
+                                                  unsigned word) {
+  if (row == nullptr) return 0;
+  return word == 3 ? pcs(a)[(row - a.program) / kHotWords] : row[word];
 }
 
 template <bool Statics, unsigned Groups>
@@ -200,7 +221,7 @@ __device__ __forceinline__ uint64_t source_word(const RouterFoldArgs& a, uint32_
   const unsigned kind = source >> 24;
   const uint32_t payload = source & 0xffffffu;
   if (kind == kNextPc) {
-    const uint64_t predicted = row != nullptr ? row[payload >> 8] : 0;
+    const uint64_t predicted = bytecode_word(a, row, payload >> 8);
     if constexpr (Statics) return predicted;
     return a.words[payload & 0xffu][cycle] ^ predicted;
   }
@@ -208,12 +229,10 @@ __device__ __forceinline__ uint64_t source_word(const RouterFoldArgs& a, uint32_
     if (kind == kTrace) return a.words[payload][cycle];
     if (kind == kCommittedBits) {
       const uint64_t* word = a.program + a.luts + payload;
-      const unsigned y = unsigned(word[0]) * 64;
-      const uint64_t* sheet = bjg::router_selector::sheet_row(a.rows, a.cycles, y, cycle);
-      return (sheet[y % 256 / 64] & word[1]) | word[2];
+      return (digits.committed(a, cycle, unsigned(word[0])) & word[1]) | word[2];
     }
   }
-  if (kind == kBytecode) return row != nullptr ? row[payload] : 0;
+  if (kind == kBytecode) return bytecode_word(a, row, payload);
   if (kind != kBits) return 0;
   const uint64_t* luts = a.program + a.luts;
   const uint64_t* word = luts + payload;
@@ -310,36 +329,42 @@ struct BitSums {
   }
 };
 
+// Combine sixteen warps before writing either half of a source word to a shard.
 // One node per distinct selector in a warp. Its leader's thread index encodes
-// both the tile containing the weights and a unique slot for the link. Only
-// the first insertion queues a selector. No list exceeds kFoldWarps nodes.
+// both the tile containing the weights and a unique slot for the link.
+// Only nonzero (selector, source) pairs need a consumer warp.
 struct Segments {
   static constexpr unsigned kKeys = 512;
-  static constexpr unsigned kBatch = 3;
-  unsigned head[kKeys], next[kFoldThreads], peers[kFoldThreads];
-  unsigned keys[kFoldThreads], count, offsets[kBatch];
-  uint32_t active[kBatch][kFoldWarps];
-  BitMasks bits[kBatch][kFoldThreads];
+  static constexpr unsigned kBatch = 4;
+  static_assert(kSources <= 32 && kKeys * kBatch <= 65536);
+  unsigned head[kKeys], next[kSegmentThreads], peers[kSegmentThreads];
+  unsigned seen[kKeys], counts[(kSources + kBatch - 1) / kBatch], offsets[kBatch];
+  uint16_t tasks[kBatch * kSegmentThreads];
+  uint32_t active[kBatch][kSegmentWarps];
+  BitMasks bits[kBatch][kSegmentThreads];
 
   template <unsigned Groups>
   __device__ __forceinline__ void fold_pass(
       const RouterFoldArgs& a, const RouterPass& pass, const uint32_t* indices, F128* fold,
       uint64_t cycle, const uint64_t* row, const PackedDigits<Groups>& digits, unsigned h,
-      const F128 (&weights)[kFoldWarps][32]) {
+      const F128 (&weights)[kSegmentWarps][32]) {
     const unsigned tid = threadIdx.x, lane = tid % 32, warp = tid / 32;
-    for (unsigned k = tid; k < pass.selectors; k += kFoldThreads) head[k] = kNone;
-    if (tid == 0) count = 0;
+    for (unsigned k = tid; k < pass.selectors; k += kSegmentThreads) {
+      head[k] = kNone;
+      seen[k] = 0;
+    }
+    if (tid < (kSources + kBatch - 1) / kBatch) counts[tid] = 0;
     if (!__syncthreads_or(h != kNone)) return;
     const uint32_t same = __match_any_sync(FULL, h);
-    if (h != kNone && lane == unsigned(__ffs(same) - 1)) {
+    const bool leader = h != kNone && lane == unsigned(__ffs(same) - 1);
+    if (leader) {
       peers[tid] = same;
       next[tid] = atomicExch(&head[h], tid);
-      if (next[tid] == kNone) keys[atomicAdd(&count, 1u)] = h;
     }
 
     unsigned remaining = pass.dynamic_sources;
-    while (remaining != 0) {
-      unsigned n = 0;
+    for (unsigned batch = 0; remaining != 0; ++batch) {
+      unsigned n = 0, present = 0;
       for (; n < kBatch && remaining != 0; ++n, remaining &= remaining - 1) {
         const unsigned s = __ffs(remaining) - 1;
         if (tid == 0) offsets[n] = indices[pass.src_offset + s];
@@ -347,15 +372,27 @@ struct Segments {
             h == kNone ? 0 : source_word<false>(a, pass.sources[s], cycle, row, digits);
         const uint32_t nonzero = __ballot_sync(FULL, word != 0);
         if (lane == 0) active[n][warp] = nonzero;
+        if (same & nonzero) present |= 1u << n;
         if (nonzero != 0) bits[n][tid] = encode(word, lane);
       }
+      // Each batch has its own bits, so the next batch can reuse the queue
+      // without clearing the directory. At most kSegmentThreads keys occur.
+      if (leader && present != 0) {
+        const unsigned shift = batch * kBatch;
+        const unsigned previous = atomicOr(&seen[h], present << shift);
+        unsigned fresh = present & ~(previous >> shift);
+        if (fresh != 0) {
+          unsigned out = atomicAdd(&counts[batch], __popc(fresh));
+          for (; fresh; fresh &= fresh - 1) {
+            tasks[out++] = uint16_t(h * kBatch + (__ffs(fresh) - 1));
+          }
+        }
+      }
       __syncthreads();
-      // A warp owns both halves of one (selector, source) at a time.
-      for (unsigned task = warp; task < count * n; task += kFoldWarps) {
-        static_assert(kBatch <= 3, "extend the constant divisors for larger source batches");
-        const unsigned segment = n == 3 ? task / 3 : (n == 2 ? task / 2 : task);
-        const unsigned slot = task - segment * n;
-        const unsigned key = keys[segment];
+      for (unsigned task = warp; task < counts[batch]; task += kSegmentWarps) {
+        const unsigned pair = tasks[task];
+        const unsigned slot = pair % kBatch;
+        const unsigned key = pair / kBatch;
         BitSums sums{};
         for (unsigned node = head[key]; node != kNone; node = next[node]) {
           const unsigned tile = node / 32;
@@ -384,7 +421,8 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
   constexpr bool Statics = Groups == 0;
   __shared__ RouterPass passes[kPasses];
   __shared__ uint32_t columns[kColumns];
-  __shared__ F128 weights[kFoldWarps][32];
+  constexpr unsigned threads = Aggregate ? kSegmentThreads : kFoldThreads;
+  __shared__ F128 weights[threads / 32][32];
   __shared__ std::conditional_t<Aggregate, Segments, NoSegments> segments;
   for (unsigned i = threadIdx.x; i < kPasses; i += blockDim.x) passes[i] = a.passes[i];
   for (unsigned i = threadIdx.x; i < kColumns; i += blockDim.x) columns[i] = a.columns[i];
@@ -395,12 +433,12 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
   const uint32_t* indices = reinterpret_cast<const uint32_t*>(a.program + a.indices);
   const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
   const F128* hi = a.eq + (uint64_t(1) << a.lo_bits);
-  const uint64_t stride = uint64_t(gridDim.x) * kFoldThreads;
+  const uint64_t stride = uint64_t(gridDim.x) * threads;
   const uint64_t buckets = a.bytecode_rows + 1;
   const uint64_t items = Statics ? buckets : a.cycles;
   bool has_statics = false;
   for (unsigned p = 0; p < a.pass_count; ++p) has_statics |= passes[p].static_sources != 0;
-  for (uint64_t base = uint64_t(blockIdx.x) * kFoldThreads; base < items; base += stride) {
+  for (uint64_t base = uint64_t(blockIdx.x) * threads; base < items; base += stride) {
     const uint64_t i = base + threadIdx.x;
     F128 weight{0, 0};
     uint64_t index = a.bytecode_rows;
@@ -440,16 +478,19 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
         }
       }
     }
-    const uint64_t* row = index < a.bytecode_rows ? a.program + index * kRowStride : nullptr;
-    const uint64_t row_digits = row != nullptr ? row[4] : 0;
-    const uint64_t flags = Statics && row != nullptr ? row[5] : 0;
+    const uint64_t* row = index < a.bytecode_rows ? a.program + index * kHotWords : nullptr;
+    const uint64_t row_digits = row != nullptr ? row[3] : 0;
+    const uint64_t flags = Statics && row != nullptr
+                               ? bjg::router_selector::row_flags(a.program, a.bytecode_rows, index)
+                               : 0;
     const bool valid = (live >> lane) & 1;
-    PackedDigits<Groups> digits{row_digits, {}};
+    PackedDigits<Groups> digits{row_digits, 0, {}};
     if constexpr (!Statics) {
-      if (valid) {
+      if (valid && a.column_count != 0) {
+        digits.indicators = a.rows[i * 4 + 1];
 #pragma unroll
         for (unsigned group = 0; group < Groups; ++group) {
-          digits.words[group] = pack_digits(a, columns, i, group * kDigitsPerWord);
+          digits.words[group] = pack_digits(a, columns, i, group * kDigitsPerWord, digits);
         }
       }
     }
@@ -529,7 +570,7 @@ __device__ __forceinline__ void fold_tiles(const RouterFoldArgs& a, F128Mul mul)
 }
 
 template <unsigned Groups>
-__global__ void __launch_bounds__(kFoldThreads)
+__global__ void __launch_bounds__(Groups == 0 ? kFoldThreads : kSegmentThreads)
     router_fold(const __grid_constant__ RouterFoldArgs a, F128Mul mul) {
   fold_tiles<Groups, Groups != 0>(a, mul);
 }
@@ -766,7 +807,9 @@ static void launch_cycle_fold(const RouterFoldArgs& args, cudaStream_t stream) {
   if (args.warp_only) {
     router_fold_warp<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args, bjg::multiplier());
   } else {
-    router_fold<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args, bjg::multiplier());
+    const unsigned tiles = unsigned((args.cycles + kSegmentThreads - 1) / kSegmentThreads);
+    const unsigned blocks = args.blocks < tiles ? args.blocks : tiles;
+    router_fold<Groups><<<blocks, kSegmentThreads, 0, stream>>>(args, bjg::multiplier());
   }
 }
 
@@ -825,5 +868,31 @@ extern "C" int bjg_router_slots_gather_round(const RouterGatherRound* args, void
 
 extern "C" int bjg_router_slots_gather_exit(const RouterGatherExit* args, void* stream) {
   router_gather_exit<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, bjg::multiplier());
+  return int(cudaGetLastError());
+}
+
+namespace {
+
+__global__ void router_weights(const F128* columns, unsigned column_bits, unsigned routes,
+                               const uint32_t* route, F128* weights) {
+  const unsigned count = 1u << column_bits;
+  for (uint64_t i = blockIdx.x * blockDim.x + threadIdx.x; i < routes;
+       i += uint64_t(gridDim.x) * blockDim.x) {
+    const unsigned pair = route[i];
+    scatter(weights, pair >> column_bits, columns[pair & (count - 1)]);
+  }
+}
+
+}  // namespace
+
+extern "C" int bjg_router_slots_weights(const F128* columns, uint32_t column_bits, uint32_t routes,
+                                        const uint32_t* route, F128* weights, uint64_t fields,
+                                        void* stream) {
+  if (column_bits >= 32) return int(cudaErrorInvalidValue);
+  const cudaStream_t s = cudaStream_t(stream);
+  const cudaError_t cleared = cudaMemsetAsync(weights, 0, fields * sizeof(F128), s);
+  if (cleared != cudaSuccess || routes == 0) return int(cleared);
+  router_weights<<<bjg::grid_for(routes), bjg::kBlockThreads, 0, s>>>(columns, column_bits, routes,
+                                                                    route, weights);
   return int(cudaGetLastError());
 }

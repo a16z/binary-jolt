@@ -17,12 +17,11 @@ mod tests;
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::{Mutex, MutexGuard};
 
 use crate::device::StaticInput;
-pub use program::{route_weights, FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 use program::{shards, Addresses, RouteWeights, MAX_TRACE_WORDS};
 pub(crate) use program::{FoldArgs, SelectorProgram};
+pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 
 use binary_jolt_kernels::memory::ports::RamPortEvents;
 use binary_jolt_kernels::router::shape::RouterShape;
@@ -171,6 +170,7 @@ struct ShapeAt {
 /// with each shape's occupied slots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RouterSlotsPlan {
+    route_fields: usize,
     slots: usize,
     occupied: Vec<Vec<usize>>,
     steps: Vec<(usize, SlotsStep)>,
@@ -342,6 +342,7 @@ impl RouterSlotsPlan {
             && (prefix_members != 0) == restart;
         complete
             .then_some(Self {
+                route_fields: RouteWeights::fields(shapes),
                 slots,
                 occupied,
                 steps,
@@ -440,7 +441,7 @@ pub(crate) struct RouterSlotsTables<'a> {
     pub(crate) fold: &'a DeviceTable<F128>,
     /// [`RouterSlotsPlan::half_fields`] fields.
     pub(crate) fold_half: &'a DeviceTable<F128>,
-    /// [`route_weights`], laid out as `fold`.
+    /// Route weights, laid out as `fold`.
     pub(crate) weight: &'a DeviceTable<F128>,
     /// [`RouterSlotsPlan::half_fields`] fields.
     pub(crate) weight_half: &'a DeviceTable<F128>,
@@ -482,10 +483,20 @@ impl<'a> RouterSlotsTables<'a> {
     }
 }
 
+/// The point and output columns occupy the partials until the first clear.
+/// The packed routes are a suffix of the immutable program.
+pub(crate) struct FoldLaunch {
+    args: FoldArgs,
+    weight: Handle,
+    column_bits: u32,
+    routes: u32,
+    route: *const c_void,
+}
+
 /// One kernel launch of the batch.
 #[derive(Clone, Copy)]
 pub(crate) enum Launch<'a> {
-    Fold(&'a FoldArgs),
+    Fold(&'a FoldLaunch),
     Round(&'a RoundArgs),
     Terminal(&'a TerminalArgs),
 }
@@ -522,7 +533,7 @@ impl Kernels for Cuda {
 pub(crate) struct SlotsCore<'a, T> {
     plan: &'a RouterSlotsPlan,
     tables: SlotsRegions<T>,
-    fold: Option<FoldArgs>,
+    fold: Option<FoldLaunch>,
 }
 
 trait LiveSlots {
@@ -562,7 +573,8 @@ impl<'a, T: Table> SlotsCore<'a, T> {
     /// runs inside the schedule's submission, after its uploads. Refuses a
     /// fold whose output or counter is not this core's fold table and scratch
     /// counter, or whose fields differ from the plan's.
-    pub(crate) fn with_fold(self, fold: FoldArgs) -> Result<Self, ScheduleError> {
+    pub(crate) fn with_fold(self, launch: FoldLaunch) -> Result<Self, ScheduleError> {
+        let fold = &launch.args;
         let (table, scratch) = (self.tables.fold.region(), self.tables.scratch.region());
         let scratch = ptr::without_provenance::<c_void>(scratch.address);
         let bound = fold.fold.addr() == table.address
@@ -570,7 +582,7 @@ impl<'a, T: Table> SlotsCore<'a, T> {
             && fold.fold_fields == self.plan.fold_fields() as u64;
         bound
             .then_some(Self {
-                fold: Some(fold),
+                fold: Some(launch),
                 ..self
             })
             .ok_or(ScheduleError::at(0, Failure::TableShape))
@@ -973,10 +985,8 @@ impl CrossingMaps {
     }
 }
 
-/// The device `router.slots` producer. Either its fold (see
-/// [`RouterSlots::with_fold`]) or the caller must write the folds into
-/// [`RouterSlotsTables::fold`], and the caller must upload [`route_weights`]
-/// into [`RouterSlotsTables::weight`], before round 0.
+/// The device `router.slots` producer. The fold builds both the fold and
+/// weight tables on the same stream before round 0.
 pub(crate) struct RouterSlots<'a> {
     core: SlotsCore<'a, &'a DeviceTable<F128>>,
     inputs: Vec<&'a DeviceTable<F128>>,
@@ -1001,10 +1011,11 @@ impl<'a> RouterSlots<'a> {
     /// The producer that folds with `args` on round 0's stream first. The
     /// schedule leases `inputs` with the run's tables, so the fold waits for
     /// their uploads.
-    pub(crate) fn with_fold(
+    fn with_fold(
         self,
         inputs: FoldInputs<'a>,
         args: FoldArgs,
+        weights: &RouteWeights,
     ) -> Result<Self, ScheduleError> {
         let fields = FoldProgram::partial_fields(
             args.cycles as usize,
@@ -1021,12 +1032,25 @@ impl<'a> RouterSlots<'a> {
         if fields != Some(inputs.partials.len())
             || args.shards as usize != shards(args.cycles as usize)
             || args.partials != inputs.partials.device()
+            || args.eq != inputs.eq.device()
+            || inputs.eq.len() != FoldProgram::equality_len(args.cycles as usize)
+            || inputs.eq.is_read_only()
             || inputs.partials.region().read_only
             || !disjoint(regions)
         {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        let core = self.core.with_fold(args)?;
+        let weight = self.core.tables.weight.device_mut();
+        let core = self.core.with_fold(FoldLaunch {
+            args,
+            weight,
+            column_bits: weights.column_bits,
+            routes: weights.count,
+            route: inputs
+                .program
+                .device()
+                .wrapping_byte_add(weights.offset * size_of::<F128>()),
+        })?;
         let mut leased = self.inputs;
         leased.extend(fold_inputs);
         Ok(Self {
@@ -1090,8 +1114,7 @@ impl Producer for RouterSlots<'_> {
     }
 }
 
-/// The tables of the fold besides the run's: the [`FoldProgram::fields`] and
-/// the [`FoldProgram::equality`] of `r_1`.
+/// Immutable program, split equality table of `r_1` and accumulation scratch.
 #[derive(Clone, Copy)]
 pub(crate) struct FoldInputs<'a> {
     pub(crate) program: &'a DeviceTable<F128>,
@@ -1224,7 +1247,6 @@ pub struct RouterSlotsProgram {
     shapes: Vec<RouterShape>,
     program_fields: usize,
     layout: RouterSlotsLayout,
-    weights: Mutex<RouteWeights>,
     gathers: Option<GatherLayout>,
     lowered: SchedulePlan,
     log_t: usize,
@@ -1292,7 +1314,6 @@ impl RouterSlotsProgram {
             Ok::<_, ScheduleError>((layout, gathers, lowered))
         })?;
         Ok(Self {
-            weights: Mutex::new(RouteWeights::new(shapes, plan.fold_fields())),
             plan,
             shapes: shapes.to_vec(),
             program_fields,
@@ -1301,12 +1322,6 @@ impl RouterSlotsProgram {
             lowered,
             log_t,
         })
-    }
-
-    fn weights(&self, output: &[F128]) -> Option<MutexGuard<'_, RouteWeights>> {
-        let mut weights = lock(&self.weights);
-        weights.fill(&self.shapes, output)?;
-        Some(weights)
     }
 
     /// The schedule this program runs.
@@ -1367,7 +1382,7 @@ impl RouterSlotsProgram {
         }
         let [.., id] = self.layout.tables;
         let table = match &rows.stream {
-            Some(cache) => cache.fields(ctx, id, program.fields_len(), program.packed_fields())?,
+            Some(_) => ctx.router_program(id, program.packed_fields())?,
             None => DeviceTable::from_host(ctx, id, program.packed_fields())?,
         };
         Ok(StagedFold { program, table })
@@ -1422,10 +1437,10 @@ impl RouterSlotsProgram {
                 op: "a proof context of another plan",
             });
         }
-        let weights = tracing::info_span!("rv64i.router.slots.weights")
-            .in_scope(|| self.weights(call.output_weights))
-            .filter(|_| call.r_1.len() == self.log_t)
-            .ok_or_else(shape_error)?;
+        let weights = &fold_program.weights;
+        if call.r_1.len() != self.log_t || call.output_weights.len() != 1 << weights.column_bits {
+            return Err(shape_error());
+        }
         let cycles = 1_usize << self.log_t;
         let trace = resident.addresses(ctx, fold_program, cycles)?;
         let partial_fields = FoldProgram::partial_fields(
@@ -1434,6 +1449,9 @@ impl RouterSlotsProgram {
             fold_program.bytecode_rows(),
         )
         .ok_or_else(shape_error)?;
+        if self.log_t + call.output_weights.len() > partial_fields {
+            return Err(shape_error());
+        }
         let uploaded = {
             let _span = tracing::info_span!("cuda.router.slots.upload").entered();
             let gathers = match (self.gathers.as_ref().zip(self.plan.prefix), prefix) {
@@ -1448,17 +1466,15 @@ impl RouterSlotsProgram {
             let tables = [
                 ctx.reserve(fold_id, fields)?,
                 ctx.reserve(fold_half, half)?,
-                {
-                    let table = DeviceTable::from_host(ctx, weight, &weights.fields)?;
-                    drop(weights);
-                    table
-                },
+                ctx.reserve(weight, fields)?,
                 ctx.reserve(weight_half, half)?,
                 ctx.reserve(scratch, SCRATCH_FIELDS)?,
-                DeviceTable::from_host(ctx, eq, &FoldProgram::equality(call.r_1))?,
+                ctx.reserve(eq, FoldProgram::equality_len(cycles))?,
                 program,
             ];
             let partials = ctx.reserve(self.layout.partials, partial_fields)?;
+            ctx.write_host(&partials, call.r_1)?;
+            ctx.write_host_at(&partials, self.log_t, call.output_weights)?;
             (prepared, tables, partials, gathers)
         };
         let (
@@ -1497,7 +1513,7 @@ impl RouterSlotsProgram {
             partials: &partials,
         };
         let producer = RouterSlots::new(&self.plan, tables)?
-            .with_fold(inputs, args)?
+            .with_fold(inputs, args, weights)?
             .with_gathers(gathers.as_ref())
             .with_crossings(crossings);
         let result = tracing::info_span!("cuda.router.slots.schedule").in_scope(|| {
@@ -1625,9 +1641,9 @@ impl RouterSlotsLayout {
             FoldProgram::equality_len(cycles),
             program,
         ];
-        let partial_fields =
-            FoldProgram::partial_fields(cycles, plan.fold_fields(), FoldProgram::max_rows(program))
-                .ok_or(PlanError::Overflow)?;
+        let rows = FoldProgram::max_rows(program, plan.route_fields).ok_or(PlanError::Overflow)?;
+        let partial_fields = FoldProgram::partial_fields(cycles, plan.fold_fields(), rows)
+            .ok_or(PlanError::Overflow)?;
         let (tables, partials, bytes) = shape.declaring(|shape| {
             let tables = lens
                 .iter()
@@ -1666,12 +1682,25 @@ impl RouterSlotsLayout {
 
 mod ffi {
     use super::{
-        FoldArgs, GatherExit, GatherRound, Handle, RoundArgs, Status, TerminalArgs, SUCCESS,
+        c_void, FoldArgs, FoldLaunch, GatherExit, GatherRound, Handle, RoundArgs, Status,
+        TerminalArgs, F128, SUCCESS,
     };
+    use crate::device::ffi::{bjg_eq_tables, EqJob};
 
     mod raw {
-        use super::{FoldArgs, GatherExit, GatherRound, Handle, RoundArgs, Status, TerminalArgs};
+        use super::{
+            c_void, FoldArgs, GatherExit, GatherRound, Handle, RoundArgs, Status, TerminalArgs,
+        };
         extern "C" {
+            pub(super) fn bjg_router_slots_weights(
+                columns: *const c_void,
+                column_bits: u32,
+                routes: u32,
+                route: *const c_void,
+                weight: Handle,
+                fields: u64,
+                stream: Handle,
+            ) -> Status;
             pub(super) fn bjg_router_slots_fold(args: *const FoldArgs, stream: Handle) -> Status;
             pub(super) fn bjg_router_slots_fold_statics(
                 args: *const FoldArgs,
@@ -1699,7 +1728,50 @@ mod ffi {
 
     /// # Safety
     /// As for [`super::Kernels::launch`].
-    pub(super) unsafe fn fold(args: &FoldArgs, stream: Handle) -> Status {
+    pub(super) unsafe fn fold(launch: &FoldLaunch, stream: Handle) -> Status {
+        let args = &launch.args;
+        let bits = args.cycles.ilog2();
+        let lo = args.lo_bits;
+        let point = |start: u32| {
+            args.partials
+                .wrapping_byte_add(start as usize * size_of::<F128>())
+        };
+        let job = |start, vars, offset: usize| EqJob {
+            point: point(start),
+            vars,
+            len: 1u64 << vars,
+            scale: std::ptr::null(),
+            scale_lo: 1,
+            scale_hi: 0,
+            out: args
+                .eq
+                .wrapping_byte_add(offset * size_of::<F128>())
+                .cast_mut(),
+        };
+        let jobs = [job(0, lo, 0), job(lo, bits - lo, 1 << lo)];
+        // SAFETY: run_on staged the point at the start of partials. The two
+        // disjoint outputs cover the checked split equality table exactly.
+        let status = unsafe { bjg_eq_tables(jobs.as_ptr(), 2, stream) };
+        if status != SUCCESS {
+            return status;
+        }
+        crate::device::telemetry::called("bjg_router_slots_weights");
+        // SAFETY: the leased program contains all checked route indices.
+        // The fold clears the staged columns later on this stream.
+        let status = unsafe {
+            raw::bjg_router_slots_weights(
+                point(bits),
+                launch.column_bits,
+                launch.routes,
+                launch.route,
+                launch.weight,
+                args.fold_fields,
+                stream,
+            )
+        };
+        if status != SUCCESS {
+            return status;
+        }
         crate::device::telemetry::called("bjg_router_slots_fold");
         // SAFETY: forwarded from the caller.
         let status = unsafe { raw::bjg_router_slots_fold(args, stream) };

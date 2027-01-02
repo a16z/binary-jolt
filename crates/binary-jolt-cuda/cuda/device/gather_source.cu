@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cuda_runtime.h>
 #include "../f128.cuh"
+#include "router_slots/selector.cuh"
 
 namespace {
 
@@ -121,12 +122,11 @@ __device__ __forceinline__ bjc::F128 weight(const GatherPrefixBitSumsArgs& a, un
   return w;
 }
 
-// FoldProgram rows carry the immediate at word zero and instruction flags at word five.
 __device__ __forceinline__ uint64_t fetch_word(const GatherPrefixBitSumsArgs& a, uint32_t c) {
   const uint32_t idx = a.index[c];
   if (idx < a.bytecode_len) {
-    const uint64_t* row = a.program + uint64_t(idx) * 6;
-    const uint64_t flags = row[5];
+    const uint64_t* row = a.program + uint64_t(idx) * bjg::router_selector::kHotWords;
+    const uint64_t flags = bjg::router_selector::row_flags(a.program, a.bytecode_len, idx);
     if ((flags & 2) != 0) return a.param0 == 0 ? row[0] : (flags >> a.param0) & 1;
   }
   atomicOr(a.fault, 1u);

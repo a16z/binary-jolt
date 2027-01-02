@@ -7,7 +7,7 @@ use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use std::ffi::c_int;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use binary_jolt_arith::{Bytecode, BytecodeRow, Layout};
 use binary_jolt_kernels::router::{
@@ -455,7 +455,6 @@ pub(crate) struct CyclesLayout {
     terminals: NativeTerminals,
     job: RouterCyclesLayout,
     pub(crate) program: Arc<ResidentProgram>,
-    straddle_codes: OnceLock<Vec<F128>>,
     pub(super) binary: bool,
     hosted: Vec<(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
 }
@@ -463,13 +462,7 @@ pub(crate) struct CyclesLayout {
 impl CyclesLayout {
     pub(super) fn prepare_codes(&self) {
         if self.terminals.has_straddle() {
-            let _ = self.straddle_codes.get_or_init(|| {
-                let _span = tracing::info_span!("cuda.router_cycles.straddle_codes").entered();
-                HostedCyclesProgram::straddle_codes(
-                    self.origin.layout.configuration(),
-                    self.program.rows(),
-                )
-            });
+            let _ = self.program.straddle_codes();
         }
     }
 
@@ -574,7 +567,6 @@ impl CyclesLayout {
             terminals,
             job,
             program,
-            straddle_codes: OnceLock::new(),
             binary: !families.binary().is_empty(),
             hosted,
         })
@@ -809,15 +801,12 @@ fn admit_attached_link<'a>(
     spec: AttachedLinkSpec,
     links: Option<&'a CycleLinkSpec<'a>>,
     log_t: usize,
-    layout: &Layout,
-    rows: &'a [BytecodeRow],
+    program: &'a ResidentProgram,
     target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
-    codes: Option<&'a [F128]>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let links = links.ok_or_else(shape_error)?;
     let group = links.ranked(spec.group_key).ok_or_else(shape_error)?;
-    let program =
-        HostedCyclesProgram::from_ranked_link(log_t, (layout, rows), links.r_bit(), group, codes)?;
+    let program = HostedCyclesProgram::from_ranked_link(log_t, program, links.r_bit(), group)?;
     Ok(target
         .is_some_and(|(capacity, arena)| {
             capacity.resident_wire_fields == 0
@@ -1116,15 +1105,7 @@ impl CyclesLayout {
                         && member.degrees().len() == log_t
                         && member.degrees().iter().all(|degree| *degree <= DEGREE) =>
                 {
-                    match admit_attached_link(
-                        spec,
-                        links,
-                        log_t,
-                        &self.origin.layout,
-                        self.program.rows(),
-                        target,
-                        self.straddle_codes.get().map(Vec::as_slice),
-                    )? {
+                    match admit_attached_link(spec, links, log_t, &self.program, target)? {
                         Some(program) => admitted.push(AdmittedCycleMember::Native(program, arena)),
                         None if has_resident => {
                             return Err(ScheduleError::Unsupported {

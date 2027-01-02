@@ -3,7 +3,8 @@
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
-use std::{ffi::c_void, mem};
+use std::ffi::c_void;
+use std::sync::Arc;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
 use binary_jolt_arith::{KindSelector, Variant};
@@ -17,7 +18,6 @@ use jolt_field::F128;
 use rayon::prelude::*;
 use thiserror::Error;
 
-use super::super::outer::equality;
 use super::SHAPES;
 use crate::device::expand::{bytecode_words, TraceOrigin};
 
@@ -28,14 +28,14 @@ pub const MAX_SOURCES: usize = 16;
 /// The five shapes, then the `Exit` share of the Branch selector.
 pub(crate) const PASSES: usize = SHAPES + 1;
 pub(crate) const MAX_TRACE_WORDS: usize = 8;
-const ROW_STRIDE: usize = 6;
+const ROW_BYTES: usize = 5 * size_of::<u64>() + 1;
 pub(super) const ROW_DIGITS: usize = 8;
 const BYTECODE_WORDS: usize = 4;
 const SOURCE_BITS: usize = 6;
 const FACTORS: usize = 3;
 /// Columns of one committed sheet, `kSheetColumns` in the CUDA file.
 const SHEET_COLUMNS: usize = 256;
-/// Threads per fold block and the fold grid's cap, as in the CUDA file.
+/// Base tile for shard sizing. Segmented blocks combine two such tiles.
 const FOLD_THREADS: usize = 256;
 const FOLD_BLOCKS: usize = 2048;
 const MAX_SHARDS: usize = 16;
@@ -55,7 +55,7 @@ const fn rule(kind: u32, payload: usize) -> u32 {
     kind << 24 | payload as u32
 }
 
-/// A layout or source the device fold does not read, so the CPU fold stays.
+/// A layout or source the device fold cannot read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[error("the device router fold does not support {0}")]
 pub struct Unsupported(pub &'static str);
@@ -149,9 +149,10 @@ pub(super) fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
 /// the ordered shapes that generated its passes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldProgram {
+    pub(super) weights: RouteWeights,
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
-    fields: Vec<F128>,
+    fields: Arc<Vec<F128>>,
     luts: usize,
     indices: usize,
     rows: usize,
@@ -167,13 +168,11 @@ pub struct FoldProgram {
 
 // The fold reads the exit bit. Prefix gathers use the same row for validity,
 // branch, advice and the immediate, even on a zero-weight record.
-pub(super) fn fold_row(row: &BytecodeRow, digits: u64) -> [u64; ROW_STRIDE] {
-    let [imm, next, target, pc] = bytecode_words(row);
-    let flags = u64::from(exit_code(row))
-        | (u64::from(row.variant.is_some()) << 1)
-        | (u64::from(row.variant.is_some_and(|v| v.branch().is_some())) << 2)
-        | (u64::from(row.variant == Some(Variant::ADVICE)) << 3);
-    [imm, next, target, pc, digits, flags]
+fn instruction_flags(row: &BytecodeRow) -> u8 {
+    exit_code(row)
+        | (u8::from(row.variant.is_some()) << 1)
+        | (u8::from(row.variant.is_some_and(|v| v.branch().is_some())) << 2)
+        | (u8::from(row.variant == Some(Variant::ADVICE)) << 3)
 }
 
 impl FoldProgram {
@@ -231,40 +230,56 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
-        let pack = |pair: &[u64]| {
-            let high = pair.get(1).copied().unwrap_or(0);
-            F128::from_raw(u128::from(pair[0]) | u128::from(high) << 64)
-        };
-        let luts = bytecode.len() * ROW_STRIDE;
+        let rows = bytecode.len();
+        let luts = (rows * ROW_BYTES).div_ceil(8);
         let indices = luts + builder.luts.len();
-        let mut fields = vec![F128::default(); luts / 2];
+        let words = indices + builder.indices.len().div_ceil(2);
+        let mut fields = Vec::with_capacity(words.div_ceil(2) + RouteWeights::fields(shapes));
+        fields.resize(2 * rows, F128::default());
+        let mut tail = Vec::with_capacity(words - 4 * rows);
+        tail.resize(luts - 4 * rows, 0_u64);
+        let (pcs, flags) = tail.split_at_mut(rows);
+        let pair = |lo: u64, hi: u64| F128::from_raw(u128::from(lo) | u128::from(hi) << 64);
+        // Each group owns one flag word, including the zero padding of the last group.
         fields
-            .par_chunks_exact_mut(ROW_STRIDE / 2)
-            .zip(bytecode.par_iter())
+            .par_chunks_mut(16)
+            .zip_eq(pcs.par_chunks_mut(8))
+            .zip_eq(flags.par_iter_mut())
+            .zip_eq(bytecode.par_chunks(8))
             .enumerate()
-            .with_min_len(2048)
-            .try_for_each(|(index, (out, row))| {
-                let row_words = fold_row(row, builder.row_digits(row, index)?);
-                let foreign = builder.source.is_some_and(|source| {
-                    row_words[..BYTECODE_WORDS]
-                        .iter()
-                        .enumerate()
-                        .any(|(word, &value)| source.bytecode_word(word, index) != value)
-                });
-                if foreign {
-                    return Err(Unsupported("a bytecode word that differs from the source"));
-                }
-                for (field, pair) in out.iter_mut().zip(row_words.as_chunks::<2>().0) {
-                    *field = pack(pair);
+            .with_min_len(2048 / 8)
+            .try_for_each(|(group, (((out, pc), flag), chunk))| {
+                for (lane, row) in chunk.iter().enumerate() {
+                    let index = group * 8 + lane;
+                    let row_words = bytecode_words(row);
+                    let foreign = builder.source.is_some_and(|source| {
+                        row_words
+                            .iter()
+                            .enumerate()
+                            .any(|(word, &value)| source.bytecode_word(word, index) != value)
+                    });
+                    if foreign {
+                        return Err(Unsupported("a bytecode word that differs from the source"));
+                    }
+                    let digits = builder.row_digits(row, index)?;
+                    let [imm, fall_through, target, address] = row_words;
+                    out[2 * lane] = pair(imm, fall_through);
+                    out[2 * lane + 1] = pair(target, digits);
+                    pc[lane] = address;
+                    *flag |= u64::from(instruction_flags(row)) << (8 * lane);
                 }
                 Ok(())
             })?;
-        let mut tail = mem::take(&mut builder.luts);
-        tail.extend(builder.indices.chunks(2).map(|pair| {
-            let high = pair.get(1).copied().unwrap_or(0);
-            u64::from(pair[0]) | u64::from(high) << 32
+        tail.append(&mut builder.luts);
+        tail.extend(builder.indices.chunks(2).map(|chunk| {
+            let high = chunk.get(1).copied().unwrap_or(0);
+            u64::from(chunk[0]) | u64::from(high) << 32
         }));
-        fields.extend(tail.chunks(2).map(pack));
+        fields.extend(
+            tail.chunks(2)
+                .map(|chunk| pair(chunk[0], chunk.get(1).copied().unwrap_or(0))),
+        );
+        let weights = RouteWeights::append(&mut fields, shapes, &passes, &builder.indices)?;
         let variant = &shapes[Router::Variant.index()];
         let mut crossing_src = [0u32; 2];
         for (slot, source) in crossing_src.iter_mut().zip(VARIANT_COUNT_SOURCES) {
@@ -284,9 +299,10 @@ impl FoldProgram {
         }
         let sheets = builder.sheets();
         Ok(Self {
+            weights,
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
-            fields,
+            fields: Arc::new(fields),
             luts,
             indices,
             rows: bytecode.len(),
@@ -320,10 +336,10 @@ impl FoldProgram {
 
     /// The program table's contents: its words, two to a field, low first.
     pub fn fields(&self) -> Vec<F128> {
-        self.fields.clone()
+        self.fields.to_vec()
     }
 
-    pub(super) fn packed_fields(&self) -> &[F128] {
+    pub(super) fn packed_fields(&self) -> &Arc<Vec<F128>> {
         &self.fields
     }
 
@@ -342,26 +358,17 @@ impl FoldProgram {
         self.trace_words
     }
 
-    /// The fold's split equality table of `r_1`: `eq` of its low half of
-    /// coordinates, then of its high half, so cycle `j` weighs
-    /// `lo[j mod 2^lo] hi[j >> lo]`.
-    pub fn equality(r_1: &[F128]) -> Vec<F128> {
-        let (lo, hi) = r_1.split_at(r_1.len() / 2);
-        let mut table = equality(lo);
-        table.extend(equality(hi));
-        table
-    }
-
-    /// The length of [`Self::equality`] at `cycles` cycles.
+    /// Combined length of the low and high equality tables at `cycles` cycles.
     pub fn equality_len(cycles: usize) -> usize {
         let bits = cycles.max(1).ilog2();
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// The program starts with three fields per bytecode row. The extra
-    /// bucket represents all indices outside that table.
-    pub(super) fn max_rows(program_fields: usize) -> usize {
-        program_fields / (ROW_STRIDE / 2)
+    /// Each row has four hot words, one PC and one flag byte. Exclude
+    /// the route suffix before bounding the number of row buckets per shard.
+    pub(super) fn max_rows(program_fields: usize, route_fields: usize) -> Option<usize> {
+        let fields = program_fields.checked_sub(route_fields)?;
+        Some(fields.checked_mul(size_of::<F128>())? / ROW_BYTES)
     }
 
     pub(super) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
@@ -461,64 +468,70 @@ impl SelectorProgram {
     }
 }
 
-/// Each shape's route weights, scattered over its fold entries as
-/// `RouterShortCore::with_output_weights` scatters them, in shape order.
-/// Returns `None` unless `output_weights` holds exactly `2^log_outputs`
-/// weights for every shape, as `RouterShortCore` requires.
-pub fn route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Option<Vec<F128>> {
-    let mut weights = RouteWeights::default();
-    weights.fill(shapes, output_weights)?;
-    Some(weights.fields)
-}
-
-#[derive(Debug, Default)]
+/// Each route uses one u32, with the output column below the global fold
+/// index. Different columns can contribute to the same fold entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RouteWeights {
-    pub(super) fields: Vec<F128>,
-    offsets: Vec<usize>,
+    pub(super) offset: usize,
+    pub(super) count: u32,
+    pub(super) column_bits: u32,
 }
 
 impl RouteWeights {
-    pub(super) fn new(shapes: &[RouterShape], fields: usize) -> Self {
-        let scratch = shapes
+    pub(super) fn fields(shapes: &[RouterShape]) -> usize {
+        shapes
             .iter()
-            .map(|shape| shape.sources().len() + shape.selectors())
-            .max()
-            .unwrap_or_default();
-        Self {
-            fields: vec![F128::default(); fields],
-            offsets: Vec::with_capacity(scratch),
-        }
+            .map(|shape| shape.route().len())
+            .sum::<usize>()
+            .div_ceil(4)
     }
 
-    pub(super) fn fill(&mut self, shapes: &[RouterShape], output_weights: &[F128]) -> Option<()> {
-        let mut fields = 0usize;
-        for shape in shapes {
-            if 1_usize.checked_shl(shape.log_outputs() as u32) != Some(output_weights.len()) {
-                return None;
-            }
-            fields = fields.checked_add(shape.fold_len())?;
+    fn append(
+        packed: &mut Vec<F128>,
+        shapes: &[RouterShape],
+        passes: &[Pass],
+        indices: &[u32],
+    ) -> Result<Self, Unsupported> {
+        let invalid = Unsupported("a router weight outside the packed route");
+        let bits = shapes[0].log_outputs();
+        if bits >= u32::BITS as usize || shapes.iter().any(|s| s.log_outputs() != bits) {
+            return Err(invalid);
         }
-        // Scatter adds to the destination, so only the allocation can survive a new draw.
-        self.fields.clear();
-        self.fields.resize(fields, F128::default());
-        let mut remaining = self.fields.as_mut_slice();
-        let offsets = &mut self.offsets;
-        for shape in shapes {
-            let table = remaining.split_off_mut(..shape.fold_len())?;
-            // The first six slots are always the source bit. The other two
-            // disjoint parts are the same offsets the device fold uses.
-            offsets.clear();
-            offsets.extend(word_offsets(shape));
-            offsets.extend(selector_offsets(shape));
-            let (words, selectors) = offsets.split_at(shape.sources().len());
+        let offset = packed.len();
+        let mut count = 0u32;
+        let mut field = 0u128;
+        let mut fold_end = 0;
+        for (shape, pass) in shapes.iter().zip(passes) {
+            fold_end += shape.fold_len();
             for entry in shape.route() {
-                let at = words[entry.source >> SOURCE_BITS]
-                    | selectors[entry.selector]
-                    | (entry.source & 0x3f);
-                table[at] += output_weights[entry.column];
+                // RouterShape validates the three axes. check_indices bounds
+                // the two slices, and the source offset includes the shape base.
+                let source = indices[pass.src_offset as usize + (entry.source >> SOURCE_BITS)];
+                let selector = indices[pass.sel_offset as usize + entry.selector];
+                let at = source
+                    .checked_add(selector)
+                    .and_then(|base| base.checked_add((entry.source & 63) as u32))
+                    .ok_or(invalid)?;
+                if at as usize >= fold_end || at > u32::MAX >> bits {
+                    return Err(invalid);
+                }
+                let route = (at << bits) | entry.column as u32;
+                field |= u128::from(route) << ((count % 4) * 32);
+                count = count.checked_add(1).ok_or(invalid)?;
+                if count.is_multiple_of(4) {
+                    packed.push(F128::from_raw(field));
+                    field = 0;
+                }
             }
         }
-        Some(())
+        if !count.is_multiple_of(4) {
+            packed.push(F128::from_raw(field));
+        }
+        Ok(Self {
+            offset,
+            count,
+            column_bits: bits as u32,
+        })
     }
 }
 

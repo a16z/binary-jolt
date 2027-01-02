@@ -73,6 +73,8 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use jolt_field::F128;
+
 use ffi::{
     cuda_device_get_attribute, cuda_device_get_stream_priority_range, cuda_event_create_with_flags,
     cuda_event_destroy, cuda_free, cuda_free_host, cuda_get_last_error, cuda_host_alloc,
@@ -279,6 +281,7 @@ pub(crate) struct DeviceInner {
     pub uploads: [UploadSlot; 2],
     upload_capacities: [usize; 2],
     pub whir_transfer_bytes: usize,
+    router_program: Mutex<Option<Arc<Vec<F128>>>>,
     pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
 }
 
@@ -563,6 +566,7 @@ impl Device {
         // SAFETY: select this device on the calling thread before touching allocations.
         setup("cudaSetDevice", unsafe { cuda_set_device(inner.ordinal) })?;
         if allow_grow && needed_arena > inner.arena_capacity {
+            *context::lock(&inner.router_program) = None;
             inner.invalidate_static_whir();
             let _span =
                 tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
@@ -604,6 +608,9 @@ impl Device {
                 slot.host = unsafe { alloc_upload_slot(needed)? };
                 inner.upload_capacities[index] = needed;
             }
+        }
+        if inner.plan.router_span() != plan.router_span() {
+            *context::lock(&inner.router_program) = None;
         }
         inner.reconcile_static_whir(&plan);
         inner.plan = plan;
@@ -699,6 +706,7 @@ impl DeviceInner {
             uploads: [UploadSlot::default(), UploadSlot::default()],
             upload_capacities: [0, 0],
             whir_transfer_bytes,
+            router_program: Mutex::new(None),
             static_whir: Mutex::new(None),
         }
     }
