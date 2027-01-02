@@ -183,7 +183,7 @@ registers `RamPre` and `RamPost`, then `Advice` and `Imm`. M and the crossings a
 `crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::SOURCES`,
 `crates/binary-jolt-verifier/src/bitz/bridge/gf.rs::ZBC_SOURCES`,
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage/gf.rs::RegisteredProduct::register`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def sources : ProviderKind → List CycleSource
   | .gf => [.native .rs1, .native .rs2, .native .rdPre, .native .rdOut, .native .advice,
       .native .imm, .high 0, .high 1, .high 2]

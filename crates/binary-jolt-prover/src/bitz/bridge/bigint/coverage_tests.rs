@@ -20,8 +20,10 @@ use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::Admission;
 use binary_jolt_verifier::admission::DescriptorPolicy;
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
+use binary_jolt_verifier::bitz::bridge::bigint::{
+    membership_points, BigintCycleValues, RegisteredBigint,
+};
 use binary_jolt_verifier::bitz::bridge::bigint::{record_phase, registration_phase};
-use binary_jolt_verifier::bitz::bridge::bigint::{BigintCycleValues, RegisteredBigint};
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -192,8 +194,14 @@ impl Emitted {
         let mut transcript = recorded_fixture(b"rf-e2-pr21-coverage");
         let leaves = NormalizedLeaves::default();
         let mut vectors = VectorProver::for_statement(checked.phase_plan().unwrap());
-        let mut run =
-            Run::register(families, &records, &leaves, (&mut transcript, &mut vectors)).unwrap();
+        let mut run = Run::register(
+            families,
+            &records,
+            &leaves,
+            (&mut transcript, &mut vectors),
+            None,
+        )
+        .unwrap();
         let WitnessTraceRef::Narrow(trace) = witness.trace() else {
             panic!("the fixture trace fits 64-bit digits");
         };
@@ -258,8 +266,9 @@ impl Emitted {
         ])
         .unwrap();
         let mut vectors = VectorProver::for_statement(phases.planned_phases());
+        let taus = membership_points(placement, (&mut t, &mut vectors))?;
         let registered =
-            RegisteredBigint::register(&ClearDomain, placement, &[], (&mut t, &mut vectors))?;
+            RegisteredBigint::with_masses(&ClearDomain, placement, &[], (taus, None), &mut t)?;
         registered.prepare(
             &ClearDomain,
             placement,

@@ -21,7 +21,7 @@ What this file does not show: that the source words are what Rust opens. The adv
 cells of the configured table, which the advice opening checks
 (`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:99-171`, `advice_claims_with_plan`). The
 RAM words are the RAM state at the call's port accesses, which the RAM gather of each side checks
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses`).
 
 Scope: the claims here are those of the plan's Xbigint front, for the Xbigint sources alone.
 `JointClaims.lean` carries them to the joint front, whose M classes read the M records of the
@@ -234,7 +234,7 @@ source words of the configured table that the oracles hold, and every auxiliary 
 the committed payload, the claims are in `exponentClaimsLanguage`. This is
 `planClaims_of_endpoints` with its placement premise discharged at the base.
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:644-686` (`bigint_original`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:345-359` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:345-359` (`RegisteredBigint::with_masses`) -/
 theorem planSourceBase_claims_of_endpoints
     {region : Finset (planBase capacities counts widenMask logRows
       (planSourceRead mRead sources)).Index}

@@ -124,7 +124,7 @@ variable (records : BigintRecords)
 
 /-- The registration: the `BigintRegistration` phase with one record point per class. After the
 phase separator, the plain gather coefficients follow, one per endpoint and two per class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def registrationEvents : List Event :=
   draw .bigintRegistration (.phase 1)
       (records.classes.zipIdx.flatMap fun (bigint, relation) =>

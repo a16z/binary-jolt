@@ -1,5 +1,4 @@
-//! Move-only registration state machine coordinating Xbigint with shared T/K ticks and
-//! standalone execution.
+//! Bind Xbigint registration to the observed transcript and device generation.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -9,14 +8,13 @@ use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
-    class_draws, log_class_records, registration_phase, RegisteredBigint,
+    class_draws, log_class_records, membership_points, registration_phase, RegisteredBigint,
 };
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::leaves::BigintNativeEndpoint;
 use binary_jolt_verifier::grinding::VectorChallenges;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
-use jolt_field::F128;
-use jolt_transcript::{ClearDomain, Transcript};
+use jolt_transcript::ClearDomain;
 
 use super::BigintScheduleError;
 use crate::device::DeviceTable;
@@ -26,11 +24,11 @@ static NEXT_TOKEN_ID: AtomicU64 = AtomicU64::new(1);
 /// Pre-bound execution route established before issuing any `CursorToken`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistrationRoute {
-    /// Shared BitZ/Keccak ticks: K6 split -> X (or empty skip) -> K7 RAM -> Outer.
+    /// Shared BitZ/Keccak ticks: the split precedes Xbigint registration.
     SharedKeccak { has_bigint: bool },
-    /// Standalone Keccak after X front: X (or empty skip) -> standalone K -> Outer.
+    /// Standalone Keccak follows the Xbigint front.
     StandaloneKeccak { has_bigint: bool },
-    /// No Keccak present: X (or empty skip) -> Outer.
+    /// No Keccak present.
     BigintOnly { has_bigint: bool },
 }
 
@@ -49,11 +47,9 @@ pub enum RegistrationPhase {
     AfterArithmeticNormalize,
     AfterKeccakSplit,
     AfterBigintRegistration,
-    AfterKeccakRamRegistration,
-    ReadyForOuter,
 }
 
-/// Cursor delta reported by a Keccak handoff callback (K6, K7, or standalone K).
+/// Cursor advance observed at the shared Keccak split.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct KeccakCursorAdvance {
     pub vector_draws: usize,
@@ -65,9 +61,7 @@ pub struct KeccakSplitReceipt {
     pub proof: ProofScope,
     pub cut: u64,
     pub generation: u64,
-    pub split_digest: [u8; 32],
     pub proof_range: Range<usize>,
-    pub vector_draws: usize,
     pub poisoned: bool,
 }
 
@@ -76,12 +70,6 @@ pub struct ClassDrawRange {
     pub ordinal: usize,
     pub start: usize,
     pub len: usize,
-}
-
-impl ClassDrawRange {
-    pub fn range(self) -> Range<usize> {
-        self.start..self.start + self.len
-    }
 }
 
 pub struct BigintRegistrationReceipt {
@@ -130,8 +118,7 @@ pub(crate) fn expected_draw_ranges(
     Ok((draw_ranges, cursor, membership_fields))
 }
 
-/// Move-only sole-writer token carried across K6 -> X -> K7 -> Outer (shared) or
-/// X -> K -> Outer (standalone). Never implements `Clone` or `Copy`.
+/// Single-use cursor at the start or end of Xbigint registration.
 #[derive(Debug)]
 pub struct CursorToken {
     token_id: u64,
@@ -143,56 +130,10 @@ pub struct CursorToken {
     duplex: EndState,
     vector_cursor: usize,
     proof_offset: usize,
-    keccak_split: Option<KeccakSplitReceipt>,
-    skipped_empty: bool,
     fault: Option<DeviceTable<u32>>,
 }
 
 impl CursorToken {
-    pub fn token_id(&self) -> u64 {
-        self.token_id
-    }
-
-    pub fn proof(&self) -> ProofScope {
-        self.proof
-    }
-
-    pub fn cut(&self) -> u64 {
-        self.cut
-    }
-
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    pub fn route(&self) -> RegistrationRoute {
-        self.route
-    }
-
-    pub fn phase(&self) -> RegistrationPhase {
-        self.phase
-    }
-
-    pub fn duplex(&self) -> &EndState {
-        &self.duplex
-    }
-
-    pub fn vector_cursor(&self) -> usize {
-        self.vector_cursor
-    }
-
-    pub fn proof_offset(&self) -> usize {
-        self.proof_offset
-    }
-
-    pub fn keccak_split(&self) -> Option<&KeccakSplitReceipt> {
-        self.keccak_split.as_ref()
-    }
-
-    pub fn skipped_empty(&self) -> bool {
-        self.skipped_empty
-    }
-
     fn check_fault(&self) -> Result<(), BigintScheduleError> {
         check_fault_table(self.fault.as_ref())
     }
@@ -211,7 +152,7 @@ fn check_fault_table(fault: Option<&DeviceTable<u32>>) -> Result<(), BigintSched
 
 /// Per-generation gate enforcing single consumption, pre-bound route, pre-bound placement
 /// and complete endpoint inventory (including `Omega` weights), exact scope/generation match,
-/// duplex continuity, and K6/X/K7 order.
+/// duplex continuity, and the required entry phase.
 #[derive(Debug)]
 pub struct RegistrationGate {
     proof: ProofScope,
@@ -260,10 +201,6 @@ impl RegistrationGate {
         })
     }
 
-    pub fn route(&self) -> RegistrationRoute {
-        self.route
-    }
-
     pub fn issue_after_normalize(
         &mut self,
         transcript: &BinaryJoltTranscript,
@@ -290,8 +227,6 @@ impl RegistrationGate {
             duplex,
             vector_cursor,
             proof_offset,
-            keccak_split: None,
-            skipped_empty: false,
             fault,
         })
     }
@@ -341,8 +276,6 @@ impl RegistrationGate {
             duplex,
             vector_cursor,
             proof_offset,
-            keccak_split: Some(split),
-            skipped_empty: false,
             fault,
         })
     }
@@ -391,64 +324,6 @@ impl RegistrationGate {
         Ok(next)
     }
 
-    /// K tail node 6: absorbs the Keccak split values into `transcript`
-    /// (`verifier/src/stages/link/keccak.rs:400-402`), enforces a strictly contiguous
-    /// proof range, and advances both proof and vector cursors before X registration.
-    pub fn accept_keccak_split(
-        &mut self,
-        mut token: CursorToken,
-        split: KeccakSplitReceipt,
-        split_values: &[F128],
-        transcript: &mut BinaryJoltTranscript,
-    ) -> Result<CursorToken, BigintScheduleError> {
-        if !matches!(self.route, RegistrationRoute::SharedKeccak { .. })
-            || token.phase != RegistrationPhase::AfterArithmeticNormalize
-        {
-            return Err(BigintScheduleError::InvalidTransition {
-                from: token.phase,
-                to: RegistrationPhase::AfterKeccakSplit,
-            });
-        }
-        if split.poisoned {
-            return Err(BigintScheduleError::PoisonedEndpoint {
-                reason: "keccak split receipt is poisoned",
-            });
-        }
-        if split.proof != self.proof || split.cut != self.cut || split.generation != self.generation
-        {
-            return Err(BigintScheduleError::GenerationMismatch);
-        }
-        // Contiguous proof range and checked vector cursor: validate both
-        // before consuming the token or mutating transcript state.
-        let expected_end = token
-            .proof_offset
-            .checked_add(split_values.len())
-            .ok_or(BigintScheduleError::Shape("K6 split proof range overflow"))?;
-        if split.proof_range.start != token.proof_offset || split.proof_range.end != expected_end {
-            return Err(BigintScheduleError::Shape(
-                "non-contiguous K6 split proof range",
-            ));
-        }
-        let next_vector_cursor = token
-            .vector_cursor
-            .checked_add(split.vector_draws)
-            .ok_or(BigintScheduleError::Shape("vector cursor overflow"))?;
-        self.consume_and_check(&token, transcript, "accept_keccak_split")?;
-        for value in split_values {
-            transcript.append(value);
-        }
-        token.proof_offset = expected_end;
-        token.vector_cursor = next_vector_cursor;
-        token.keccak_split = Some(split);
-        token.skipped_empty = false;
-        self.mint(
-            token,
-            RegistrationPhase::AfterKeccakSplit,
-            transcript,
-            "accept_keccak_split",
-        )
-    }
-
     /// X `BigintRegistration` node: requires `AfterKeccakSplit` on `SharedKeccak` routes
     /// and `AfterArithmeticNormalize` on non-shared routes. Verifies placement and endpoints
     /// match the pre-bound inventory before drawing.
@@ -495,13 +370,18 @@ impl RegistrationGate {
             .ok_or(BigintScheduleError::Shape("bigint proof offset overflow"))?;
         self.consume_and_check(&token, transcript, "register_bigint")?;
 
-        let registered =
-            RegisteredBigint::register(&ClearDomain, placement, endpoints, (transcript, vectors))?;
+        let taus = membership_points(placement, (&mut *transcript, &mut *vectors))?;
+        let registered = RegisteredBigint::with_masses(
+            &ClearDomain,
+            placement,
+            endpoints,
+            (taus, None),
+            transcript,
+        )?;
         let proof = token.proof;
         let generation = token.generation;
         token.vector_cursor = cursor;
         token.proof_offset = proof_end;
-        token.skipped_empty = false;
         let next = self.mint(
             token,
             RegistrationPhase::AfterBigintRegistration,
@@ -519,149 +399,6 @@ impl RegistrationGate {
                 generation,
             },
         ))
-    }
-
-    /// Direct handoff for configured-empty X: never touches the transcript or vector cursor.
-    pub fn skip_empty_bigint(
-        &mut self,
-        mut token: CursorToken,
-        placement: Option<&BigintPlacement>,
-        transcript: &BinaryJoltTranscript,
-    ) -> Result<CursorToken, BigintScheduleError> {
-        let expected_phase = match self.route {
-            RegistrationRoute::SharedKeccak { .. } => RegistrationPhase::AfterKeccakSplit,
-            RegistrationRoute::StandaloneKeccak { .. } | RegistrationRoute::BigintOnly { .. } => {
-                RegistrationPhase::AfterArithmeticNormalize
-            }
-        };
-        if token.phase != expected_phase {
-            return Err(BigintScheduleError::InvalidTransition {
-                from: token.phase,
-                to: RegistrationPhase::AfterBigintRegistration,
-            });
-        }
-        if self.route.has_bigint() || placement.is_some_and(|p| !p.classes().is_empty()) {
-            return Err(BigintScheduleError::NonEmptyPlacementSkip);
-        }
-        self.consume_and_check(&token, transcript, "skip_empty_bigint")?;
-        token.skipped_empty = true;
-        self.mint(
-            token,
-            RegistrationPhase::AfterBigintRegistration,
-            transcript,
-            "skip_empty_bigint",
-        )
-    }
-
-    /// Shared-ticks K node 7 (`RegisterRam`): requires `SharedKeccak` route, pending K6 split,
-    /// and completed X (or empty skip). Advances vector and proof cursors from callback.
-    pub fn hand_off_to_keccak_ram<R>(
-        &mut self,
-        mut token: CursorToken,
-        expected_split: &KeccakSplitReceipt,
-        transcript: &mut BinaryJoltTranscript,
-        register_k: impl FnOnce(
-            &mut BinaryJoltTranscript,
-        ) -> Result<(R, KeccakCursorAdvance), BigintScheduleError>,
-    ) -> Result<(CursorToken, R), BigintScheduleError> {
-        if !matches!(self.route, RegistrationRoute::SharedKeccak { .. })
-            || token.phase != RegistrationPhase::AfterBigintRegistration
-        {
-            return Err(BigintScheduleError::InvalidTransition {
-                from: token.phase,
-                to: RegistrationPhase::AfterKeccakRamRegistration,
-            });
-        }
-        let Some(recorded) = token.keccak_split.as_ref() else {
-            return Err(BigintScheduleError::MissingKeccakSplit);
-        };
-        if recorded != expected_split || expected_split.poisoned {
-            return Err(BigintScheduleError::PoisonedEndpoint {
-                reason: "keccak split receipt does not match K6 handoff",
-            });
-        }
-        self.consume_and_check(&token, transcript, "hand_off_to_keccak_ram")?;
-        let (out, advance) = register_k(transcript)?;
-        token.vector_cursor = token
-            .vector_cursor
-            .checked_add(advance.vector_draws)
-            .ok_or(BigintScheduleError::Shape("vector cursor overflow"))?;
-        token.proof_offset = token
-            .proof_offset
-            .checked_add(advance.proof_fields)
-            .ok_or(BigintScheduleError::Shape("proof offset overflow"))?;
-        let next = self.mint(
-            token,
-            RegistrationPhase::AfterKeccakRamRegistration,
-            transcript,
-            "hand_off_to_keccak_ram",
-        )?;
-        Ok((next, out))
-    }
-
-    /// Standalone K path (no shared ticks): requires `StandaloneKeccak` route and advances
-    /// vector and proof cursors from the callback.
-    pub fn run_standalone_keccak<R>(
-        &mut self,
-        mut token: CursorToken,
-        transcript: &mut BinaryJoltTranscript,
-        register_k: impl FnOnce(
-            &mut BinaryJoltTranscript,
-        ) -> Result<(R, KeccakCursorAdvance), BigintScheduleError>,
-    ) -> Result<(CursorToken, R), BigintScheduleError> {
-        if !matches!(self.route, RegistrationRoute::StandaloneKeccak { .. })
-            || token.phase != RegistrationPhase::AfterBigintRegistration
-            || token.keccak_split.is_some()
-        {
-            return Err(BigintScheduleError::InvalidTransition {
-                from: token.phase,
-                to: RegistrationPhase::AfterKeccakRamRegistration,
-            });
-        }
-        self.consume_and_check(&token, transcript, "run_standalone_keccak")?;
-        let (out, advance) = register_k(transcript)?;
-        token.vector_cursor = token
-            .vector_cursor
-            .checked_add(advance.vector_draws)
-            .ok_or(BigintScheduleError::Shape("vector cursor overflow"))?;
-        token.proof_offset = token
-            .proof_offset
-            .checked_add(advance.proof_fields)
-            .ok_or(BigintScheduleError::Shape("proof offset overflow"))?;
-        let next = self.mint(
-            token,
-            RegistrationPhase::AfterKeccakRamRegistration,
-            transcript,
-            "run_standalone_keccak",
-        )?;
-        Ok((next, out))
-    }
-
-    /// Transitions to Outer only when every required stage of the pre-bound route completed.
-    pub fn enter_outer(
-        &mut self,
-        token: CursorToken,
-        transcript: &BinaryJoltTranscript,
-    ) -> Result<CursorToken, BigintScheduleError> {
-        let required_phase = match self.route {
-            RegistrationRoute::BigintOnly { .. } => RegistrationPhase::AfterBigintRegistration,
-            RegistrationRoute::SharedKeccak { .. } | RegistrationRoute::StandaloneKeccak { .. } => {
-                RegistrationPhase::AfterKeccakRamRegistration
-            }
-        };
-        if token.phase != required_phase {
-            return Err(BigintScheduleError::InvalidTransition {
-                from: token.phase,
-                to: RegistrationPhase::ReadyForOuter,
-            });
-        }
-        self.consume_and_check(&token, transcript, "enter_outer")?;
-        self.mint(
-            token,
-            RegistrationPhase::ReadyForOuter,
-            transcript,
-            "enter_outer",
-        )
     }
 }
 
