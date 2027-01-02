@@ -1,11 +1,10 @@
 //! The early members' compact shared tables and their hosted provers.
 
 use crate::family::{KeccakHeader, KeccakRows};
-use crate::stages::hosted::device::{HostedDeviceSpec, KeccakLinkSpec};
+use crate::stages::hosted::device::{HostedDeviceSpec, KeccakLinkRead, KeccakLinkSpec};
 use crate::stages::hosted::HostedProver;
 use crate::stages::link::ports::DigitRead;
 use crate::stages::link::RecordPrepareError;
-use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_kernels::link::{
     PendingFolds, ProductTerm as KernelTerm, RecordKernel, SharedColumnTable, SharedRecordTable,
 };
@@ -23,16 +22,39 @@ use jolt_sumcheck::{ProveRounds, SumcheckError};
 use jolt_utils::unsafe_allocate_zero_vec;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// Live records per worker task when building the output prefixes.
 const RECORD_BLOCK: usize = 512;
 
-enum CompiledOutput {
-    Flag(usize),
-    Cycle(DigitRead),
+impl KeccakLinkSpec {
+    pub(super) fn compile(
+        shape: &KeccakPortShape,
+        live: usize,
+        reads: &[Option<AuxRead>],
+    ) -> Result<Arc<Self>, RecordPrepareError> {
+        let layout = shape.cycle_layout();
+        let wire = shape.link_outputs();
+        if reads.len() != wire.len() {
+            return Err(prepare_error("one read per early output"));
+        }
+        let reads = wire
+            .iter()
+            .zip(reads)
+            .map(|(&output, read)| KeccakLinkRead::new(output, read.as_ref(), layout))
+            .collect::<Result<_, _>>()?;
+        Ok(Arc::new(Self {
+            partition: shape.partition(),
+            live,
+            cycle_bits: layout.bits(),
+            dead_cycle: shape.dead().cycle,
+            wire,
+            reads,
+        }))
+    }
 }
 
-impl CompiledOutput {
+impl KeccakLinkRead {
     fn new(
         output: LinkOutput,
         read: Option<&AuxRead>,
@@ -72,8 +94,7 @@ impl CompiledOutput {
 
 /// Shared equality weights, flags and cycle reads over the record cube.
 pub(super) struct LinkTables {
-    partition: KeccakPartition,
-    wire: Vec<LinkOutput>,
+    inputs: Arc<KeccakLinkSpec>,
     outputs: Vec<SharedRecordTable>,
     r_link: Vec<F128>,
     calls: SharedRecordTable,
@@ -99,7 +120,7 @@ impl LinkTables {
     pub(super) fn new(
         shape: &KeccakPortShape,
         records: KeccakRows<'_>,
-        reads: Vec<Option<AuxRead>>,
+        reads: &[Option<AuxRead>],
         r_link: &[F128],
     ) -> Result<Self, RecordPrepareError> {
         let record_bits = shape.record_bits();
@@ -120,18 +141,9 @@ impl LinkTables {
                 .map_or(0, |i| i + 1),
             KeccakRows::Resident(rows) => rows.len(),
         };
-        let layout = shape.cycle_layout();
-        let cycle_bits = layout.bits();
-        let wire = shape.link_outputs();
-        if reads.len() != wire.len() {
-            return Err(prepare_error("one read per early output"));
-        }
-        let columns = wire
-            .iter()
-            .copied()
-            .zip(&reads)
-            .map(|(output, read)| CompiledOutput::new(output, read.as_ref(), layout))
-            .collect::<Result<Vec<_>, _>>()?;
+        let inputs = KeccakLinkSpec::compile(shape, live, reads)?;
+        let cycle_bits = inputs.cycle_bits;
+        let columns = &inputs.reads;
         let mut prefixes: Vec<Vec<F128>> = columns
             .iter()
             .map(|_| unsafe_allocate_zero_vec(live))
@@ -154,7 +166,7 @@ impl LinkTables {
                     if row.cycle >> cycle_bits != 0 {
                         return Err(prepare_error("a cycle index outside its layout"));
                     }
-                    for (slots, column) in block.iter_mut().zip(&columns) {
+                    for (slots, column) in block.iter_mut().zip(columns) {
                         slots[i] = column.value(&row);
                     }
                 }
@@ -164,7 +176,7 @@ impl LinkTables {
             return Err(prepare_error("a dead cycle index outside its layout"));
         }
         let outputs = columns
-            .into_iter()
+            .iter()
             .zip(prefixes)
             .map(|(column, prefix)| {
                 let pad = column.value(&KeccakHeader {
@@ -178,8 +190,7 @@ impl LinkTables {
         let calls =
             SharedRecordTable::new(record_bits, equality_table(r_link)?, vec![F128::zero()])?;
         Ok(Self {
-            partition: shape.partition(),
-            wire,
+            inputs,
             outputs,
             r_link: r_link.to_vec(),
             calls,
@@ -191,7 +202,7 @@ impl LinkTables {
         let check = member.check();
         let sends = check.relation() == RecordRelation::GroupFlags;
         let geometry = check.geometry();
-        let columns = link_member_columns(member, &self.wire);
+        let columns = link_member_columns(member, &self.inputs.wire);
         let tables = (columns.iter())
             .map(|&column| {
                 let table = match column {
@@ -201,7 +212,7 @@ impl LinkTables {
                         }
                         self.calls.clone()
                     }
-                    LinkColumn::Output(output) => (self.wire.iter())
+                    LinkColumn::Output(output) => (self.inputs.wire.iter())
                         .position(|&other| other == output)
                         .and_then(|index| self.outputs.get(index))
                         .ok_or_else(|| prepare_error("a member output outside the wire"))?
@@ -230,6 +241,7 @@ impl LinkTables {
                     .position(|&column| column == LinkColumn::Output(output))
             };
             let sent = self
+                .inputs
                 .wire
                 .iter()
                 .map(|&output| column(output))
@@ -239,13 +251,12 @@ impl LinkTables {
             None
         };
         Ok(LinkProver {
-            partition: self.partition,
+            inputs: Arc::clone(&self.inputs),
             input: kernel.initial_sum(),
             kernel,
             degrees: check.degrees(),
             sent,
             member: member.clone(),
-            wire: self.wire.clone(),
         })
     }
 
@@ -267,14 +278,13 @@ fn prepare_error(reason: &str) -> RecordPrepareError {
 
 /// An early member's kernel. GroupFlags sends the endpoint's output columns.
 pub(super) struct LinkProver {
-    partition: KeccakPartition,
+    inputs: Arc<KeccakLinkSpec>,
     kernel: RecordKernel,
     input: F128,
     degrees: Vec<usize>,
     /// The GroupFlags column of each early output, in wire order.
     sent: Option<Vec<usize>>,
     member: LinkMember,
-    wire: Vec<LinkOutput>,
 }
 
 impl ProveRounds<F128> for LinkProver {
@@ -303,19 +313,14 @@ impl HostedProver for LinkProver {
 
     fn bytecode_member(&self) -> Option<Member> {
         Some(Member {
-            family: Family::Keccak(self.partition),
+            family: Family::Keccak(self.inputs.partition),
             relation: Some(self.member.check().relation()),
             degrees: self.degrees().to_vec(),
         })
     }
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
-        Some(HostedDeviceSpec::KeccakLink(KeccakLinkSpec {
-            partition: Some(self.partition),
-            kernel: &self.kernel,
-            outputs: self.sent.as_deref().unwrap_or_default(),
-            check: Some((&self.member, &self.wire)),
-        }))
+        Some(HostedDeviceSpec::KeccakLink(&self.member, &self.inputs))
     }
 
     fn degrees(&self) -> &[usize] {
@@ -345,13 +350,15 @@ impl HostedProver for LinkProver {
 /// Only the transcript prelude runs on the host. The resident projection supplies
 /// all rounds and GroupFlags outputs from the authenticated headers.
 pub(super) struct ResidentLink {
-    pub(super) member: Member,
+    pub(super) member: LinkMember,
+    pub(super) degrees: Vec<usize>,
+    pub(super) inputs: Arc<KeccakLinkSpec>,
     pub(super) input: F128,
 }
 
 impl ProveRounds<F128> for ResidentLink {
     fn num_rounds(&self) -> usize {
-        self.member.degrees.len()
+        self.degrees.len()
     }
 
     fn prove_round(
@@ -378,11 +385,19 @@ impl HostedProver for ResidentLink {
     }
 
     fn bytecode_member(&self) -> Option<Member> {
-        Some(self.member.clone())
+        Some(Member {
+            family: Family::Keccak(self.inputs.partition),
+            relation: Some(self.member.check().relation()),
+            degrees: self.degrees.clone(),
+        })
+    }
+
+    fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
+        Some(HostedDeviceSpec::KeccakLink(&self.member, &self.inputs))
     }
 
     fn degrees(&self) -> &[usize] {
-        &self.member.degrees
+        &self.degrees
     }
 
     fn input_claim(&self) -> F128 {

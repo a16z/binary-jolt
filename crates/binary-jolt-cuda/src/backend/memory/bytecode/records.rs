@@ -201,9 +201,8 @@ impl RecordBytecodeLayout {
                     (Family::IntegerM, Some(HostedDeviceSpec::ResidentRecordCheck(spec))) => {
                         member.input_claim() == spec.reduction.input_claim()
                     }
-                    (Family::Keccak(partition), Some(HostedDeviceSpec::KeccakLink(spec))) => {
-                        spec.partition == Some(partition)
-                            && spec.outputs.len() == if sends { group.fields } else { 0 }
+                    (Family::Keccak(partition), Some(HostedDeviceSpec::KeccakLink(_, spec))) => {
+                        spec.partition == partition && spec.wire.len() == group.fields
                     }
                     (Family::Binary { .. }, Some(HostedDeviceSpec::BinaryRecord(spec))) => spec
                         .kernel
@@ -341,6 +340,7 @@ impl RecordBytecodeLayout {
             port_replay,
             port_fault: port_fault.as_ref(),
             port_prefix: port_prefix.as_ref(),
+            compact: validated_compact.as_ref(),
         };
         let prepared = {
             let _span = tracing::info_span!("cuda.memory.bytecode.record_check.upload").entered();

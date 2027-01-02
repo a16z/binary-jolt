@@ -21,6 +21,7 @@ use jolt_field::F128;
 
 use super::super::outer::Slots;
 use super::super::ram::batch::{BoundMember, LocalStep, Projection};
+use super::super::ram::ports::ValidatedCompactPortIngress;
 use super::ScheduleError;
 use crate::device::{DeviceTable, ExpandedTrace, ProofContext};
 
@@ -58,6 +59,7 @@ pub struct Sources<'a> {
     pub port_replay: Option<&'a PortReplayState>,
     /// Shared fault latch (`u32[4]`, checked `fault[0] == 0` after `run_batch`) across port groups.
     pub port_fault: Option<&'a DeviceTable<u32>>,
+    pub compact: Option<&'a ValidatedCompactPortIngress>,
     /// Shared RAM port `Prefix` tensor packet for `Pushed` port columns across port groups.
     pub port_prefix: Option<&'a DeviceTable<F128>>,
 }

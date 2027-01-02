@@ -3,17 +3,15 @@
 // `meta` is the lowered image's `u32` metadata (`hosted_records/lower.rs`): leaf
 // levels (`HostedLevel`), each round's column views (`HostedView`), the product
 // terms with their factor lists, each round's fold jobs (`HostedJob`), the
-// endpoint columns or the indicator bank, and the indexed levels' bytes. A level
-// is a prefix followed by a power-of-two period indexed by the absolute row; an
-// indexed prefix reads its lookup through a byte per row.
+// endpoint columns or the indicator bank. All levels of a leaf use the same
+// constant tail from the input table.
 //
 // Every challenge is a device read of the schedule's draw, so a round never
 // waits on the host. A round message is `[c0, c2, ..., cd, c1]` of the batching
 // coefficient times the member's round polynomial, with zeros past its width.
 
 #include <type_traits>
-#include "bigint/ports.cuh"
-#include "launch.cuh"
+#include "record_round.cuh"
 #include "port_limits.cuh"
 #include "ram/wire.cuh"
 
@@ -27,12 +25,12 @@ constexpr unsigned kMaxFactors = 4;
 constexpr unsigned kMaxWidth = 16;
 constexpr unsigned kMaxRounds = 32;
 constexpr unsigned kGroup = 8;
-constexpr unsigned kLevelWords = 8;
+constexpr unsigned kLevelWords = 4;
 constexpr unsigned kViewWords = 4 + 2 * kMaxFactors;
-constexpr unsigned kCachedCols = 4;
+constexpr unsigned kCachedCols = 64;
 constexpr unsigned kBatchMaxJobs = 64;
 static_assert(kMaxRounds == 32 && kMaxFactors == 4 && kViewWords == 12);
-static_assert(kMaxWidth == 16 && kLevelWords == 8 && kGroup == 8);
+static_assert(kMaxWidth == 16 && kLevelWords == 4 && kGroup == 8);
 // CUDA's `gridDim.y` limit. The fold and indicator kernels stride their grid
 // rows over the jobs or groups, so a launch caps its rows here.
 constexpr uint32_t kMaxGridRows = 65535;
@@ -42,6 +40,60 @@ inline unsigned grid_rows(uint32_t work) {
 }
 
 // The argument structs mirror `src/device/schedule/hosted_records.rs`.
+#include "../keccak_gkr/records/ranked.cuh"
+
+struct LinkArgs {
+  const uint32_t* headers;
+  const F128* packet;
+  F128* inputs;
+  uint32_t* fault;
+  uint32_t live, rounds, columns, cycle_bits, dead_cycle;
+};
+static_assert(sizeof(LinkArgs) == 56);
+
+// Row live is the one-field period. An empty partition has no header lease.
+__global__ void keccak_columns_kernel(LinkArgs a, F128Mul mul) {
+  const uint32_t domain = 1u << a.rounds;
+  const uint32_t col = blockIdx.y;
+  const uint32_t stride = gridDim.x * blockDim.x;
+  const uint32_t start = blockIdx.x * blockDim.x + threadIdx.x;
+  if (col == 0u) {
+    for (uint32_t g = start; g <= domain; g += stride) {
+      F128 weight{1, 0};
+      for (uint32_t j = 0; j < a.rounds; ++j) {
+        const F128 bit = a.packet[j];
+        weight = mul(weight, F128{bit.lo ^ (1u ^ ((g >> j) & 1u)), bit.hi});
+      }
+      a.inputs[g] = g == domain ? F128{0, 0} : weight;
+    }
+    return;
+  }
+  const F128 desc = a.packet[a.rounds + col - 1u];
+  const uint32_t flag = uint32_t(desc.lo);
+  F128* out = a.inputs + domain + 1u + (col - 1u) * (a.live + 1u);
+  for (uint32_t g = start; g <= a.live; g += stride) {
+    const uint32_t header = g < a.live ? a.headers[4ull * g] : 0u;
+    const uint32_t cycle = g < a.live ? ranked::cycle(header) : a.dead_cycle;
+    const uint32_t flavour = ranked::flavour(header);
+    if (flavour >= 2u || uint64_t(cycle) >= (1ull << a.cycle_bits)) {
+      atomicOr(a.fault, 1u);
+      out[g] = {0, 0};
+    } else if (flag) {
+      out[g] = {uint64_t(g < a.live && flag == flavour + 1u), 0};
+    } else {
+      uint32_t at = uint32_t(desc.lo >> 32);
+      F128 value = a.packet[at++];
+      while (at < desc.hi) {
+        const uint64_t chunk = a.packet[at++].lo;
+        const uint32_t mask = uint32_t(chunk >> 32);
+        value = f128_add(value, a.packet[at + ((cycle >> uint32_t(chunk)) & mask)]);
+        at += mask + 1u;
+      }
+      out[g] = value;
+    }
+  }
+}
+
 struct HostedFoldArgs {
   const F128* inputs;
   const uint32_t* meta;
@@ -131,19 +183,11 @@ struct Image {
   uint32_t level_at;
 };
 
-// Row `row` of level `level`: `[store, prefix, len, period, period_mask,
-// lookup, indices, 0]`, where store 0 is the inputs and 1 the folded levels.
+// Each level holds the store, prefix offset, prefix length and input tail offset.
 __device__ __forceinline__ F128 level_at(const Image& image, uint32_t level, uint64_t row) {
   const uint32_t* w = image.meta + image.level_at + kLevelWords * level;
   const F128* base = w[0] == 0 ? image.inputs : image.levels;
-  if (row < w[2]) {
-    if (w[5] != kNone) {
-      const uint8_t index = reinterpret_cast<const uint8_t*>(image.meta)[w[6] + row];
-      return image.inputs[w[5] + index];
-    }
-    return base[w[1] + row];
-  }
-  return base[w[3] + (row & w[4])];
+  return row < w[2] ? base[w[1] + row] : image.inputs[w[3]];
 }
 
 // The column-local index of pair coordinate `x`: the bits at the view's
@@ -177,29 +221,20 @@ __device__ __forceinline__ F128 fold_pair(F128 low, F128 high, F128 r, F128Mul m
   return f128_add(low, mul(r, f128_add(low, high)));
 }
 
-// Each job `[src, dst, prefix, period]` of the range writes level `dst`: its
-// prefix folds rows of `src` pairwise, reading `src`'s period past its prefix,
-// and its period is `src`'s when that has one field and folds it otherwise.
-// Grid rows stride over the jobs.
+__device__ __forceinline__ void fold_job(const Image& image, F128* levels, const uint32_t* job,
+                                         uint64_t start, uint64_t stride, F128 r, F128Mul mul) {
+  const uint32_t* dst = image.meta + image.level_at + kLevelWords * job[1];
+  for (uint64_t i = start; i < dst[2]; i += stride) {
+    levels[dst[1] + i] =
+        fold_pair(level_at(image, job[0], 2 * i), level_at(image, job[0], 2 * i + 1), r, mul);
+  }
+}
+
 __global__ void fold_kernel(HostedFoldArgs a, F128Mul mul) {
   const Image image{a.inputs, a.meta, a.levels, a.level_at};
-  const F128 r = *a.challenge;
   for (uint32_t j = blockIdx.y; j < a.jobs; j += gridDim.y) {
-    const uint32_t* job = a.meta + a.jobs_at + uint64_t(4) * j;
-    const uint32_t* src = a.meta + a.level_at + uint64_t(kLevelWords) * job[0];
-    const uint32_t* dst = a.meta + a.level_at + uint64_t(kLevelWords) * job[1];
-    const uint64_t prefix = job[2], period = job[3];
-    for (uint64_t i = global_thread(); i < prefix + period; i += grid_stride()) {
-      if (i < prefix) {
-        a.levels[dst[1] + i] =
-            fold_pair(level_at(image, job[0], 2 * i), level_at(image, job[0], 2 * i + 1), r, mul);
-      } else {
-        const uint64_t p = i - prefix;
-        const F128* base = src[0] == 0 ? a.inputs : a.levels;
-        const F128* from = base + src[3];
-        a.levels[dst[3] + p] = src[4] == 0 ? from[0] : fold_pair(from[2 * p], from[2 * p + 1], r, mul);
-      }
-    }
+    fold_job(image, a.levels, a.meta + a.jobs_at + 2ull * j, global_thread(), grid_stride(),
+             *a.challenge, mul);
   }
 }
 
@@ -208,36 +243,16 @@ __device__ __forceinline__ void run_fold_jobs_block(const F128* inputs, const ui
                                                     uint32_t level_offset, uint32_t jobs_at,
                                                     uint32_t jobs, F128Mul mul) {
   const Image image{inputs, meta, levels, level_offset};
-  const F128 r = *challenge;
   for (uint32_t j = 0u; j < jobs; ++j) {
-    const uint32_t* job = meta + jobs_at + uint64_t(4) * j;
-    const uint32_t* src = meta + level_offset + uint64_t(kLevelWords) * job[0];
-    const uint32_t* dst = meta + level_offset + uint64_t(kLevelWords) * job[1];
-    const uint64_t prefix = job[2], period = job[3];
-    for (uint64_t i = threadIdx.x; i < prefix + period; i += blockDim.x) {
-      if (i < prefix) {
-        levels[dst[1] + i] =
-            fold_pair(level_at(image, job[0], 2 * i), level_at(image, job[0], 2 * i + 1), r, mul);
-      } else {
-        const uint64_t p = i - prefix;
-        const F128* base = src[0] == 0 ? inputs : levels;
-        const F128* from = base + src[3];
-        levels[dst[3] + p] =
-            src[4] == 0 ? from[0] : fold_pair(from[2 * p], from[2 * p + 1], r, mul);
-      }
-    }
+    fold_job(image, levels, meta + jobs_at + 2ull * j, threadIdx.x, blockDim.x, *challenge, mul);
   }
 }
 
-// Evaluates every term at GF(2^128) points `0..width-1`, caching the first four
-// pair columns in shared memory, optionally fuses the single-block fold, reduces
-// across the grid, interpolates monomials, and writes the weighted wire message.
-template <int W, int MinBlocks>
-__global__ void __launch_bounds__(kBlockThreads, MinBlocks)
-    round_kernel(HostedRoundArgs a, F128Mul mul) {
-  __shared__ F128 smem_lo[kCachedCols][kBlockThreads];
-  __shared__ F128 smem_d[kCachedCols][kBlockThreads];
-
+// One warp owns a pair. Independent terms share the same column lines,
+// with a group of W lanes evaluating one term at all its samples.
+template <unsigned W>
+__global__ void __launch_bounds__(kBlockThreads, 2) round_kernel(HostedRoundArgs a, F128Mul mul) {
+  __shared__ RecordLine lines[kWarps][kCachedCols];
   if (a.fold_jobs != 0u) {
     run_fold_jobs_block(a.inputs, a.meta, a.levels, a.challenge, a.level_at, a.fold_jobs_at,
                         a.fold_jobs, mul);
@@ -249,130 +264,41 @@ __global__ void __launch_bounds__(kBlockThreads, MinBlocks)
   const uint32_t cached = a.num_cols < kCachedCols ? a.num_cols : kCachedCols;
   const unsigned tid = threadIdx.x;
 
-  F128 eval[W];
-#pragma unroll
-  for (int k = 0; k < W; ++k) eval[k] = {0, 0};
-
-  for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
-    for (uint32_t c = 0u; c < cached; ++c) {
+  const unsigned lane = tid & 31u, warp = tid >> 5;
+  const unsigned x = lane % W;
+  F128 value{0, 0};
+  for (uint64_t i = global_thread() / 32; i < a.pairs; i += grid_stride() / 32) {
+    const auto line = [&](unsigned c) {
       const uint32_t* view = views + kViewWords * c;
       const F128 lo = column_at(image, view, 2 * i, mul);
-      const F128 d = (view[0] & 1u) == 0u ? F128{0, 0}
-                                          : f128_add(lo, column_at(image, view, 2 * i + 1, mul));
-      smem_lo[c][tid] = lo;
-      smem_d[c][tid] = d;
-    }
-
-    const auto load_col = [&](uint32_t c, F128& lo, F128& d) {
-      if (c < kCachedCols) {
-        lo = smem_lo[c][tid];
-        d = smem_d[c][tid];
-      } else {
-        const uint32_t* view = views + kViewWords * c;
-        lo = column_at(image, view, 2 * i, mul);
-        d = (view[0] & 1u) == 0u ? F128{0, 0}
-                                 : f128_add(lo, column_at(image, view, 2 * i + 1, mul));
-      }
+      const F128 slope = (view[0] & 1u) == 0u
+                             ? F128{0, 0}
+                             : f128_add(lo, column_at(image, view, 2 * i + 1, mul));
+      return RecordLine{lo, slope};
     };
+    for (unsigned c = lane; c < cached; c += 32) lines[warp][c] = line(c);
+    __syncwarp();
 
-    for (uint32_t t = 0u; t < a.terms; ++t) {
-      const uint32_t* term = a.meta + a.terms_at + 4 * t;
-      const F128 coeff = a.inputs[term[0]];
-      if ((coeff.lo | coeff.hi) == 0ull) continue;
-      const uint32_t nf = term[2];
-      if (nf == 0u) {
-#pragma unroll
-        for (int x = 0; x < W; ++x)
-          if (x < int(a.width)) eval[x] = f128_add(eval[x], coeff);
-        continue;
-      }
-
-      if constexpr (W <= 4) {
-        F128 p[W];
-#pragma unroll
-        for (int x = 0; x < W; ++x) p[x] = coeff;
-        bool nonzero = true;
-        for (uint32_t f = 0u; f < nf; ++f) {
-          F128 lo, d;
-          load_col(a.meta[term[1] + f], lo, d);
-          if ((lo.lo | lo.hi | d.lo | d.hi) == 0ull) {
-            nonzero = false;
-            break;
-          }
-          if ((d.lo | d.hi) == 0ull) {
-#pragma unroll
-            for (int x = 0; x < W; ++x)
-              if (x < int(a.width)) p[x] = mul(p[x], lo);
-          } else {
-            const F128 s1 = bjc::bigint_ports::mul_zk<1>(d);
-#pragma unroll
-            for (int x = 0; x < W; ++x)
-              if (x < int(a.width)) {
-                const F128 fx = bjc::bigint_ports::eval_linear_small(lo, d, s1, F128{0, 0},
-                                                                     F128{0, 0}, F128{0, 0},
-                                                                     unsigned(x));
-                p[x] = mul(p[x], fx);
-              }
-          }
+    if (x < a.width) {
+      for (unsigned t = lane / W; t < a.terms; t += 32 / W) {
+        const uint32_t* term = a.meta + a.terms_at + 4 * t;
+        F128 product = a.inputs[term[0]];
+        for (unsigned f = 0; f < term[2] && (product.lo | product.hi) != 0; ++f) {
+          const unsigned c = a.meta[term[1] + f];
+          const RecordLine factor = c < kCachedCols ? lines[warp][c] : line(c);
+          product = mul(product, factor.at(x));
         }
-        if (nonzero) {
-#pragma unroll
-          for (int x = 0; x < W; ++x)
-            if (x < int(a.width)) eval[x] = f128_add(eval[x], p[x]);
-        }
-      } else {
-        for (uint32_t xb = 0u; xb < a.width; xb += 4u) {
-          F128 p[4] = {coeff, coeff, coeff, coeff};
-          bool nonzero = true;
-          for (uint32_t f = 0u; f < nf; ++f) {
-            F128 lo, d;
-            load_col(a.meta[term[1] + f], lo, d);
-            if ((lo.lo | lo.hi | d.lo | d.hi) == 0ull) {
-              nonzero = false;
-              break;
-            }
-            if ((d.lo | d.hi) == 0ull) {
-#pragma unroll
-              for (uint32_t q = 0u; q < 4u; ++q)
-                if (xb + q < a.width) p[q] = mul(p[q], lo);
-            } else {
-#pragma unroll
-              for (uint32_t q = 0u; q < 4u; ++q) {
-                const uint32_t x = xb + q;
-                if (x < a.width) {
-                  const F128 fx = f128_add(lo, bjc::bigint_ports::mul_small(d, x));
-                  p[q] = mul(p[q], fx);
-                }
-              }
-            }
-          }
-          if (!nonzero) break;
-#pragma unroll
-          for (uint32_t q = 0u; q < 4u; ++q) {
-            const uint32_t x = xb + q;
-            if (x < a.width) eval[x] = f128_add(eval[x], p[q]);
-          }
-        }
+        value = f128_add(value, product);
       }
     }
+    __syncwarp();
   }
 
-  bool is_last;
-  if (gridDim.x == 1u) {
-    block_reduce<W>(eval);
-    is_last = tid == 0u;
-  } else {
-    is_last = grid_xor<W>(eval, Scratch{a.partials, &g_hosted_round_counter});
-  }
-  if (is_last) {
-    if (a.width > 1u) {
-      bjc::bigint_ports::interpolate_small_points(eval, a.width - 1u, mul);
-    }
-    const F128 coefficient = *a.coefficient;
-    for (uint32_t j = 0u; j <= a.degree; ++j) {
-      const uint32_t from = j == 0u ? 0u : (j == a.degree ? 1u : j + 1u);
-      a.out[j] = from < a.width ? mul(eval[from], coefficient) : F128{0, 0};
-    }
+  if (!record_grid_sum<W>(value, a.width, Scratch{a.partials, &g_hosted_round_counter})) return;
+  const F128 coeff = bjc::bigint_ports::interpolate_lane(value, tid, a.width, mul);
+  for (uint32_t k = tid; k <= a.degree; k += 32u) {
+    const unsigned dst = k == 0 ? 0 : (k == 1 ? a.degree : k - 1);
+    a.out[dst] = k < a.width ? mul(coeff, *a.coefficient) : F128{0, 0};
   }
 }
 
@@ -499,24 +425,6 @@ struct PortReplies {
   HostedPortReplyArgs jobs[bjc::compact_ports::kCompactMaxFusedMembers];
 };
 
-// One lane per node. The divided differences and Newton-to-monomial sweeps
-// use the previous step's neighbor, including across the omitted sample at one.
-__device__ __forceinline__ F128 port_interpolate(F128 v, unsigned k, unsigned width, F128Mul mul) {
-  for (unsigned m = 1; m < width; ++m) {
-    F128 prev{__shfl_up_sync(0xffffffffu, v.lo, 1), __shfl_up_sync(0xffffffffu, v.hi, 1)};
-    if (k >= m && k < width) {
-      const auto inv = bjc::bigint_ports::small_inv(k ^ (k - m));
-      v = mul(f128_add(v, prev), F128{inv.lo, inv.hi});
-    }
-  }
-  for (unsigned m = width - 1; m >= 2; --m) {
-    F128 next{__shfl_down_sync(0xffffffffu, v.lo, 1), __shfl_down_sync(0xffffffffu, v.hi, 1)};
-    if (k >= m - 1 && k + 1 < width)
-      v = f128_add(v, bjc::bigint_ports::mul_small(next, m - 1));
-  }
-  return v;
-}
-
 __global__ void __launch_bounds__(kBlockThreads, 2)
     port_reply_kernel(const __grid_constant__ PortReplies batch, F128Mul mul) {
   const auto& a = batch.jobs[blockIdx.x];
@@ -548,7 +456,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 #pragma unroll
   for (unsigned l = 0; l < kPortLanes; ++l) value = f128_add(value, sums[l][sample]);
   if (skip && k == 1) value = f128_add(claim, value);
-  const F128 coeff = port_interpolate(value, k, a.width, mul);
+  const F128 coeff = bjc::bigint_ports::interpolate_lane(value, k, a.width, mul);
   if (k <= a.degree) {
     const F128 unscaled = k < a.width ? coeff : F128{0, 0};
     // A constant round also sets the claim for its successor.
@@ -565,6 +473,15 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 using namespace bjg;
 using namespace bjg::hosted;
 
+extern "C" int bjg_hosted_keccak_columns(const LinkArgs* a, void* stream) {
+  if (!a || !a->packet || !a->inputs || !a->fault || (a->live && !a->headers) ||
+      a->rounds > 30u || a->live > (1u << a->rounds) || a->cycle_bits > 32u ||
+      !a->columns || a->columns >= kMaxGridRows) return cudaErrorInvalidValue;
+  const dim3 grid(grid_for((1u << a->rounds) + 1u), a->columns + 1u);
+  keccak_columns_kernel<<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*a, multiplier());
+  return cudaGetLastError();
+}
+
 extern "C" int bjg_hosted_records_fold(const HostedFoldArgs* a, void* stream) {
   const dim3 grid(grid_for(a->widest), grid_rows(a->jobs));
   fold_kernel<<<grid, kBlockThreads, 0, cudaStream_t(stream)>>>(*a, multiplier());
@@ -579,11 +496,11 @@ extern "C" int bjg_hosted_records_round(const HostedRoundArgs* a, void* stream) 
   }
   const cudaStream_t s = cudaStream_t(stream);
   if (a->width <= 4) {
-    round_kernel<4, 2><<<a->blocks, kBlockThreads, 0, s>>>(*a, multiplier());
+    round_kernel<4><<<a->blocks, kBlockThreads, 0, s>>>(*a, multiplier());
   } else if (a->width <= 8) {
-    round_kernel<8, 2><<<a->blocks, kBlockThreads, 0, s>>>(*a, multiplier());
+    round_kernel<8><<<a->blocks, kBlockThreads, 0, s>>>(*a, multiplier());
   } else {
-    round_kernel<16, 1><<<a->blocks, kBlockThreads, 0, s>>>(*a, multiplier());
+    round_kernel<16><<<a->blocks, kBlockThreads, 0, s>>>(*a, multiplier());
   }
   return cudaGetLastError();
 }

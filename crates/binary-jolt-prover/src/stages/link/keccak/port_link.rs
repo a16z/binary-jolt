@@ -14,6 +14,7 @@ pub(crate) use shards::{prove_link_shards_with, CpuClaim, CpuShards, DeviceShard
 
 use crate::error::BinaryJoltProverError;
 use crate::family::KeccakRows;
+use crate::stages::hosted::device::KeccakLinkSpec;
 use crate::stages::hosted::{HostedOutcome, HostedProver};
 use binary_jolt_arith::{BitLinearMap, WORD_BYTES};
 use binary_jolt_transcript::event::Sends;
@@ -26,7 +27,6 @@ use binary_jolt_verifier::stages::link::keccak_port::link::{
     keccak_address_event, EarlyLink, KeccakPortLinkDraw, LinkGeometry, STAGE,
 };
 use binary_jolt_verifier::stages::link::keccak_port::{KeccakPortRecord, KeccakPortShape};
-use binary_jolt_verifier::stages::memory::bytecode::verify::{Family, Member};
 use binary_jolt_verifier::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_verifier::stages::reduce::ports::{LinkSelector, PortFamily, PortLink};
 use jolt_field::{Accumulator, F128Accumulator, Zero, F128};
@@ -34,6 +34,7 @@ use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 use jolt_verifier::VerifierError;
 use kernel::{LinkTables, ResidentLink};
 use rayon::prelude::*;
+use std::sync::Arc;
 
 fn failure(reason: impl ToString) -> BinaryJoltProverError {
     BinaryJoltVerifierError::from(VerifierError::StageClaimSumcheckFailed {
@@ -166,7 +167,7 @@ pub(super) fn drawn_provers(
         .link_members(draw, link.draw, link.r_3)
         .map_err(verifier)?;
     let reads = shape.link_reads(draw, link.r_3).map_err(verifier)?;
-    let tables = LinkTables::new(shape, records, reads, &link.draw.r_link)?;
+    let tables = LinkTables::new(shape, records, &reads, &link.draw.r_link)?;
     let provers = members
         .iter()
         .map(|member| Ok(Box::new(tables.prover(member)?) as Box<dyn HostedProver>))
@@ -179,6 +180,7 @@ pub(super) fn resident_link_provers(
     shape: &KeccakPortShape,
     link: &EarlyLink<'_>,
     address: F128,
+    live: usize,
     draw: &KeccakPortLinkDraw,
 ) -> Result<Vec<Box<dyn HostedProver>>, BinaryJoltProverError> {
     let weights = link
@@ -189,16 +191,16 @@ pub(super) fn resident_link_provers(
     let members = shape
         .link_members(draw, link.draw, link.r_3)
         .map_err(verifier)?;
+    let reads = shape.link_reads(draw, link.r_3).map_err(verifier)?;
+    let inputs = KeccakLinkSpec::compile(shape, live, &reads)?;
     let provers = members
         .into_iter()
         .zip(terms)
         .map(|(member, terms)| {
             Box::new(ResidentLink {
-                member: Member {
-                    family: Family::Keccak(shape.partition()),
-                    relation: Some(member.check().relation()),
-                    degrees: member.check().degrees(),
-                },
+                degrees: member.check().degrees(),
+                member,
+                inputs: Arc::clone(&inputs),
                 input: terms.into_iter().flatten().map(|(c, v)| c * v).sum(),
             }) as Box<dyn HostedProver>
         })

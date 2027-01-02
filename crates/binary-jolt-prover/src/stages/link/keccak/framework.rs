@@ -349,6 +349,14 @@ pub struct KeccakChain<'a> {
     plan: Chains<'a>,
 }
 
+impl ShardPartition<'_> {
+    fn address(&self, link: &EarlyLink<'_>) -> Result<F128, BinaryJoltProverError> {
+        let family = &self.geometry.port().family;
+        let late = late_link(family, link.draw).map_err(BinaryJoltVerifierError::from)?;
+        address_from_rows(family, self.records, &late, link.r_bit)
+    }
+}
+
 impl<'a> KeccakChain<'a> {
     /// `memory.bytecode` runs the early members.
     pub fn port<T: PreparedTranscript>(
@@ -615,6 +623,20 @@ impl<'a> KeccakChain<'a> {
         })
     }
 
+    pub(crate) fn resident_addresses(
+        &self,
+        links: &[EarlyLink<'_>],
+    ) -> Result<Vec<(F128, usize)>, BinaryJoltProverError> {
+        self.partitions
+            .iter()
+            .zip(links)
+            .map(|(host, link)| {
+                let records = host.partition.records;
+                Ok((host.partition.address(link)?, records.live()))
+            })
+            .collect()
+    }
+
     /// Each partition binds its address before the next record phase.
     pub fn prepare_host_stream<T: PreparedTranscript, B: ?Sized, D: DigitWord>(
         &mut self,
@@ -659,25 +681,19 @@ impl<'a> KeccakChain<'a> {
             if link.r_bit != r_bit || link.r_3 != r_3 {
                 return Err(failure("Keccak early link at other points"));
             }
-            let ShardPartition {
-                shape,
-                geometry,
-                records,
-            } = host.partition;
-            let address = if let Some(shares) = resident {
+            let ShardPartition { shape, records, .. } = host.partition;
+            let (address, live) = if let Some(shares) = resident {
                 let (address, live) = shares[index];
                 if live > 1usize << shape.record_bits() {
                     return Err(failure("Keccak live population exceeds the record cube"));
                 }
-                address
+                (address, Some(live))
             } else {
-                let family = &geometry.port().family;
-                let late = late_link(family, link.draw).map_err(BinaryJoltVerifierError::from)?;
-                address_from_rows(family, records, &late, r_bit)?
+                (host.partition.address(link)?, None)
             };
             let draw = open(shape, address)?;
-            let partition_members = if resident.is_some() {
-                resident_link_provers(shape, link, address, &draw)?
+            let partition_members = if let Some(live) = live {
+                resident_link_provers(shape, link, address, live, &draw)?
             } else {
                 drawn_provers(shape, records, link, &draw)?
             };

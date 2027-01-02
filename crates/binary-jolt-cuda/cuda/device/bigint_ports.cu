@@ -1,7 +1,6 @@
 // CUDA device kernels for resident Xbigint bridge, committed indicators, and Bytecode sumcheck.
 
-#include "launch.cuh"
-#include "bigint/ports.cuh"
+#include "record_round.cuh"
 
 namespace bjg {
 namespace bigint_ports {
@@ -87,255 +86,84 @@ __global__ void project_indicator_kernel(ArgsProjInd a, uint64_t zero) {
   }
 }
 
-constexpr uint32_t kMaxSumcheckRoundBlocks = 512;
-constexpr uint32_t kCachedBankCols = 4;
-
-template <int N>
-__device__ __forceinline__ bool reduce_grid_fast(F128 (&v)[N], Scratch scratch) {
-  if constexpr (N <= 4) {
-    if (gridDim.x == 1u) {
-      block_reduce<N>(v);
-      return threadIdx.x == 0u;
-    }
-    return grid_xor<N>(v, scratch);
-  }
-  if (gridDim.x == 1u) {
-    for (int base = 0; base < N; base += 4) {
-      F128 t[4];
-#pragma unroll
-      for (int k = 0; k < 4; ++k) t[k] = (base + k < N) ? v[base + k] : F128{0, 0};
-      block_reduce<4>(t);
-      if (threadIdx.x == 0u) {
-#pragma unroll
-        for (int k = 0; k < 4; ++k)
-          if (base + k < N) v[base + k] = t[k];
+// The first degree + 1 lanes hold the digit product. The next four
+// carry the cubic equality certificate through the same grid reduction.
+__global__ void __launch_bounds__(kBlockThreads, 2) sumcheck_round_kernel(ArgsRound a,
+                                                                         uint64_t zero) {
+  static_assert(bjc::bigint_ports::kMaxSumcheckDegree + 5 <= 32);
+  __shared__ RecordLine lines[kWarps][32];
+  const unsigned tid = threadIdx.x, lane = tid & 31u, warp = tid >> 5;
+  const unsigned width = a.degree + 1u;
+  const unsigned x = (lane - width) & 3u;
+  const F128Mul mul{zero};
+  const bool bind = a.challenge != nullptr;
+  const F128 challenge = bind ? to_aligned(*a.challenge) : F128{0, 0};
+  F128 value{0, 0};
+  for (uint64_t j = global_thread() / 32; j < a.pairs; j += grid_stride() / 32) {
+    for (unsigned c = lane; c < a.num_cols; c += 32) {
+      const auto* src = a.src + uint64_t(c) * a.src_stride + (bind ? 4 : 2) * j;
+      F128 lo = to_aligned(src[0]), hi = to_aligned(src[1]);
+      if (bind) {
+        const F128 even = to_aligned(src[2]), odd = to_aligned(src[3]);
+        lo = f128_add(lo, mul(f128_add(lo, hi), challenge));
+        hi = f128_add(even, mul(f128_add(even, odd), challenge));
+        auto* dst = a.dst + uint64_t(c) * a.dst_stride + 2 * j;
+        dst[0] = to_wire(lo);
+        dst[1] = to_wire(hi);
       }
+      if (c < 32) lines[warp][c] = {lo, f128_add(lo, hi)};
     }
-    return threadIdx.x == 0u;
-  }
-  __shared__ bool last;
-  for (int base = 0; base < N; base += 4) {
-    F128 t[4];
-#pragma unroll
-    for (int k = 0; k < 4; ++k) t[k] = (base + k < N) ? v[base + k] : F128{0, 0};
-    block_reduce<4>(t);
-    if (threadIdx.x == 0u) {
-#pragma unroll
-      for (int k = 0; k < 4; ++k)
-        if (base + k < N) scratch.partials[blockIdx.x * N + base + k] = t[k];
-    }
-  }
-  __syncthreads();
-  if (threadIdx.x == 0u) {
-    cuda::atomic_ref<unsigned, cuda::thread_scope_device> counter(*scratch.counter);
-    last = counter.fetch_add(1u, cuda::memory_order_acq_rel) == gridDim.x - 1u;
-  }
-  __syncthreads();
-  if (!last) return false;
-  for (int base = 0; base < N; base += 4) {
-    F128 s[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
-    for (unsigned b = threadIdx.x; b < gridDim.x; b += blockDim.x) {
-#pragma unroll
-      for (int k = 0; k < 4; ++k) {
-        if (base + k < N) {
-          ulonglong2 p = __ldcg(
-              reinterpret_cast<const ulonglong2*>(&scratch.partials[b * N + base + k]));
-          s[k] = f128_add(s[k], F128{p.x, p.y});
-        }
-      }
-    }
-    block_reduce<4>(s);
-    if (threadIdx.x == 0u) {
-#pragma unroll
-      for (int k = 0; k < 4; ++k)
-        if (base + k < N) v[base + k] = s[k];
-    }
-  }
-  if (threadIdx.x == 0u) {
-    cuda::atomic_ref<unsigned, cuda::thread_scope_device> counter(*scratch.counter);
-    counter.store(0u, cuda::memory_order_relaxed);
-    return true;
-  }
-  return false;
-}
-
-template <uint32_t MaxDeg, int MinBlocks>
-__global__ void __launch_bounds__(kBlockThreads, MinBlocks)
-    sumcheck_round_kernel(ArgsRound a, uint64_t zero) {
-  __shared__ F128 smem_v0[kCachedBankCols][kBlockThreads];
-  __shared__ F128 smem_sl[kCachedBankCols][kBlockThreads];
-
-  const unsigned tid = threadIdx.x;
-  const bool do_bind = a.challenge != nullptr;
-  const bjc::F128 ch = do_bind ? *a.challenge : bjc::F128{0, 0};
-  const bjc::F128* active_bank = do_bind ? a.dst : a.src;
-  const uint32_t active_stride = do_bind ? a.dst_stride : a.src_stride;
-
-  constexpr int kTotal = int(MaxDeg + 1u + 4u);
-  F128 acc[kTotal];
-#pragma unroll
-  for (int p = 0; p < kTotal; ++p) acc[p] = {0, 0};
-
-  for (uint64_t j = global_thread(); j < a.pairs; j += grid_stride()) {
-    bjc::F128 eq_v0{0, 0}, eq_sl{0, 0};
-
-    if (do_bind) {
-      for (uint32_t c = 0u; c < a.num_cols; ++c) {
-        const bjc::F128* s = a.src + uint64_t(c) * a.src_stride + 4ull * j;
-        const bjc::F128 s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3];
-        const bjc::F128 v0 = bjc::f128_add(s0, bjc::f128_mul(bjc::f128_add(s0, s1), ch, zero));
-        const bjc::F128 v1 = bjc::f128_add(s2, bjc::f128_mul(bjc::f128_add(s2, s3), ch, zero));
-        bjc::F128* d = a.dst + uint64_t(c) * a.dst_stride + 2ull * j;
-        d[0] = v0;
-        d[1] = v1;
-        const bjc::F128 sl = bjc::f128_add(v0, v1);
-        if (c == 0u) {
-          eq_v0 = v0;
-          eq_sl = sl;
-        } else if (c <= kCachedBankCols) {
-          smem_v0[c - 1u][tid] = to_aligned(v0);
-          smem_sl[c - 1u][tid] = to_aligned(sl);
-        }
-      }
-    } else {
-      const auto cache_col = [&](uint32_t c, bjc::F128& v0, bjc::F128& sl) {
-        const bjc::F128* s = a.src + uint64_t(c) * a.src_stride + 2ull * j;
-        v0 = s[0];
-        sl = bjc::f128_add(v0, s[1]);
-      };
-      if (a.num_cols > 0u) cache_col(0u, eq_v0, eq_sl);
-      const uint32_t lim = a.num_cols - 1u < kCachedBankCols ? a.num_cols - 1u : kCachedBankCols;
-      for (uint32_t c = 1u; c <= lim; ++c) {
-        bjc::F128 v0, sl;
-        cache_col(c, v0, sl);
-        smem_v0[c - 1u][tid] = to_aligned(v0);
-        smem_sl[c - 1u][tid] = to_aligned(sl);
-      }
-    }
-
-    const auto load_col = [&](uint32_t c, bjc::F128& v0, bjc::F128& sl) {
-      if (c == 0u) {
-        v0 = eq_v0;
-        sl = eq_sl;
-      } else if (c <= kCachedBankCols) {
-        v0 = to_wire(smem_v0[c - 1u][tid]);
-        sl = to_wire(smem_sl[c - 1u][tid]);
-      } else {
-        const bjc::F128* s = active_bank + uint64_t(c) * active_stride + 2ull * j;
-        v0 = s[0];
-        sl = bjc::f128_add(v0, s[1]);
-      }
+    __syncwarp();
+    const auto sample = [&](unsigned c, unsigned point) {
+      if (c < 32) return lines[warp][c].at(point);
+      const auto* bank = bind ? a.dst : a.src;
+      const auto* v = bank + uint64_t(c) * (bind ? a.dst_stride : a.src_stride) + 2 * j;
+      const F128 lo = to_aligned(v[0]);
+      return RecordLine{lo, f128_add(lo, to_aligned(v[1]))}.at(point);
     };
 
-    bjc::F128 q0{0, 0}, q1{0, 0}, q2{0, 0};
-    bool has_cert = false;
-
-    for (uint32_t t = 0u; t < a.num_terms; ++t) {
-      const bjc::bigint_ports::BigintProductTerm& term = a.terms[t];
-      if (term.num_factors > bjc::bigint_ports::kMaxSumcheckFactors) continue;
-      if (term.num_factors >= 1u && term.num_factors <= 3u && term.factors[0] == 0u) {
-        has_cert = true;
-        if (term.num_factors == 1u) {
-          q0 = bjc::f128_add(q0, term.coeff);
-          q1 = bjc::f128_add(q1, term.coeff);
-          q2 = bjc::f128_add(q2, term.coeff);
-        } else if (term.num_factors == 2u) {
-          bjc::F128 a0, asl;
-          load_col(term.factors[1], a0, asl);
-          q0 = bjc::f128_add(q0, bjc::f128_mul(term.coeff, a0, zero));
-          q1 = bjc::f128_add(q1, bjc::f128_mul(term.coeff, bjc::f128_add(a0, asl), zero));
-          q2 = bjc::f128_add(
-              q2, bjc::f128_mul(term.coeff, bjc::f128_add(a0, bjc::bigint_ports::mul_zk<1>(asl)),
-                                zero));
-        } else {
-          bjc::F128 a0, asl, b0, bsl;
-          load_col(term.factors[1], a0, asl);
-          load_col(term.factors[2], b0, bsl);
-          q0 = bjc::f128_add(q0, bjc::f128_mul(term.coeff, bjc::f128_mul(a0, b0, zero), zero));
-          q1 = bjc::f128_add(
-              q1, bjc::f128_mul(
-                      term.coeff,
-                      bjc::f128_mul(bjc::f128_add(a0, asl), bjc::f128_add(b0, bsl), zero), zero));
-          q2 = bjc::f128_add(
-              q2,
-              bjc::f128_mul(
-                  term.coeff,
-                  bjc::f128_mul(bjc::f128_add(a0, bjc::bigint_ports::mul_zk<1>(asl)),
-                                bjc::f128_add(b0, bjc::bigint_ports::mul_zk<1>(bsl)), zero),
-                  zero));
-        }
-        continue;
+    // Four adjacent lanes evaluate a certificate term without its common
+    // equality factor. The whole warp visits each remaining term together.
+    F128 q{0, 0};
+    for (unsigned base = 0; base < a.num_terms; base += 8) {
+      const unsigned t = base + lane / 4;
+      const bool live = t < a.num_terms;
+      const auto& term = a.terms[live ? t : base];
+      const unsigned n = term.num_factors;
+      const bool cubic = n >= 1 && n <= 3 && term.factors[0] == 0;
+      unsigned wide = __ballot_sync(0xffffffffu, live && !cubic &&
+                                                    n <= bjc::bigint_ports::kMaxSumcheckFactors);
+      if (live && cubic) {
+        F128 p = to_aligned(term.coeff);
+        for (unsigned f = 1; f < n; ++f) p = mul(p, sample(term.factors[f], x));
+        q = f128_add(q, p);
       }
-
-      if (term.num_factors == 0u) {
-#pragma unroll
-        for (uint32_t x = 0u; x <= MaxDeg; ++x) {
-          if (x <= a.degree) acc[x] = f128_add(acc[x], to_aligned(term.coeff));
-        }
-        continue;
-      }
-
-      bjc::F128 f0_v0, f0_sl;
-      load_col(term.factors[0], f0_v0, f0_sl);
-      if ((f0_v0.lo | f0_v0.hi | f0_sl.lo | f0_sl.hi) == 0ull) continue;
-
-      for (uint32_t xb = 0u; xb <= a.degree; xb += 4u) {
-        bjc::F128 p[4];
-#pragma unroll
-        for (uint32_t q = 0u; q < 4u; ++q) {
-          const uint32_t x = xb + q;
-          p[q] = x <= a.degree
-                     ? bjc::f128_mul(
-                           term.coeff,
-                           bjc::f128_add(f0_v0, bjc::bigint_ports::mul_small(f0_sl, x)), zero)
-                     : bjc::F128{0, 0};
-        }
-        for (uint32_t k = 1u; k < term.num_factors; ++k) {
-          bjc::F128 v0, sl;
-          load_col(term.factors[k], v0, sl);
-#pragma unroll
-          for (uint32_t q = 0u; q < 4u; ++q) {
-            const uint32_t x = xb + q;
-            if (x <= a.degree) {
-              const bjc::F128 fx = bjc::f128_add(v0, bjc::bigint_ports::mul_small(sl, x));
-              p[q] = bjc::f128_mul(p[q], fx, zero);
-            }
-          }
-        }
-#pragma unroll
-        for (uint32_t q = 0u; q < 4u; ++q) {
-          const uint32_t x = xb + q;
-          if (x <= a.degree) acc[x] = f128_add(acc[x], to_aligned(p[q]));
+      for (wide &= 0x11111111u; wide != 0; wide &= wide - 1) {
+        const auto& product = a.terms[base + (__ffs(wide) - 1) / 4];
+        if (lane < width) {
+          F128 p = to_aligned(product.coeff);
+          for (unsigned f = 0; f < product.num_factors && (p.lo | p.hi) != 0; ++f)
+            p = mul(p, sample(product.factors[f], lane));
+          value = f128_add(value, p);
         }
       }
     }
-
-    if (has_cert) {
-      // q(X) has degree <= 2, so in characteristic 2 q(3) = q(0) ^ q(1) ^ q(2).
-      const bjc::F128 q3 = bjc::f128_add(bjc::f128_add(q0, q1), q2);
-      acc[MaxDeg + 1u] = f128_add(acc[MaxDeg + 1u], to_aligned(bjc::f128_mul(eq_v0, q0, zero)));
-      acc[MaxDeg + 2u] = f128_add(
-          acc[MaxDeg + 2u], to_aligned(bjc::f128_mul(bjc::f128_add(eq_v0, eq_sl), q1, zero)));
-      const bjc::F128 eq2 = bjc::f128_add(eq_v0, bjc::bigint_ports::mul_zk<1>(eq_sl));
-      acc[MaxDeg + 3u] = f128_add(acc[MaxDeg + 3u], to_aligned(bjc::f128_mul(eq2, q2, zero)));
-      acc[MaxDeg + 4u] = f128_add(
-          acc[MaxDeg + 4u], to_aligned(bjc::f128_mul(bjc::f128_add(eq2, eq_sl), q3, zero)));
-    }
+#pragma unroll
+    for (unsigned d = 16; d >= 4; d >>= 1) q = f128_add(q, shuffle_xor(q, d));
+    if (lane >= width && lane < width + 4) value = f128_add(value, mul(q, sample(0, x)));
+    __syncwarp();
   }
 
-  if (reduce_grid_fast<kTotal>(acc, scratch_at(a.scratch, a.scratch_partials))) {
-    const F128Mul mul{zero};
-    bjc::bigint_ports::interpolate_small_points(acc, a.degree, mul);
-    bjc::bigint_ports::interpolate_small_points(acc + MaxDeg + 1u, 3u, mul);
-    const uint32_t cert_deg = a.degree < 3u ? a.degree : 3u;
-    for (uint32_t p = 0u; p <= cert_deg; ++p) {
-      acc[p] = f128_add(acc[p], acc[MaxDeg + 1u + p]);
-    }
-    const F128 alpha = to_aligned(*a.coefficient);
-    for (uint32_t j = 0u; j <= a.degree; ++j) {
-      const uint32_t from = j == 0u ? 0u : (j == a.degree ? 1u : j + 1u);
-      a.out[j] = to_wire(mul(acc[from], alpha));
-    }
+  if (!record_grid_sum<32>(value, width + 4, scratch_at(a.scratch, a.scratch_partials))) return;
+  const F128 evaluation = tid < width ? value : F128{0, 0};
+  const F128 certificate{__shfl_down_sync(0xffffffffu, value.lo, width),
+                         __shfl_down_sync(0xffffffffu, value.hi, width)};
+  F128 coeff = bjc::bigint_ports::interpolate_lane(evaluation, tid, a.degree + 1u, mul);
+  const F128 extra = bjc::bigint_ports::interpolate_lane(certificate, tid, 4u, mul);
+  if (tid < 4u) coeff = f128_add(coeff, extra);
+  if (tid <= a.degree) {
+    const unsigned dst = tid == 0 ? 0 : (tid == 1 ? a.degree : tid - 1);
+    a.out[dst] = to_wire(mul(coeff, to_aligned(*a.coefficient)));
   }
 }
 
@@ -468,20 +296,6 @@ extern "C" int bjg_bigint_project_indicator(
   return int(cudaGetLastError());
 }
 
-template <uint32_t MaxDeg, int MinBlocks>
-int launch_sumcheck_round(const bjc::bigint_ports::BigintSumcheckRoundArgs* args,
-                          cudaStream_t stream) {
-  const uint32_t slots = MaxDeg + 5u;
-  if (args->scratch_partials < slots) return int(cudaErrorInvalidValue);
-  uint32_t blocks = bjg::reduction_grid(args->pairs, args->scratch_partials, slots);
-  if (blocks > bjg::bigint_ports::kMaxSumcheckRoundBlocks) {
-    blocks = bjg::bigint_ports::kMaxSumcheckRoundBlocks;
-  }
-  bjg::bigint_ports::sumcheck_round_kernel<MaxDeg, MinBlocks>
-      <<<blocks, bjg::kBlockThreads, 0, stream>>>(*args, 0ull);
-  return int(cudaGetLastError());
-}
-
 extern "C" int bjg_bigint_sumcheck_round(const bjc::bigint_ports::BigintSumcheckRoundArgs* args,
                                          void* stream) {
   if (!args || !args->src || !args->coefficient || !args->out || !args->scratch) {
@@ -497,9 +311,11 @@ extern "C" int bjg_bigint_sumcheck_round(const bjc::bigint_ports::BigintSumcheck
   if (args->pairs == 0u || (args->num_terms == 0u && args->challenge == nullptr)) {
     return int(cudaMemsetAsync(args->out, 0, size_t(args->degree + 1u) * sizeof(bjc::F128), s));
   }
-  if (args->degree <= 8u) return launch_sumcheck_round<8u, 2>(args, s);
-  if (args->degree <= 16u) return launch_sumcheck_round<16u, 1>(args, s);
-  return launch_sumcheck_round<bjc::bigint_ports::kMaxSumcheckDegree, 1>(args, s);
+  const unsigned slots = args->degree + 5u;
+  if (args->scratch_partials < slots) return int(cudaErrorInvalidValue);
+  const unsigned blocks = bjg::reduction_grid(32ull * args->pairs, args->scratch_partials, slots);
+  bjg::bigint_ports::sumcheck_round_kernel<<<blocks, bjg::kBlockThreads, 0, s>>>(*args, 0ull);
+  return int(cudaGetLastError());
 }
 
 extern "C" int bjg_bigint_sumcheck_outputs(const bjc::bigint_ports::BigintSumcheckOutputsArgs* args,

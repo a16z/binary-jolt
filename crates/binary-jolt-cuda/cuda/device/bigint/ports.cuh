@@ -241,35 +241,22 @@ BJC_BP_INLINE Field mul_small(Field s, uint32_t x) {
   return r;
 }
 
-template <typename Field>
-BJC_BP_INLINE Field eval_linear_small(Field v0, Field s0, Field s1, Field s2, Field s3, Field s4,
-                                      uint32_t x) {
-  Field r = v0;
-  if (x & 1u) r = f128_add(r, s0);
-  if (x & 2u) r = f128_add(r, s1);
-  if (x & 4u) r = f128_add(r, s2);
-  if (x & 8u) r = f128_add(r, s3);
-  if (x & 16u) r = f128_add(r, s4);
-  return r;
-}
-
-// Converts evaluations `vals[0..=degree]` at GF(2^128) points `0..=degree` (`degree < 32`)
-// in-place into monomial coefficients `c[0..=degree]` via Newton divided differences.
+// One lane per coefficient. Every sweep reads its neighbor before updating.
 template <typename Field, typename Mul>
-BJC_BP_INLINE void interpolate_small_points(Field* vals, uint32_t degree, Mul mul) {
-  for (uint32_t m = 1u; m <= degree; ++m) {
-    for (uint32_t k = degree; k >= m; --k) {
-      const F128 inv_raw = small_inv(k ^ (k - m));
-      const Field inv{inv_raw.lo, inv_raw.hi};
-      vals[k] = mul(f128_add(vals[k], vals[k - 1u]), inv);
+BJC_BP_INLINE Field interpolate_lane(Field v, unsigned k, unsigned width, Mul mul) {
+  for (unsigned m = 1; m < width; ++m) {
+    Field prev{__shfl_up_sync(0xffffffffu, v.lo, 1), __shfl_up_sync(0xffffffffu, v.hi, 1)};
+    if (k >= m && k < width) {
+      const auto inv = small_inv(k ^ (k - m));
+      v = mul(f128_add(v, prev), Field{inv.lo, inv.hi});
     }
   }
-  for (uint32_t m = degree; m >= 2u; --m) {
-    const uint32_t pt = m - 1u;
-    for (uint32_t k = pt; k < degree; ++k) {
-      vals[k] = f128_add(vals[k], mul_small(vals[k + 1u], pt));
-    }
+  for (unsigned m = width - 1; m >= 2; --m) {
+    Field next{__shfl_down_sync(0xffffffffu, v.lo, 1), __shfl_down_sync(0xffffffffu, v.hi, 1)};
+    if (k >= m - 1 && k + 1 < width)
+      v = f128_add(v, mul_small(next, m - 1));
   }
+  return v;
 }
 
 BJC_BP_INLINE F128 sumcheck_output_from_bank(const BigintProductTerm* certificate,

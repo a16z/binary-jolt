@@ -1475,7 +1475,7 @@ impl CompactPortFamilyImage {
             fold_state[claim_poly_offset as usize + mi * PORT_STRIDE] = claim;
         }
 
-        check_span(meta.words.len(), 0)?;
+        check_span(meta.words.len())?;
         let _ = offset(pub_tables_total_len)?;
         let _ = offset(fold_state.len())?;
 

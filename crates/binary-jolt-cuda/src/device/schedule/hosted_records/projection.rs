@@ -3,17 +3,23 @@
 //! directly on `cuda/device/hosted_records.cu` via [`RecordImage::lower_strict`]
 //! and [`RecordCore`].
 
+use std::ffi::c_void;
+use std::ptr;
+
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
+use binary_jolt_prover::stages::hosted::device::{
+    HostedDeviceSpec, KeccakLinkRead, KeccakLinkSpec,
+};
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::link::keccak::port_link::link_member_columns;
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::weights::Omega;
 use binary_jolt_verifier::stages::link::binary::gf::RecordReduction;
 use binary_jolt_verifier::stages::link::binary::shapes as binary_shapes;
-use binary_jolt_verifier::stages::link::keccak_port::link::KeccakPortLinkDraw;
+use binary_jolt_verifier::stages::link::keccak_port::link::{KeccakPortLinkDraw, LinkOutput};
 use binary_jolt_verifier::stages::link::pointer::{MirrorCoefficients, PointerLayout};
 use binary_jolt_verifier::stages::link::record::RecordRelation;
+use binary_jolt_verifier::stages::memory::read::ports::RamPortPlan;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use jolt_field::F128;
 
@@ -22,6 +28,7 @@ use super::super::bytecode::projection::{
 };
 use super::lower::{binary_equality_chunks, InputSlices, LeafShape, MemberShape, OutputShape};
 use super::{Cuda, RecordCaps, RecordCore, RecordImage, RecordRegions, RecordStep};
+use crate::device::schedule::ram::ports::CompactPortHeaders;
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, GpuError, Shape, TableId};
 
@@ -225,6 +232,125 @@ struct ResidentHostedRecordProjection<'a> {
     scratch: DeviceTable<F128>,
 }
 
+#[repr(C)]
+struct LinkArgs {
+    headers: *const c_void,
+    packet: *const c_void,
+    inputs: *mut c_void,
+    fault: *mut c_void,
+    live: u32,
+    rounds: u32,
+    columns: u32,
+    cycle_bits: u32,
+    dead_cycle: u32,
+}
+
+super::launchers! {
+    "bjg_hosted_keccak_columns" => fn keccak_columns(LinkArgs);
+}
+
+// Each output descriptor holds a flag selector or a constant followed by
+// (shift, mask, digit table) chunks. The first round reuses this scratch.
+fn link_packet(link: &KeccakLinkSpec, point: &[F128]) -> Result<Vec<F128>, BinaryJoltProverError> {
+    let bad = || device_err("invalid Keccak link read");
+    if link.reads.len() != link.wire.len()
+        || link.wire.is_empty()
+        || link.wire.len() >= u16::MAX as usize
+    {
+        return Err(bad());
+    }
+    let mut packet = point.to_vec();
+    packet.resize(point.len() + link.wire.len(), ZERO);
+    for (i, (output, read)) in link.wire.iter().zip(&link.reads).enumerate() {
+        let desc = match (output, read) {
+            (LinkOutput::Flag(flag), KeccakLinkRead::Flag(index)) if index == flag && *flag < 2 => {
+                (*flag + 1) as u128
+            }
+            (
+                LinkOutput::Cycle(_) | LinkOutput::Mirror(_) | LinkOutput::Padding(_),
+                KeccakLinkRead::Cycle(read),
+            ) => {
+                let start = packet.len();
+                packet.push(read.constant());
+                for (shift, mask, digits) in read.chunks() {
+                    if shift >= 32 || mask >= u32::MAX as usize || digits.len() != mask + 1 {
+                        return Err(bad());
+                    }
+                    packet.push(F128::from_raw(shift as u128 | (mask as u128) << 32));
+                    packet.extend_from_slice(digits);
+                }
+                (start as u128) << 32 | (packet.len() as u128) << 64
+            }
+            _ => return Err(bad()),
+        };
+        packet[point.len() + i] = F128::from_raw(desc);
+    }
+    Ok(packet)
+}
+
+fn generate_link(
+    sources: Sources<'_>,
+    link: &KeccakLinkSpec,
+    point: &[F128],
+    inputs: &DeviceTable<F128>,
+    scratch: &DeviceTable<F128>,
+    coefficients: &[F128],
+) -> Result<(), BinaryJoltProverError> {
+    let bad = || device_err("invalid Keccak link source");
+    let ctx = sources.context;
+    let fault = sources.port_fault.ok_or_else(bad)?;
+    let slot = sources
+        .compact
+        .and_then(|ports| ports.slot_for_family(RamPortPlan::keccak_family(link.partition)))
+        .ok_or_else(bad)?;
+    let domain = 1usize.checked_shl(point.len() as u32).ok_or_else(bad)?;
+    if slot.record_bits != point.len()
+        || slot.live != link.live
+        || link.live > domain
+        || link.cycle_bits > 32
+        || link.dead_cycle >> link.cycle_bits != 0
+        || fault.is_empty()
+    {
+        return Err(bad());
+    }
+    let headers = match &slot.headers {
+        Some(CompactPortHeaders::Keccak(headers)) if headers.len() / 4 >= link.live => {
+            Some(headers)
+        }
+        None if link.live == 0 => None,
+        _ => return Err(bad()),
+    };
+    let packet = link_packet(link, point)?;
+    let generated = domain + 1 + link.wire.len() * (link.live + 1);
+    if packet.len() > scratch.len() || generated + coefficients.len() != inputs.len() {
+        return Err(bad());
+    }
+    let gpu = |e: GpuError| BinaryJoltProverError::Device(Box::new(e));
+    ctx.write_host(scratch, &packet).map_err(gpu)?;
+    ctx.write_host_at(inputs, generated, coefficients)
+        .map_err(gpu)?;
+    let args = LinkArgs {
+        headers: headers.map_or(ptr::null(), DeviceTable::device),
+        packet: scratch.device(),
+        inputs: inputs.device_mut(),
+        fault: fault.device_mut(),
+        live: link.live as u32,
+        rounds: point.len() as u32,
+        columns: link.wire.len() as u32,
+        cycle_bits: link.cycle_bits as u32,
+        dead_cycle: link.dead_cycle as u32,
+    };
+    let leases = [&scratch.lease, &inputs.lease, &fault.lease]
+        .into_iter()
+        .chain(headers.map(|h| &h.lease));
+    ctx.launch_leases("Keccak link columns", leases, |stream| {
+        // SAFETY: checked prefix and period lengths fit inputs. Packet offsets
+        // index only the digit slices above. The launch retains all four leases.
+        unsafe { keccak_columns(&args, stream) }
+    })
+    .map_err(gpu)
+}
+
 impl ProjectionPlan for HostedRecordProjectionPlan {
     fn scratch_fields(&self) -> usize {
         self.caps.scratch
@@ -244,7 +370,8 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
         let to_err = |e: GpuError| BinaryJoltProverError::Device(Box::new(e));
         let upload = |image: RecordImage,
                       input_slices: &InputSlices<'_>,
-                      check: Piece<'a>|
+                      check: Piece<'a>,
+                      link: Option<(&KeccakLinkSpec, &[F128])>|
          -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
             let actual = image.caps();
             if !self.caps.fits(actual) {
@@ -252,7 +379,19 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
                     "lowered hosted record exceeds declared arena caps",
                 ));
             }
-            let inputs = if input_slices.len() == 0 {
+            let scratch = ctx.reserve(self.scratch, actual.scratch).map_err(to_err)?;
+            let inputs = if let Some((link, point)) = link {
+                let table = ctx.reserve(self.inputs, actual.inputs).map_err(to_err)?;
+                generate_link(
+                    sources,
+                    link,
+                    point,
+                    &table,
+                    &scratch,
+                    &input_slices.materialize(),
+                )?;
+                table
+            } else if input_slices.len() == 0 {
                 DeviceTable::from_host(ctx, self.inputs, std::slice::from_ref(&ZERO))
                     .map_err(to_err)?
             } else {
@@ -276,7 +415,6 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
                 .map_err(to_err)?
                 .into_read_only();
             let levels = ctx.reserve(self.levels, actual.levels).map_err(to_err)?;
-            let scratch = ctx.reserve(self.scratch, actual.scratch).map_err(to_err)?;
             Ok(Box::new(ResidentHostedRecordProjection {
                 check,
                 image,
@@ -289,35 +427,28 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
         let map_err = |e| BinaryJoltProverError::Device(Box::new(e));
         match self.group.family {
             Family::Keccak(partition) => {
-                let mut links = Vec::with_capacity(members.len());
                 let mut early = Vec::with_capacity(members.len());
-                let mut wire = None;
+                let mut shared = None;
                 for (member, degrees) in members.iter().zip(&self.group.degrees) {
-                    let Some(HostedDeviceSpec::KeccakLink(link)) = member.device_spec() else {
-                        return Err(device_err("missing keccak link"));
+                    let Some(HostedDeviceSpec::KeccakLink(check, link)) = member.device_spec()
+                    else {
+                        return Err(device_err("missing resident Keccak link"));
                     };
-                    let (link_member, link_wire) = link
-                        .check
-                        .ok_or_else(|| device_err("keccak link spec missing verifier check"))?;
-                    if link.partition != Some(partition)
-                        || *wire.get_or_insert(link_wire) != link_wire
+                    if link.partition != partition
+                        || !ptr::eq(*shared.get_or_insert(link), link)
+                        || link.wire.len() != self.group.fields
                     {
-                        return Err(device_err(
-                            "keccak members disagree on the partition or wire",
-                        ));
+                        return Err(device_err("inconsistent Keccak partition"));
                     }
-                    early.push((link_member, &degrees[..], member.input_claim()));
-                    links.push(link);
+                    early.push((check, &degrees[..], member.input_claim()));
                 }
-                let (image, inputs) = RecordImage::link_group(
-                    &links,
-                    &self.group.degrees,
-                    self.group.sender,
-                    self.group.fields,
-                )
-                .map_err(map_err)?;
-                let wire = wire.ok_or_else(|| device_err("empty keccak link"))?;
-                upload(image, &inputs, Piece::Keccak((wire, early)))
+                let link = shared.ok_or_else(|| device_err("empty Keccak link"))?;
+                let point = early[0].0.point();
+                let checks = (link.wire.as_slice(), early);
+                let (image, inputs) =
+                    RecordImage::link_group(&checks, link.live, self.group.sender)
+                        .map_err(map_err)?;
+                upload(image, &inputs, Piece::Keccak(checks), Some((link, point)))
             }
             Family::Binary { kind } => {
                 let [member] = members else {
@@ -342,7 +473,7 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
                     &spec,
                     &self.group.degrees[0],
                     map_err,
-                    |image, inputs| upload(image, inputs, Piece::Binary(bin.reduction)),
+                    |image, inputs| upload(image, inputs, Piece::Binary(bin.reduction), None),
                 )
             }
             _ => Err(device_err("hosted record spec family mismatch")),
