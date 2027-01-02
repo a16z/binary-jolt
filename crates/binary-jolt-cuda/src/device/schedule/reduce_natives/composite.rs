@@ -921,22 +921,6 @@ enum NativesSource<'a> {
 }
 
 impl CompositeDeclaration {
-    /// Borrows the committed rows and family tables for the prepared run.
-    pub fn prepare<'a>(
-        &'a self,
-        ctx: &ProofContext,
-        inputs: &NativesInputs<'_>,
-        rows: &'a DeviceTable<F128>,
-        family: Option<(&'a PreparedFamily<'a>, &'a DeviceTable<F128>)>,
-    ) -> Result<PreparedComposite<'a>, ScheduleError> {
-        self.prepare_rows(
-            ctx,
-            NativesSource::Upload(inputs),
-            CompositeTable::Arena(rows),
-            family,
-        )
-    }
-
     /// Runs on the rows still leased by the trace commitment.
     pub(crate) fn prepare_resident<'a>(
         &'a self,
@@ -1345,11 +1329,6 @@ impl PreparedComposite<'_> {
             },
             inputs,
         })
-    }
-
-    pub fn launches(&self) -> Result<usize, ScheduleError> {
-        self.schedule
-            .launches(&self.producer(None, false)?, TailMode::Graph)
     }
 
     /// Runs one graph. The schedule executor reads back at the batch boundary.

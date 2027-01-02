@@ -282,11 +282,6 @@ impl RamPlan {
             .ok_or(Failure::TableShape)
     }
 
-    /// Each scheduled op with its step, in op order.
-    pub fn steps(&self) -> &[PlannedStep] {
-        &self.steps
-    }
-
     /// Each member round's challenge draw, in round order.
     pub fn challenges(&self) -> &[usize] {
         &self.challenges

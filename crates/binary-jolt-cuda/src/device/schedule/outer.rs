@@ -565,17 +565,6 @@ pub(crate) struct OuterCore<'a, T> {
 }
 
 impl<'a, T: Table> OuterCore<'a, T> {
-    /// Refuses read-only or short banks or scratch, a short `tau`, windows other
-    /// than the plan's or that miss a cycle round's pairs, and any two
-    /// overlapping regions.
-    pub(crate) fn new(
-        plan: &'a OuterPlan,
-        tables: OuterRegions<T>,
-        windows: Vec<[usize; 4]>,
-    ) -> Result<Self, ScheduleError> {
-        Self::for_prefix(plan, tables, windows, CyclePrefix(plan.cycle_count()?))
-    }
-
     fn for_prefix(
         plan: &'a OuterPlan,
         tables: OuterRegions<T>,
@@ -675,7 +664,7 @@ impl<'a, T: Table> OuterCore<'a, T> {
             Launch::Message(&message),
         ];
         // SAFETY: every address is a leased input or this step's challenge slot,
-        // sized and disjoint as `new` checked.
+        // sized and disjoint as `for_prefix` checked.
         Ok((
             unsafe { launch_all(kernels, stream, &launches) },
             DEGREE as u8,
@@ -756,20 +745,6 @@ pub struct FoldedOuter<'a, R> {
 }
 
 impl<'a, R: Producer> FoldedOuter<'a, R> {
-    /// `row_inputs` lists every table the row producer reads or writes. The
-    /// bank columns, `tau`, the equality table and the scratch must occupy
-    /// pairwise disjoint device ranges.
-    pub fn new(
-        rows: R,
-        plan: &'a OuterPlan,
-        tables: OuterTables<'a>,
-        windows: Vec<[usize; 4]>,
-        row_inputs: &[&'a DeviceTable<F128>],
-    ) -> Result<Self, ScheduleError> {
-        let core = OuterCore::new(plan, tables.handles(), windows)?;
-        Ok(Self::over(rows, core, row_inputs))
-    }
-
     fn over(
         rows: R,
         core: OuterCore<'a, &'a DeviceTable<F128>>,

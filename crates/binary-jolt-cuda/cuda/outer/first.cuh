@@ -32,23 +32,9 @@ struct OuterRowArgs {
   uint32_t round;
   uint32_t blocks;
   uint32_t patch_blocks;
-  uint32_t resident_words;
+  uint32_t reserved;
 };
 static_assert(sizeof(OuterRowArgs) == 160, "OuterRowArgs layout");
-
-__device__ __forceinline__ void row_words(const uint64_t* words, uint64_t cycle, bool resident,
-                                          uint64_t (&out)[3]) {
-  if (resident) {
-    const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(words) + cycle);
-    out[0] = uint64_t(ab.x);
-    out[1] = uint64_t(ab.y);
-    out[2] = uint64_t(ab.x) & uint64_t(ab.y);
-  } else {
-    const uint64_t* src = words + 3 * cycle;
-#pragma unroll
-    for (int lane = 0; lane < 3; ++lane) out[lane] = ldg_u64(src + lane);
-  }
-}
 
 // `low[x] = eq(r, x)` over the bound rows, `high[y] = eq(tau[j + 1..6], y)` over the
 // rows above the round's, and `theta = θ⁴ low[0]`. Every thread must call it.
@@ -100,14 +86,8 @@ __device__ __forceinline__ void row_moments(F128 weight, const F128 (&zero)[3],
 // for single `LDS.128` lookups. `high_theta` must be set before the call.
 template <uint32_t ROUND>
 __device__ __forceinline__ void row_tables(const RowWeights& weights, const F128& high_theta,
-                                           AlignedF128* scaled, AlignedF128* tables,
-                                           bool resident) {
-  if constexpr (ROUND == 0) {
-    for (uint32_t e = threadIdx.x; e < ROW_LOOKUP_FIELDS; e += blockDim.x) {
-      const F128 v = high_byte_entry(weights.high, e);
-      tables[e] = {v.lo, v.hi};
-    }
-  } else if constexpr (ROUND <= 3) {
+                                           AlignedF128* scaled, AlignedF128* tables) {
+  if constexpr (ROUND <= 3) {
     using P = RowPairs<ROUND>;
     for (uint32_t k = threadIdx.x; k < P::SCRATCH; k += blockDim.x) {
       const F128 v = pair_scratch_entry<ROUND>(weights.low, weights.high, k);
@@ -115,7 +95,7 @@ __device__ __forceinline__ void row_tables(const RowWeights& weights, const F128
     }
     __syncthreads();
     for (uint32_t e = threadIdx.x; e < P::FIELDS; e += blockDim.x) {
-      const F128 v = pair_entry<ROUND>(weights.low, scaled, high_theta, e, resident);
+      const F128 v = pair_entry<ROUND>(weights.low, scaled, high_theta, e);
       tables[e] = {v.lo, v.hi};
     }
   } else if constexpr (ROUND == 4) {
@@ -140,6 +120,9 @@ __device__ __forceinline__ void row_tables(const RowWeights& weights, const F128
   __syncthreads();
 }
 
+// Constant operands give C = A B before and after binding, so all moments vanish.
+constexpr uint8_t ROW_SKIP = LANE_IRREGULAR | LANE_ZERO | LANE_CONSTANT_A | LANE_CONSTANT_B;
+
 // Checked resident round 0 only accumulates the leading moment, saving two
 // accumulators (24 registers) and two thirds of the reductions.
 __global__ void binary_jolt_outer_rows0_resident(OuterRowArgs args) {
@@ -153,12 +136,11 @@ __global__ void binary_jolt_outer_rows0_resident(OuterRowArgs args) {
     tables[e] = {v.lo, v.hi};
   }
   __syncthreads();
-  constexpr uint8_t skip = LANE_IRREGULAR | LANE_ZERO | LANE_CONSTANT_A | LANE_CONSTANT_B;
   F128 leading[1] = {{0, 0}};
   split_weighted_leading(
       args.eq, args.cycles, leading[0], [&](uint64_t c, F128 weight, F128Accumulator& sum) {
         const uint8_t flag = __ldg(args.flags + c);
-        if (flag & skip) return;
+        if (flag & ROW_SKIP) return;
         const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
         sum.add(weight,
                 checked_row_leading(tables, high_theta, uint64_t(ab.x), uint64_t(ab.y),
@@ -183,34 +165,21 @@ __global__ void binary_jolt_outer_rows(OuterRowArgs args) {
   row_weights(args, weights);
   if (threadIdx.x == 0) high_theta = f128_mul(load_table(weights.high, 0), weights.theta);
   // `row_tables` syncs before any thread reads `high_theta`.
-  const bool resident = args.resident_words;
-  row_tables<ROUND>(weights, high_theta, scaled, tables, resident);
+  row_tables<ROUND>(weights, high_theta, scaled, tables);
   F128 values[3] = {{0, 0}, {0, 0}, {0, 0}};
-  // When one checked operand is constant, C is that constant times the
-  // other operand before and after binding, so every row moment vanishes.
-  const uint8_t skip =
-      LANE_IRREGULAR | (resident ? LANE_ZERO | LANE_CONSTANT_A | LANE_CONSTANT_B : 0);
   split_weighted_moments(
-      args.eq, args.cycles, ROUND != 0 || !resident, values,
+      args.eq, args.cycles, true, values,
       [&](uint64_t c, F128 weight, F128Accumulator (&sums)[3]) {
         const uint8_t flag = __ldg(args.flags + c);
-        if (flag & skip) return;
-        uint64_t words[3];
-        row_words(args.words, c, resident, words);
-        const uint64_t a = words[0], b = words[1], cw = words[2];
+        if (flag & ROW_SKIP) return;
+        const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
+        const uint64_t a = ab.x, b = ab.y;
         const bool right_key = flag & LANE_RIGHT_KEY_BIT, less_than = flag & LANE_LESS_THAN;
         F128 cycle[3];
-        if constexpr (ROUND == 0) {
-          row_cycle_first(tables, high_theta, a, b, cw, right_key, less_than, cycle);
-        } else if constexpr (ROUND <= 3) {
-          row_cycle_pairs<ROUND>(tables, high_theta, a, b, cw, right_key, less_than, cycle,
-                                 resident);
-        } else if constexpr (ROUND == 4) {
-          row_cycle<4, false>(tables, tables + RowChunks<4>::SCALED, weights.theta, high_theta, a,
-                              b, cw, right_key, less_than, cycle);
+        if constexpr (ROUND <= 3) {
+          row_cycle_pairs<ROUND>(tables, high_theta, a, b, right_key, less_than, cycle);
         } else {
-          row_cycle<5, true>(tables, tables, weights.theta, weights.theta, a, b, cw, right_key,
-                             less_than, cycle);
+          row_cycle<ROUND>(tables, weights.theta, high_theta, a, b, right_key, less_than, cycle);
         }
 #pragma unroll
         for (int k = 0; k < 3; ++k) sums[k].add(weight, cycle[k]);
@@ -261,10 +230,7 @@ extern "C" int bjg_outer_rows(const OuterRowArgs* args, cudaStream_t stream) {
   if (args->round >= ROW_VARIABLES || args->blocks == 0) return int(cudaErrorInvalidValue);
   switch (args->round) {
     case 0:
-      if (args->resident_words)
-        binary_jolt_outer_rows0_resident<<<args->blocks, THREADS, 0, stream>>>(*args);
-      else
-        binary_jolt_outer_rows<0><<<args->blocks, THREADS, 0, stream>>>(*args);
+      binary_jolt_outer_rows0_resident<<<args->blocks, THREADS, 0, stream>>>(*args);
       break;
     case 1: binary_jolt_outer_rows<1><<<args->blocks, THREADS, 0, stream>>>(*args); break;
     case 2: binary_jolt_outer_rows<2><<<args->blocks, THREADS, 0, stream>>>(*args); break;
@@ -299,10 +265,8 @@ struct OuterDecodeArgs {
   uint64_t pairs;
   uint32_t cycle;
   uint32_t blocks;
-  uint32_t resident_words;
-  uint32_t reserved;
 };
-static_assert(sizeof(OuterDecodeArgs) == 200, "OuterDecodeArgs layout");
+static_assert(sizeof(OuterDecodeArgs) == 192, "OuterDecodeArgs layout");
 
 // `low[x] = eq(r, x)` over all six row variables, `theta = θ⁴ low[0]` and the
 // 16-byte aligned byte tables of `low` (`lookup.cuh`). Every thread must call it.
@@ -366,20 +330,12 @@ __device__ __forceinline__ void decode_cycle(const OuterDecodeArgs& args,
     }
     return;
   }
-  if (args.resident_words) {
-    if (flag & LANE_ZERO) {
-      out[0] = out[1] = out[2] = F128{};
-      return;
-    }
-    const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
-    lift_resident(weights.bytes, weights.theta, uint64_t(ab.x), uint64_t(ab.y), flag, out);
+  if (flag & LANE_ZERO) {
+    out[0] = out[1] = out[2] = F128{};
     return;
   }
-  const uint64_t* words = args.words + 3 * c;
-#pragma unroll
-  for (int lane = 0; lane < 3; ++lane) out[lane] = lift64(weights.bytes, ldg_u64(words + lane));
-  if (flag & LANE_RIGHT_KEY_BIT) out[1] = f128_add(out[1], weights.theta);
-  if (flag & LANE_LESS_THAN) out[2] = f128_add(out[2], weights.theta);
+  const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
+  lift_resident(weights.bytes, weights.theta, uint64_t(ab.x), uint64_t(ab.y), flag, out);
 }
 
 __device__ __forceinline__ F128 decode_bind(F128 low, F128 high, F128 r) {
@@ -417,7 +373,7 @@ __global__ void binary_jolt_outer_decode(OuterDecodeArgs args) {
         const uint32_t flags = BIND ? __ldg(reinterpret_cast<const uint32_t*>(source))
                                     : __ldg(reinterpret_cast<const uint16_t*>(source));
         constexpr uint32_t zero_mask = (BIND ? 0x01010101u : 0x0101u) * LANE_ZERO;
-        const bool all_zero = args.resident_words && (flags & zero_mask) == zero_mask;
+        const bool all_zero = (flags & zero_mask) == zero_mask;
         F128 zero[3], one[3];
         if (all_zero) {
 #pragma unroll
