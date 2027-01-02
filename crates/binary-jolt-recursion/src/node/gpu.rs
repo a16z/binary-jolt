@@ -272,7 +272,9 @@ impl NodeProver for GpuNodeProver {
             Vec::new(),
             node.source.memory,
         ))?;
-        if let Some(slab) = node.exec_programs.take_scout_slab() {
+        if let Some(slab) =
+            scheduler::take_node_slab().or_else(|| node.exec_programs.take_scout_slab())
+        {
             let _ = scouting.record("recycled_words", slab.tape.capacity());
             scout.install_recycled_slab(slab);
         }
@@ -433,19 +435,44 @@ impl NodeProver for GpuNodeProver {
             .checked_shl(checked.families().placement().log_committed_sheets() as u32)
             .ok_or(NodeRowsError::Overflow)?;
         let expansion = ExpandCapacity::for_descriptor(checked.families(), bytecode.rows().len());
-        let shape = tracing::info_span!(
-            "recursion.node.shape",
-            expanded_rows,
-            cycles,
-            committed_rows
-        )
-        .in_scope(|| {
-            let mut artifacts = node
-                .artifacts
-                .lock()
-                .map_err(|_| device("node planner poisoned"))?;
-            Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
-        })?;
+        let shape = || -> NodeResult<_> {
+            let shape = tracing::info_span!(
+                "recursion.node.shape",
+                expanded_rows,
+                cycles,
+                committed_rows
+            )
+            .in_scope(|| {
+                let mut artifacts = node
+                    .artifacts
+                    .lock()
+                    .map_err(|_| device("node planner poisoned"))?;
+                Shape::strict_node(pre, &checked, region, expansion, &mut artifacts).map_err(device)
+            })
+            .map_err(Into::into);
+            drop(planning);
+            shape
+        };
+        let layout = checked.families().layout();
+        let pack = || -> NodeResult<_> {
+            let _pack = tracing::info_span!("cuda.exec.pack").entered();
+            let exec_program = node.exec_programs.get(pre, layout, || {
+                Ok(ExecRecordDomains::from_record_domains(
+                    &node.source.scout_domains.0,
+                ))
+            })?;
+            let exec_input = ExecChunkInput::from_segment_data(
+                &exec_program,
+                bytecode,
+                &segments,
+                data,
+                cycles,
+                final_pc,
+            )
+            .map_err(device)?;
+            Ok((exec_program, exec_input))
+        };
+        let (shape, (exec_program, exec_input)) = scheduler::with_node_pack(shape, pack)?;
         let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
@@ -454,22 +481,6 @@ impl NodeProver for GpuNodeProver {
             committed_rows,
             shape,
         };
-        drop(planning);
-        let _pack = tracing::info_span!("cuda.exec.pack").entered();
-        let exec_program = node.exec_programs.get(pre, plan.families.layout(), || {
-            Ok(ExecRecordDomains::from_record_domains(
-                &node.source.scout_domains.0,
-            ))
-        })?;
-        let exec_input = ExecChunkInput::from_segment_data(
-            &exec_program,
-            bytecode,
-            &segments,
-            data,
-            cycles,
-            final_pc,
-        )
-        .map_err(device)?;
         Ok(GpuNodeRequest {
             statement,
             advice: advice_bytes,

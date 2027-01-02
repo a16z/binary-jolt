@@ -158,6 +158,7 @@ impl SlabCounts {
         // First touch must not queue behind static key construction on the Rayon pool.
         fn touch<T: Copy>(buffer: &mut Vec<T>, target: usize, value: T) {
             if buffer.try_reserve_exact(target).is_ok() {
+                advise_large_buffer(buffer.spare_capacity_mut());
                 for page in buffer
                     .spare_capacity_mut()
                     .iter_mut()
@@ -169,6 +170,7 @@ impl SlabCounts {
         }
         thread::scope(|scope| {
             if slab.tape.try_reserve_exact(self.tape).is_ok() {
+                advise_large_buffer(slab.tape.spare_capacity_mut());
                 for part in slab
                     .tape
                     .spare_capacity_mut()
@@ -340,7 +342,7 @@ pub struct PlannedChunk {
 
 // Recycling is opportunistic. Never wait for a consumer to return storage.
 #[derive(Default)]
-struct Spare<T>(Mutex<Option<T>>);
+pub(super) struct Spare<T>(Mutex<Option<T>>);
 
 impl<T> Spare<T> {
     fn put(&self, value: T) {
@@ -355,7 +357,7 @@ impl<T> Spare<T> {
         self.0.try_lock().is_ok_and(|spare| spare.is_none())
     }
 
-    fn take(&self) -> Option<T> {
+    pub(super) fn take(&self) -> Option<T> {
         self.0.try_lock().ok()?.take()
     }
 }
@@ -967,12 +969,12 @@ impl<'a, S: BitsCommitmentProver> ChunkBuilder<'a, S> {
             if self.cut.record_budget().is_none() {
                 self.prepare_scout()?;
             }
-            let first = self.cut.prefetch_scout_slab(scope);
             let domains = scheduler::run(Task::Genesis, || {
                 info_span!("continuation.block.pre.exec_domains")
                     .in_scope(|| self.cut.record_domains())
             })?;
             let loading = load(domains)?;
+            let first = self.cut.prefetch_scout_slab(scope);
             let cutter = scheduler::run(Task::Genesis, || {
                 self.with_scout_advice(advice, chunk_cap)?
                     .into_scout_cutter()
@@ -1111,7 +1113,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             return self.forward(scout, check_halt, consume, count);
         }
         let classes = budget.classes();
-        let chunk_slab_rx = Arc::new(Spare::default());
+        let chunk_slab_rx = scheduler::scout_storage();
         let mut prefetch_successor = warm;
         let offsets_rx = Arc::new(Spare::default());
         let cut_state_started = Instant::now();
@@ -1170,14 +1172,18 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            // Packing can return the first slab during the second cut. Avoid
-            // faulting a third slab alongside the first pack and router build.
-            if prefetch_successor && self.cutter.index == 0 && self.cutter.row_count() >= (1 << 24)
+            // Leave early memory bandwidth to the key and the active scout.
+            // Later cuts reuse returned storage or grow it on demand.
+            if prefetch_successor
+                && self.cutter.index == 0
+                && self.cutter.row_count() >= self.cutter.cycles / 2
             {
                 prefetch_successor = false;
                 if let Some(tx) = plan.slab_recycle.clone() {
                     if tx.is_empty() {
                         let _ = scheduler::spawn(scope, Task::Coordinate, move || {
+                            let _span =
+                                info_span!("continuation.block.pre.successor_slab").entered();
                             tx.put(initial.prefault());
                         });
                     }

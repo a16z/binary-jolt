@@ -168,6 +168,10 @@ pub(crate) fn prove<P: NodeProver>(
 ) -> PipelineResult<ProgramProof> {
     let recursive_entry = Instant::now();
     let _block = scheduler::block();
+    #[cfg(feature = "cuda")]
+    if matches!(chunk_backend, ChunkBackend::Cuda { .. }) {
+        scheduler::share_node_slab();
+    }
     let validation = tracing::info_span!("recursion.validate").entered();
     if let ChunkSource::Stream(request) | ChunkSource::Profiled(request, _) = &chunks {
         check_chunks(request.chunk_cap as usize)?;
