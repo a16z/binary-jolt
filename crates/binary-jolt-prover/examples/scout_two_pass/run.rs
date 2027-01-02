@@ -4,6 +4,7 @@ use std::{
     fs,
     io::{stdout, Write},
     path::PathBuf,
+    process::{self, Command},
     sync::{
         mpsc::{channel, Receiver},
         Arc,
@@ -276,6 +277,49 @@ fn rss() -> Checked<u64> {
         .parse()?)
 }
 
+struct Schedule {
+    cpu: u64,
+    wait: u64,
+}
+
+impl Schedule {
+    fn read() -> Checked<Self> {
+        let data = fs::read_to_string("/proc/thread-self/schedstat")?;
+        let mut fields = data.split_whitespace();
+        Ok(Self {
+            cpu: fields.next().ok_or("missing CPU time")?.parse()?,
+            wait: fields.next().ok_or("missing run queue time")?.parse()?,
+        })
+    }
+}
+
+struct Pin {
+    core: usize,
+    original: String,
+}
+
+impl Pin {
+    fn new(core: usize) -> Checked<Self> {
+        let original = fs::read_to_string("/proc/thread-self/status")?
+            .lines()
+            .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
+            .ok_or("missing affinity")?
+            .trim()
+            .to_owned();
+        Ok(Self { core, original })
+    }
+
+    fn apply(cpus: &str) -> Checked<()> {
+        let output = Command::new("taskset")
+            .args(["-pc", cpus, &process::id().to_string()])
+            .output()?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+        }
+        Ok(())
+    }
+}
+
 impl Block<'_> {
     fn cutter(&self) -> Checked<ScoutCutter<'_, WhirBits>> {
         let prep = &self.program.prep;
@@ -318,7 +362,14 @@ impl Block<'_> {
         Ok((cuts, first.ok_or("missing cut")?, start.elapsed()))
     }
 
-    fn trial(&self, block: &str, round: usize, threads: usize, overlap: bool) -> Checked<()> {
+    fn trial(
+        &self,
+        block: &str,
+        round: usize,
+        threads: usize,
+        overlap: bool,
+        pin: Option<&Pin>,
+    ) -> Checked<()> {
         let p = self.program;
         let cutter = self.cutter()?;
         let mut previous = RamVersion::default();
@@ -327,6 +378,11 @@ impl Block<'_> {
         let (mut copy, mut pages) = (Duration::ZERO, 0);
         let (send, receive) = channel();
         fs::write("/proc/self/clear_refs", "5")?;
+        let mode = if overlap { "o" } else { "i" };
+        let label = format!("p1-{block}-{mode}{threads}");
+        let original = fs::read_to_string("/proc/thread-self/comm")?;
+        let sched = Schedule::read()?;
+        fs::write("/proc/thread-self/comm", label)?;
         let start = Instant::now();
         let pool = ThreadPoolBuilder::new().num_threads(threads).build()?;
         let mut scout = p
@@ -349,10 +405,18 @@ impl Block<'_> {
         if overlap {
             begin.send(start)?;
         }
+        let mut pin_time = Duration::ZERO;
+        let mut affinity = Ok(());
         let native = cutter.count_aligned(
             &mut scout,
             PIECES,
-            |live, _, _| {
+            |live, chunk, piece| {
+                // Let every helper inherit the launch mask before moving the producer.
+                if let Some(p) = pin.filter(|_| chunk == 0 && piece == 0) {
+                    let before = Instant::now();
+                    affinity = Pin::apply(&p.core.to_string());
+                    pin_time = before.elapsed();
+                }
                 let before = Instant::now();
                 let (snapshot, changed) = live.snapshot_native(&mut previous);
                 copy += before.elapsed();
@@ -369,6 +433,12 @@ impl Block<'_> {
             return Err("counting guest output mismatch".into());
         }
         let pass1 = start.elapsed();
+        let end = Schedule::read()?;
+        fs::write("/proc/thread-self/comm", original.trim_end())?;
+        affinity?;
+        if let Some(p) = pin {
+            Pin::apply(&p.original)?;
+        }
         let recording_start = Instant::now();
         if !overlap {
             begin.send(recording_start)?;
@@ -412,6 +482,9 @@ impl Block<'_> {
             json!({
                 "block":block, "round":round,"threads":threads, "overlap":overlap,
                 "rows":rows,"cuts":cuts.iter().map(|c| (c.0.end,c.0.log_K_ram)).collect::<Vec<_>>(),
+                "cpu_ms":ms(Duration::from_nanos(end.cpu - sched.cpu)),
+                "wait_ms":ms(Duration::from_nanos(end.wait - sched.wait)),
+                "pinned":pin.map(|p| p.core), "pin_ms":ms(pin_time),
                 "p1_ms":ms(pass1), "mips":rows as f64/ms(pass1)/1000., "snapshot_ms":ms(copy),
                 "native_ms":ms(native), "pages":pages, "cut0_ms":ms(cuts[0].2), "record_ms":ms(output.wall),
                 "join_ms":ms(output.join), "record0_ms":ms(output.first), "ready0_ms":ms(first),
@@ -476,8 +549,21 @@ pub fn measure() -> Checked<()> {
         .ok_or("missing repetition count")?
         .to_string_lossy()
         .parse()?;
-    if repeats == 0 || args.next().is_some() {
-        return Err("expected a positive repetition count as the last argument".into());
+    let mut counts = vec![1, 2, 4, 8, 16];
+    let mut pin = None;
+    while let Some(flag) = args.next() {
+        let value = args.next().ok_or("missing option value")?;
+        let value = value.to_str().ok_or("non-UTF8 option")?;
+        if flag == "--pin" {
+            pin = Some(Pin::new(value.parse()?)?);
+        } else if flag == "--workers" {
+            counts = value.split(',').map(str::parse).collect::<Result<_, _>>()?;
+        } else {
+            return Err("expected --pin CPU or --workers LIST".into());
+        }
+    }
+    if repeats == 0 || counts.is_empty() || counts.contains(&0) {
+        return Err("expected positive trials and worker counts".into());
     }
     let recorder = Arc::new(NativeSegmentProgram::load_prebuilt_dir(
         &record_dir,
@@ -536,13 +622,13 @@ pub fn measure() -> Checked<()> {
                 })
             )?;
             drop(serial);
-            let mut counts = [1, 2, 4, 8, 16];
+            let mut counts = counts.clone();
             if round % 2 == 1 {
                 counts.reverse();
             }
             for n in counts {
                 for overlap in [false, true] {
-                    run.trial(block, round, n, overlap)?;
+                    run.trial(block, round, n, overlap, pin.as_ref())?;
                 }
             }
         }
