@@ -6,7 +6,7 @@ use super::super::weights::{weighted_prefix_mass, Omega};
 use super::{failure, prefix_mass, Activity, PointerCertificate, PointerRelation};
 use crate::domain::{ActivityRuns, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
-use crate::points::{dyadic_span, eq, eq_index};
+use crate::points::{self, eq, eq_index};
 use crate::stages::link::binary::gf::term_sum;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use binary_jolt_arith::family::pointer::packed::RecordRects;
@@ -74,12 +74,8 @@ impl PointerCertificate {
         let Some(Activity { host, .. }) = self.activity else {
             return Ok(None);
         };
-        let runs = self.rects.rank_spans().map(|(first, log)| {
-            let (low, scale) =
-                dyadic_span(point, log, first).map_err(|e| failure(e.to_string()))?;
-            Ok((host + first, low.to_vec(), scale))
-        });
-        runs.collect::<Result<_, VerifierError>>().map(Some)
+        let runs = points::activity_runs(point, host, self.rects.rank_spans());
+        runs.map(Some).map_err(|e| failure(e.to_string()))
     }
 
     fn split_bigint<'a, V>(

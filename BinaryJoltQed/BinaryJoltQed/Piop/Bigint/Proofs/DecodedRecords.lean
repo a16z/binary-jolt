@@ -138,7 +138,7 @@ record reduction, the decoded cycle of each record, and the class's code.
 
 How to read it: this is `classRecords` with `RecordReduction.decodedPointer` as the pointer.
 The committed data fixes the pointer before the registration draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def decodedRecords : ClassRecords O :=
   c.classRecords R (R.decodedPointer data)
 

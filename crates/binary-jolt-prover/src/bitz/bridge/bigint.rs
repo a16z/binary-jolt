@@ -21,7 +21,8 @@ use binary_jolt_arith::family::capacity::Reservation;
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
-    increment_claim, owns_tag, BigintBridgeProof, BigintCycleValues, RegisteredBigint,
+    increment_claim, membership_points, owns_tag, BigintBridgeProof, BigintCycleValues,
+    RegisteredBigint,
 };
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
 use binary_jolt_verifier::bitz::bridge::claims::{PendingCycleClaim, SourceGather, SourceId};
@@ -29,6 +30,7 @@ use binary_jolt_verifier::bitz::bridge::ports::prefix::{ExitShape, PortExit};
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::bitz::bridge::ports::{PortPrefix, PortView, PortWeights};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
+use binary_jolt_verifier::bitz::bridge::weights::prefix_mass;
 use binary_jolt_verifier::bitz::front::FrontError;
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
@@ -41,7 +43,7 @@ use binary_jolt_verifier::stages::reduce::cycles::{
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use binary_jolt_verifier::statement::FamilyDescriptor;
-use binary_jolt_verifier::transcript::PreparedTranscript;
+use binary_jolt_verifier::transcript::{absorb_send, PreparedTranscript};
 #[cfg(not(target_os = "zkvm"))]
 use jolt_field::Zero;
 use jolt_field::{One, F128};
@@ -262,6 +264,9 @@ struct HostColumns {
     fetched: Vec<SourceColumn>,
 }
 
+/// Sends the membership masses and returns what the proof carries.
+type MassSend<'a> = &'a mut dyn FnMut(&[F128]) -> Vec<F128>;
+
 impl Run {
     fn pointers(
         &self,
@@ -281,18 +286,21 @@ impl Run {
         Ok((class.log_records, &class.bases))
     }
 
+    /// Registers the calls; a zero-knowledge row gives `send`, which sends each class's
+    /// membership mass after its point.
     pub fn register<T: FieldTranscript<F128>>(
         families: &FamilyDescriptor,
         records: &BigintRecords,
         leaves: &NormalizedLeaves,
         transcript: (&mut T, &mut impl VectorChallenges<T>),
+        send: Option<MassSend<'_>>,
     ) -> Result<Self, BinaryJoltProverError> {
         Self::register_classes(
             families,
             RunSource::Host(Arc::clone(&records.witness)),
             |ordinal| records.pointers.get(ordinal).cloned(),
             leaves,
-            transcript,
+            (transcript, send),
         )
     }
 
@@ -301,7 +309,10 @@ impl Run {
         source: RunSource,
         mut class_pointers: impl FnMut(usize) -> Option<Vec<usize>>,
         leaves: &NormalizedLeaves,
-        transcript: (&mut T, &mut impl VectorChallenges<T>),
+        ((transcript, vectors), send): (
+            (&mut T, &mut impl VectorChallenges<T>),
+            Option<MassSend<'_>>,
+        ),
     ) -> Result<Self, BinaryJoltProverError> {
         let placement = families.bigint_placement().ok_or_else(shape)?;
         let log_t = families.log_T();
@@ -332,8 +343,25 @@ impl Run {
                 return Err(shape());
             }
         }
-        let registered =
-            RegisteredBigint::register(&ClearDomain, placement, &leaves.bigint_native, transcript)?;
+        let taus = membership_points(placement, (&mut *transcript, vectors))?;
+        let mut masses = None;
+        if let Some(send) = send {
+            let sums = placement.classes().iter().zip(&taus);
+            let sums = sums.map(|(placed, tau)| prefix_mass(tau, placed.live() as usize));
+            let sums = sums
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(BinaryJoltVerifierError::from)?;
+            absorb_send(transcript, &send(&sums));
+            masses = Some(sums);
+        }
+        let endpoints = &leaves.bigint_native;
+        let registered = RegisteredBigint::with_masses(
+            &ClearDomain,
+            placement,
+            endpoints,
+            (taus, masses.as_deref()),
+            transcript,
+        )?;
         Ok(Self {
             registered,
             source,

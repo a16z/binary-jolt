@@ -219,7 +219,7 @@ fn lane_write_rejects_a_port_placement() {
         assert!(class.ports().is_some());
         let mut rows = committed(&checked);
         let mut jobs = Vec::new();
-        collect_advice_jobs(rows.len(), class, &records.rows[MULMOD], &mut jobs).unwrap();
+        collect_advice_jobs(rows.len(), class, (&records.rows[MULMOD], false), &mut jobs).unwrap();
         let pointers = &records.pointers[MULMOD];
         let pointer = class.pointer().unwrap();
         collect_pointer_jobs(
@@ -233,8 +233,13 @@ fn lane_write_rejects_a_port_placement() {
         execute_band_jobs(&mut rows, &jobs).unwrap();
         let mut port_rows = committed(&checked);
         let mut port_jobs = Vec::new();
-        let result = collect_jobs(port_rows.len(), placement, &records, &mut port_jobs)
-            .and_then(|()| execute_band_jobs(&mut port_rows, &port_jobs));
+        let result = collect_jobs(
+            port_rows.len(),
+            (placement, false),
+            &records,
+            &mut port_jobs,
+        )
+        .and_then(|()| execute_band_jobs(&mut port_rows, &port_jobs));
         assert_shape(result, "a port placement with only lane data");
     }
 }

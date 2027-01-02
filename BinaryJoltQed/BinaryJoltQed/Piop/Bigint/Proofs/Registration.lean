@@ -148,7 +148,7 @@ count at the point $\tau$.
 How to read it: $\tau$ is any point of the class's length, an input of the caller. The theorem
 holds at every such point. The caller passes the class's own draw. Rust pairs each placed class
 with its draw, in registration order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem recordReduction_registrationMass (tau : Fin c.logRecords → F128) :
     (c.recordReduction lives hPos hLive pointer).registrationMass tau =
       Integer.Bridge.liveMass tau (c.live lives) :=
@@ -183,7 +183,7 @@ replaced by its ledger entry.
 
 Why the shape: `shape` gives the ledger entry of each call, as `LedgerFollowsCatalogue` reads
 it.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 theorem ledgerFollowsCatalogue_iff (records : Ledger.Full.BigintRecords)
     (shape : Call → Ledger.Full.BigintClass) :
     Integer.LedgerFollowsCatalogue records (fun call => capacities (Ports.bigintFlavour call))

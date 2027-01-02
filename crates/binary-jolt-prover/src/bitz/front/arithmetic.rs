@@ -228,9 +228,14 @@ impl IntegerRun {
         (transcript, output): (&mut T, Stream<'_>),
         #[cfg(not(target_os = "zkvm"))] chains: ChainInput<'_, '_>,
     ) -> Result<Self, BinaryJoltProverError> {
-        let logical =
-            PackedLogical::new_bigint(checked.bigint_layout().ok_or_else(shape)?, records, rows)
-                .map_err(error)?;
+        let layout = checked.bigint_layout().ok_or_else(shape)?;
+        let reserved = if checked.is_zero_knowledge() {
+            BigintRows::reserved(layout, rows).map_err(error)?
+        } else {
+            None
+        };
+        let rows = reserved.as_ref().unwrap_or(rows);
+        let logical = PackedLogical::new_bigint(layout, records, rows).map_err(error)?;
         Self::prove_bigint_logical(
             &logical,
             (

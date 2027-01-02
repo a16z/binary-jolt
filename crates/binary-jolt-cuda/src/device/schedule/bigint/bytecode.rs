@@ -468,10 +468,6 @@ impl BigintRecordProjectionPlan {
         }
     }
 
-    pub fn class(&self) -> usize {
-        self.class
-    }
-
     fn prepare_inner<'a>(
         &'a self,
         ctx: &'a ProofContext,
