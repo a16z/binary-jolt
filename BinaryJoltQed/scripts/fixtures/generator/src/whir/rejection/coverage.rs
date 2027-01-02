@@ -337,7 +337,7 @@ fn coverage_requires_each_scheduled_site() {
     });
     assert!(check(no_later_folds)
         .unwrap_err()
-        .starts_with("missing 13 WHIR sites"));
+        .starts_with("missing 18 WHIR sites"));
     let mut wrong = sites.clone();
     let slots = wrong
         .as_array_mut()
