@@ -181,7 +181,8 @@ exactly one reader, and no reader tries another grammar on failure.
 **Replacements within epoch 1.** Epoch 1 has no deployed proofs that must keep verifying, and two
 changes replaced its encodings in place by decision instead of starting a new epoch. The transcript
 gives every squeezed challenge group its own phase, and the six trace sets choose the level-0 width
-from 4 up that gives the fewest bytes ([Commitment](02-commitment.md)), which changed proof bytes
+that gives the fewest bytes, from 4 up to the widest (or only the widest, when it is below 4)
+([Commitment](02-commitment.md)), which changed proof bytes
 and the trace sets' parameter rows. Parameter set ids, descriptors,
 program keys and registration digests kept their bytes. A proof made before such a change no longer
 verifies when its trace schedule or transcript changed. An advice identity names the commitment of its region, which carries the samples of the region's schedule, so a caller recomputes the advice identities made before the change. A public proof whose trace schedule did not
