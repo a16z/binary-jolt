@@ -254,7 +254,7 @@ structure MembershipTensor (logRecords : ℕ) where
 
 How to read it: `tau` is an input of the caller, a point of the class's record exponent. The
 caller passes the class's own draw. Rust pairs the placed classes with the draws in order.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def MembershipTensor.registration {logRecords : ℕ} (tau : Fin logRecords → F128) :
     MembershipTensor logRecords :=
   ⟨1, tau⟩
@@ -262,7 +262,7 @@ def MembershipTensor.registration {logRecords : ℕ} (tau : Fin logRecords → F
 /-- **The registration mass of a class**: the live mass $\sum_{i < \mathit{live}}
 \mathrm{eq}(\tau, i)$ at its registration draw $\tau$. Rust pushes it for the `Advice` source,
 and the class code times it for the `Imm` source.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def RecordReduction.registrationMass {O : OracleBundle} (R : RecordReduction O)
     (tau : Fin R.logRecords → F128) : F128 :=
   Integer.Bridge.liveMass tau R.live

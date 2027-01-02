@@ -96,7 +96,7 @@ def occupiedBigint (counts : Call → Nat) : List Call :=
 ledger entry of each class: its record exponent, certificate, members and port family.
 Read it as: the ledger's classes are the occupied classes, each replaced by its entry.
 `crates/binary-jolt-verifier/src/statement/bigint.rs::place_classes`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::with_masses` -/
 def LedgerFollowsCatalogue (records : Ledger.Full.BigintRecords) (counts : Call → Nat)
     (shape : Call → Ledger.Full.BigintClass) : Prop :=
   records.classes = (occupiedBigint counts).map shape
