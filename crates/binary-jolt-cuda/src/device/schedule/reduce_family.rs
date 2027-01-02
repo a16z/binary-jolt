@@ -353,7 +353,7 @@ impl FamilyDeclaration {
         let work = ctx.reserve(self.work, program.work_fields())?;
         let len = program.jobs().len() / 2;
         let jobs = if let Some(cache) = stream {
-            cache.fields(ctx, self.jobs, len, program.jobs())?
+            cache.shared_words(ctx, self.jobs, len, &program.jobs)?
         } else {
             let table = ctx.reserve(self.jobs, len)?;
             // A shape can outlive the session. Keep neither its context nor a

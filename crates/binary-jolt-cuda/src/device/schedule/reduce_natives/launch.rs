@@ -57,6 +57,8 @@ pub enum Launch {
     Bits,
     /// Combines high weights of identical address sequences.
     Group,
+    /// Combines RAM subruns with the same codes and local equality factors.
+    RamPairs,
     /// One round: decode or bind each pair, then reduce the coefficients.
     Round,
     /// The split equality table of `r_6`, and cleared column sums.
@@ -93,6 +95,8 @@ mod raw {
         pub(super) fn bits(args: *const NativesArgs, stream: Handle) -> Status;
         #[link_name = "bjg_natives_group"]
         pub(super) fn group(args: *const NativesArgs, stream: Handle) -> Status;
+        #[link_name = "bjg_natives_ram_pairs"]
+        pub(super) fn ram_pairs(args: *const NativesArgs, stream: Handle) -> Status;
         #[link_name = "bjg_natives_round"]
         pub(super) fn round(args: *const NativesArgs, stream: Handle) -> Status;
         #[link_name = "bjg_natives_point"]
@@ -115,6 +119,7 @@ impl Kernels for Cuda {
             Launch::Equality => ("bjg_natives_equality", raw::equality),
             Launch::Bits => ("bjg_natives_bits", raw::bits),
             Launch::Group => ("bjg_natives_group", raw::group),
+            Launch::RamPairs => ("bjg_natives_ram_pairs", raw::ram_pairs),
             Launch::Round => ("bjg_natives_round", raw::round),
             Launch::Point => ("bjg_natives_point", raw::point),
             Launch::Columns => ("bjg_natives_columns", raw::columns),
@@ -328,7 +333,7 @@ impl<'a, T: Table> NativesCore<'a, T> {
     /// rows for the columns, and one block otherwise.
     fn blocks(&self, launch: Launch, args: &NativesArgs) -> u32 {
         let work = match launch {
-            Launch::Bits | Launch::Group | Launch::Round => args.pairs,
+            Launch::Bits | Launch::Group | Launch::RamPairs | Launch::Round => args.pairs,
             Launch::Columns => 1 << self.plan.layout.log_t,
             Launch::Point => 1 << split(self.plan.layout.log_t).1,
             Launch::Setup | Launch::Decode | Launch::Equality | Launch::Copy => 1,

@@ -1988,72 +1988,68 @@ fn unpack_port_sidecars(
     tape: &[u64],
     post_words: &[u64],
 ) -> Result<(Vec<DevicePortCall>, Vec<u64>), ExecError> {
-    if raw.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let mut pre_offs = Vec::with_capacity(raw.len());
+    const UNPACK_CHUNK: usize = 512;
+    let mut ranges = Vec::with_capacity(raw.len().div_ceil(UNPACK_CHUNK));
     let mut total_pre = 0_usize;
-    for e in raw {
-        if e._pad != 0 {
-            return Err(ExecError::Geometry("nonzero port sidecar padding"));
+    for chunk in raw.chunks(UNPACK_CHUNK) {
+        let start = total_pre;
+        for e in chunk {
+            if e._pad != 0 {
+                return Err(ExecError::Geometry("nonzero port sidecar padding"));
+            }
+            if total_pre > u32::MAX as usize {
+                return Err(ExecError::Overflow("port pre_off"));
+            }
+            total_pre = total_pre
+                .checked_add(usize::from(e.pre_len))
+                .ok_or(ExecError::Overflow("port_pre_words"))?;
         }
-        pre_offs.push(u32::try_from(total_pre).map_err(|_| ExecError::Overflow("port pre_off"))?);
-        total_pre = total_pre
-            .checked_add(usize::from(e.pre_len))
-            .ok_or(ExecError::Overflow("port_pre_words"))?;
+        ranges.push((start, total_pre - start));
     }
-
-    const UNPACK_CHUNK: usize = 4_096;
-    let mut calls = vec![DevicePortCall::default(); raw.len()];
-    let mut pre = vec![0_u64; total_pre];
-
-    let num_chunks = raw.len().div_ceil(UNPACK_CHUNK);
-    let mut pre_slices = Vec::with_capacity(num_chunks);
-    let mut rest = pre.as_mut_slice();
-    for chunk_idx in 0..num_chunks {
-        let first = chunk_idx * UNPACK_CHUNK;
-        let next = ((chunk_idx + 1) * UNPACK_CHUNK).min(raw.len());
-        let start = pre_offs[first] as usize;
-        let end = if next < raw.len() {
-            pre_offs[next] as usize
-        } else {
-            total_pre
-        };
-        let (head, tail) = rest.split_at_mut(end - start);
-        pre_slices.push((start, head));
+    let mut calls = Vec::<DevicePortCall>::with_capacity(raw.len());
+    let mut pre = Vec::<u64>::with_capacity(total_pre);
+    let mut rest = &mut pre.spare_capacity_mut()[..total_pre];
+    let mut slices = Vec::with_capacity(ranges.len());
+    for (start, words) in ranges {
+        let (head, tail) = rest.split_at_mut(words);
+        slices.push((start, head));
         rest = tail;
     }
 
     raw.par_chunks(UNPACK_CHUNK)
-        .zip(pre_offs.par_chunks(UNPACK_CHUNK))
-        .zip(calls.par_chunks_mut(UNPACK_CHUNK))
-        .zip(pre_slices.into_par_iter())
-        .try_for_each(
-            |(((raw_chunk, off_chunk), call_chunk), (base_pre, pre_out))| {
-                for ((e, &pre_off), dst_call) in
-                    raw_chunk.iter().zip(off_chunk).zip(call_chunk.iter_mut())
-                {
-                    let call = DevicePortCall {
-                        first_addr: e.first_addr,
-                        cycle: e.cycle,
-                        pre_off,
-                        post_start: e.post_start,
-                        advice_code: e.advice_code,
-                        pre_len: e.pre_len,
-                        post_len: e.post_len,
-                        port_count: e.port_count,
-                        pad: [0; 5],
-                    };
-                    let _ = validate_port_header(&call)?;
-                    let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
-                    let src = slice_u64(tape, e.tape_off, e.pre_len)?;
-                    let local_start = (pre_off as usize) - base_pre;
-                    pre_out[local_start..local_start + src.len()].copy_from_slice(src);
-                    *dst_call = call;
-                }
-                Ok::<(), ExecError>(())
-            },
-        )?;
+        .zip_eq(calls.spare_capacity_mut()[..raw.len()].par_chunks_mut(UNPACK_CHUNK))
+        .zip_eq(slices.into_par_iter())
+        .try_for_each(|((entries, out), (base, words))| {
+            let mut local = 0;
+            for (e, dst) in entries.iter().zip(out) {
+                let pre_off =
+                    u32::try_from(base + local).map_err(|_| ExecError::Overflow("port pre_off"))?;
+                let call = DevicePortCall {
+                    first_addr: e.first_addr,
+                    cycle: e.cycle,
+                    pre_off,
+                    post_start: e.post_start,
+                    advice_code: e.advice_code,
+                    pre_len: e.pre_len,
+                    post_len: e.post_len,
+                    port_count: e.port_count,
+                    pad: [0; 5],
+                };
+                let _ = validate_port_header(&call)?;
+                let _ = slice_u64(post_words, u64::from(e.post_start), e.post_len)?;
+                let src = slice_u64(tape, e.tape_off, e.pre_len)?;
+                let _ = words[local..local + src.len()].write_copy_of_slice(src);
+                local += src.len();
+                let _ = dst.write(call);
+            }
+            Ok::<(), ExecError>(())
+        })?;
+    // SAFETY: each chunk writes one call per entry and exactly the sum of
+    // its pre_len values into a disjoint range. Errors leave both lengths zero.
+    unsafe {
+        calls.set_len(raw.len());
+        pre.set_len(total_pre);
+    }
     Ok((calls, pre))
 }
 

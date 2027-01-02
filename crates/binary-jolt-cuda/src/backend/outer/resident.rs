@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::sync::Arc;
 
 use binary_jolt_arith::column::CONTROL_RESIDUAL_BITS;
 use binary_jolt_arith::decode::CrossingControl;
@@ -31,7 +32,7 @@ const CROSSING_MASK_SHIFT: u32 = 12;
 const DIRECT_FORM: u64 = 1 << 63;
 
 pub(super) struct Descriptor {
-    words: Vec<u64>,
+    words: Arc<Vec<u64>>,
     bytecode_rows: u64,
     lowest_address: u64,
     branch: u64,
@@ -176,7 +177,7 @@ impl Descriptor {
                 .copy_from_slice(&[tags, left, right, out, rd, next_pc, control, shift, access]);
         }
         (words.len() <= capacity).then_some(Self {
-            words,
+            words: Arc::new(words),
             bytecode_rows: bytecode.len() as u64,
             lowest_address: layout.lowest_address(),
             branch,
@@ -212,7 +213,7 @@ impl Descriptor {
         .then_some(suffix.start)
     }
 
-    pub(super) fn words(&self) -> &[u64] {
+    pub(super) fn words(&self) -> &Arc<Vec<u64>> {
         &self.words
     }
 

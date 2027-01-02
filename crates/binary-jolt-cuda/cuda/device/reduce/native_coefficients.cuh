@@ -57,7 +57,7 @@ struct Address {
     // length of the weighted half. Exclude wrapped terms. The wide
     // kernel streams the diagonals to limit register pressure.
     constexpr int width = Half + 2;
-#pragma unroll (N == 14 ? 1 : N)
+#pragma unroll (N == 14 ? 1 : 5)
     for (int j = 0; j < N; ++j) {
       F128Accumulator sum;
 #pragma unroll

@@ -7,7 +7,8 @@
 //! reads every factor as a linear form `v0 + X (v0 + v1)` and multiplies the
 //! forms straight into coefficients, so a round needs no interpolation. The
 //! first pass packs the three address sequences. While binding the low
-//! three bits, identical sequences share a weighted product. When the low
+//! three bits, identical sequences share a weighted product. RAM also
+//! groups equal two- and four-row runs at the same local index. When the low
 //! half has at least five bits, round three groups 32 cycles at a time and
 //! round five restores cycle order. Bits keeps cycle order throughout.
 //! Later rounds bind the previous challenge as they read one bank and
@@ -339,6 +340,20 @@ impl NativesPlan {
     /// first terminal also evaluates the columns before its copy.
     fn kernels(&self, step: NativesStep) -> &'static [Launch] {
         match step {
+            NativesStep::Round { round: 0, .. } if split(self.layout.log_t).0 >= 3 => &[
+                Launch::Setup,
+                Launch::Equality,
+                Launch::Bits,
+                Launch::Group,
+                Launch::RamPairs,
+                Launch::Round,
+            ],
+            NativesStep::Round { round: 1, .. } if split(self.layout.log_t).0 >= 3 => &[
+                Launch::Decode,
+                Launch::Bits,
+                Launch::RamPairs,
+                Launch::Round,
+            ],
             NativesStep::Round { round: 0, .. } => &[
                 Launch::Setup,
                 Launch::Equality,

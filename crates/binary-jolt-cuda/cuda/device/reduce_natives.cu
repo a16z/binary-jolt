@@ -269,6 +269,7 @@ __device__ __forceinline__ void cubic(F128 q0, F128 q1, F128 q2, F128 a0, F128 a
 
 #include "reduce/digit_products.cuh"
 #include "reduce/groups.cuh"
+#include "reduce/ram_pairs.cuh"
 #include "reduce/decoded_projection.cuh"
 #include "reduce/round.cuh"
 #include "reduce/reduce_natives_columns.cuh"
@@ -374,6 +375,15 @@ extern "C" int bjg_natives_equality(const Args* args, void* stream) {
 extern "C" int bjg_natives_group(const Args* args, void* stream) {
   natives::group_kernel<<<args->blocks, kBlockThreads, 0, cudaStream_t(stream)>>>(*args,
                                                                                 multiplier());
+  return cudaGetLastError();
+}
+
+extern "C" int bjg_natives_ram_pairs(const Args* args, void* stream) {
+  const cudaStream_t s = cudaStream_t(stream);
+  if (args->round == 0)
+    natives::ram_pairs_kernel<2><<<args->blocks, kBlockThreads, 0, s>>>(*args);
+  else
+    natives::ram_pairs_kernel<4><<<args->blocks, kBlockThreads, 0, s>>>(*args);
   return cudaGetLastError();
 }
 

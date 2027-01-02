@@ -43,12 +43,18 @@ struct Prepared {
 #[derive(Debug)]
 enum StaticKey {
     Bytes(Vec<u8>),
+    Words(Arc<Vec<u64>>),
     Source,
 }
 
 impl StaticKey {
     fn matches_bytes(&self, bytes: &[u8]) -> bool {
-        matches!(self, Self::Bytes(p) if p.as_slice() == bytes)
+        let saved = match self {
+            Self::Bytes(data) => data.as_slice(),
+            Self::Words(words) => bytes_of(words.as_slice()),
+            Self::Source => return false,
+        };
+        ptr::eq(saved, bytes) || saved == bytes
     }
 }
 
@@ -211,13 +217,36 @@ impl StreamInputs {
         len: usize,
         source: &[T],
     ) -> Result<DeviceTable<F128>, GpuError> {
+        let bytes = bytes_of(source);
+        self.cache_fields(ctx, id, len, bytes, || StaticKey::Bytes(bytes.to_vec()))
+    }
+
+    pub(crate) fn shared_words(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<F128>,
+        len: usize,
+        words: &Arc<Vec<u64>>,
+    ) -> Result<DeviceTable<F128>, GpuError> {
+        self.cache_fields(ctx, id, len, bytes_of(words.as_slice()), || {
+            StaticKey::Words(Arc::clone(words))
+        })
+    }
+
+    fn cache_fields(
+        &self,
+        ctx: &ProofContext,
+        id: TableId<F128>,
+        len: usize,
+        bytes: &[u8],
+        key: impl FnOnce() -> StaticKey,
+    ) -> Result<DeviceTable<F128>, GpuError> {
         if self.single_cut {
             let table = ctx.reserve(id, len)?;
-            ctx.stage_table(&table, source)?;
+            ctx.stage_table(&table, bytes)?;
             return Ok(table.into_read_only());
         }
         let mut fields = self.fields.lock().unwrap_or_else(PoisonError::into_inner);
-        let bytes = bytes_of(source);
         if let Some(index) = fields.iter().position(|item| item.id == id) {
             let cached = &fields[index];
             if !cached.table.ctx.same_context(ctx) {
@@ -230,11 +259,11 @@ impl StreamInputs {
             drop(fields.swap_remove(index));
         }
         let table = ctx.reserve(id, len)?;
-        ctx.stage_table(&table, source)?;
+        ctx.stage_table(&table, bytes)?;
         let table = table.into_read_only();
         fields.push(StaticFields {
             id,
-            key: StaticKey::Bytes(bytes.to_vec()),
+            key: key(),
             table: table.clone(),
         });
         Ok(table)

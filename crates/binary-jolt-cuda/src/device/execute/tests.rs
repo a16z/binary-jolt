@@ -537,6 +537,17 @@ fn port_unpacking_and_selector_finalization() {
         assert_eq!(*got, Some(xor(&tape[t], &post[p])));
     }
 
+    let mut batch = raw.repeat(513);
+    let (many, words) = unpack_port_sidecars(&batch, &tape, &post).unwrap();
+    assert_eq!(words, pre.repeat(513));
+    for (i, call) in many.iter().enumerate() {
+        let mut expected = calls[i % raw.len()];
+        expected.pre_off += ((i / raw.len()) * pre.len()) as u32;
+        assert_eq!(*call, expected);
+    }
+    batch.last_mut().unwrap().tape_off = u64::MAX;
+    assert!(unpack_port_sidecars(&batch, &tape, &post).is_err());
+
     let tweaks: [fn(&mut ExecSidecarPortRaw); 5] = [
         |e| e.first_addr[2] = 1,
         |e| e._pad = 1,
