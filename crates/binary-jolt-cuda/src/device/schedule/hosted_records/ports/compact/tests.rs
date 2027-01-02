@@ -465,7 +465,7 @@ fn check_round_header(first: u32) -> Result<(), GpuError> {
             // dictionary, with digit zero on padding, even beyond the remap.
             if !reject {
                 let partials = out.to_host()?;
-                // keep: (c) both sample stripes include the final partially live record pair.
+                // keep: (c) all samples include the final partially live record pair.
                 if resident {
                     let at = |g: usize| state[1 + 2 * if g < live { g % ROWS } else { 0 }];
                     let lo = (0..rows).step_by(2).map(at).sum::<F128>();
