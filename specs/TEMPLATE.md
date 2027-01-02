@@ -49,7 +49,7 @@ What are the performance expectations? Specify benchmarks, acceptable regression
 
 How does this feature fit into the existing system? Describe which modules, types, and abstractions are affected. Include a diagram if the interaction is non-trivial.
 
-If the feature adds a family or a record type, state its zero-knowledge mode item by item from [Adding a precompile family](../CONTRIBUTING.md#adding-a-precompile-family).
+If the feature adds a family or a record type, answer each item of [Adding a precompile family](../CONTRIBUTING.md#adding-a-precompile-family) for its zero-knowledge mode, cite the section that governs it, and say which items do not apply and why.
 
 ### Alternatives Considered
 
