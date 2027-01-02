@@ -146,7 +146,7 @@ relative to `crates/`, and section links without a spec name point into
     Imm gathers) and `binary-jolt-verifier/src/stages/memory/records.rs::receive_masses`. For a BitZ
     class whose neutral record reaches the endpoints with nonzero words, the spec proposes one padded
     send per record-point tensor. Main does not build it, so partly filled InvMod classes stay
-    refused, and M classes stay refused because M has no committed activity (item 4; "Classes with
+    refused, and the prover refuses partly filled M classes because M has no committed activity (item 4; "Classes with
     dead ranks" in [Public weights and hidden products](specs/zk-hidden-shape.md#public-weights-and-hidden-products)).
 13. **Frame and price the hidden sends.** Specify each send in the spec of the stage that sends it,
     as [`specs/zk-bitz.md`](specs/zk-bitz.md) does for Bigint, and its event in
@@ -176,8 +176,9 @@ relative to `crates/`, and section links without a spec name point into
     `scripts/binary-jolt-epoch-artifacts.json`.
 16. **Choose the tests for the chosen path** ([Testing Strategy](specs/zk-hidden-shape.md#testing-strategy)).
     Every family needs a kind-8 proof with a full class. While item 5 refuses its partial fills, it
-    needs every smaller fill, including zero, refused with `DeadRecords`, as
-    `binary-jolt-zk-tests/tests/differential.rs::kind_8_mul_runs_the_bitz_front_with_pads` checks.
+    needs every smaller fill, including zero, refused with `DeadRecords`;
+    `binary-jolt-zk-tests/tests/differential.rs::kind_8_mul_runs_the_bitz_front_with_pads` checks three
+    live calls at capacity four.
     Once partial fills work, it needs a partly filled and an empty reservation to prove, and equal
     pre-opening widths at one capacity and different fills, as `kind_8_proves_xbigint_calls` in the
     same file checks for MulMod. A hosted family
