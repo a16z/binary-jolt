@@ -390,7 +390,6 @@ dependencies = [
  "binary-jolt-tracer",
  "binary-jolt-transcript",
  "binary-jolt-verifier",
- "bytemuck",
  "common",
  "hex",
  "jolt-field",

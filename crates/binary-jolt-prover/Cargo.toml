@@ -53,7 +53,6 @@ test-utils = [
 test-programs = ["test-utils"]
 
 [dependencies]
-bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 binary-jolt-isa = { workspace = true, features = ["image"] }
 binary-jolt-tracer.workspace = true
 nvtx = { version = "=2.1.0", optional = true, default-features = false, features = [

@@ -18,6 +18,7 @@ use binary_jolt_kernels::residency::CpuResidency;
 use binary_jolt_kernels::router::shape::RouterShape;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::source::trace::{BytecodeView, BytecodeViewError, TraceGeometry};
+use binary_jolt_pcs::advise_large_buffer;
 use binary_jolt_verifier::admission::descriptor::{
     DescriptorDigest, DomainError, RegistrationDescriptor,
 };
@@ -37,6 +38,7 @@ use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{JoltField, F128};
 use jolt_kernels::KernelError;
 use jolt_riscv::SourceInstruction;
+use rayon::iter::repeat_n;
 use rayon::prelude::{
     IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,
     ParallelSliceMut,
@@ -567,9 +569,9 @@ pub(crate) fn encode_program_rows<E>(
     image: &[(u64, u64)],
     metadata: &ProgramMetadata,
 ) -> Result<Arc<Vec<BitsRow>>, ProgramKeyError<E>> {
-    let _span = tracing::info_span!("continuation.block.pre.encode_rows").entered();
     fill_static_rows(metadata.geometry, metadata.image_start, image, |rows| {
-        encode_static_bytecode(bytecode, rows)
+        tracing::info_span!("continuation.block.pre.encode_rows")
+            .in_scope(|| encode_static_bytecode(bytecode, rows))
     })
 }
 
@@ -580,9 +582,21 @@ fn fill_static_rows<E>(
     encode: impl FnOnce(&mut [BitsRow]) -> Result<(), ProgramError>,
 ) -> Result<Arc<Vec<BitsRow>>, ProgramKeyError<E>> {
     let count = 1usize << geometry.table().log_rows;
-    let mut rows = bytemuck::allocation::try_zeroed_vec::<BitsRow>(count)
-        .map_err(|()| ProgramKeyError::Allocation)?;
-    tracing::info_span!("continuation.block.pre.encode_bytecode").in_scope(|| encode(&mut rows))?;
+    let _table = tracing::info_span!("continuation.block.pre.static_rows", count).entered();
+    let mut rows = Vec::new();
+    let reserve = tracing::info_span!("continuation.block.pre.reserve_rows").entered();
+    rows.try_reserve_exact(count)
+        .map_err(|_| ProgramKeyError::Allocation)?;
+    advise_large_buffer(rows.spare_capacity_mut());
+    drop(reserve);
+    // Rayon initializes disjoint ranges of the reserved allocation. Leave all
+    // padding and gaps zero, including in the shorter of the two faces.
+    tracing::info_span!("continuation.block.pre.init_rows").in_scope(|| {
+        repeat_n(BitsRow::default(), count)
+            .with_min_len(8192)
+            .collect_into_vec(&mut rows);
+    });
+    encode(&mut rows)?;
     let _image = tracing::info_span!("continuation.block.pre.encode_image").entered();
     const CHUNK_ROWS: usize = 8192;
     let offset = geometry.face_offset(Face::Image);

@@ -1,8 +1,8 @@
 #[cfg(feature = "test-utils")]
 use super::derive_from_bytecode_descriptor;
 use super::{
-    derive_program_key, encode_static_bytecode, ProgramKeyError, ProgramSource, ProverStatic,
-    StaticBytecode,
+    derive_program_key, encode_static_bytecode, fill_static_rows, ProgramKeyError, ProgramSource,
+    ProverStatic, StaticBytecode,
 };
 use crate::commitment::transparent::TransparentBits;
 #[cfg(feature = "test-utils")]
@@ -148,6 +148,35 @@ fn parallel_static_rows_match_verifier() {
         encode_static_bytecode(&bytecode, &mut []),
         encode_bytecode(&bytecode, &mut [])
     );
+}
+
+// keep: (c) parallel first writes preserve both faces' padding and sparse image boundaries.
+#[test]
+fn parallel_static_rows_zero_gaps_and_face_padding() {
+    use binary_jolt_verifier::commitment::{Face, StaticGeometry};
+
+    for (code_bits, image_bits) in [(14, 17), (15, 16)] {
+        let geometry = StaticGeometry::new(code_bits, image_bits).unwrap();
+        let start = 7;
+        let image = [
+            (start, 1),
+            (start + 32767, 2),
+            (start + 32768, 3),
+            (start + (1 << image_bits) - 1, 4),
+        ];
+        let rows = fill_static_rows::<WhirError>(geometry, start, &image, |rows| {
+            rows[..1 << code_bits].fill([9; 4]);
+            Ok(())
+        })
+        .unwrap();
+        let mut expected = vec![[0; 4]; 1 << geometry.log_rows()];
+        expected[..1 << code_bits].fill([9; 4]);
+        let words = expected[geometry.face_offset(Face::Image)..].as_flattened_mut();
+        for (index, value) in image {
+            words[(index - start) as usize] = value;
+        }
+        assert_eq!(rows.as_slice(), expected);
+    }
 }
 
 #[test]
