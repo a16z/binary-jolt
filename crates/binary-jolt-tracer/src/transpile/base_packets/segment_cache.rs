@@ -170,9 +170,15 @@ pub(crate) fn segment_key(
     capture.update(&domains.count().to_le_bytes());
     capture.update(&domains.straddles());
     capture.update(&domains.starts().len().to_le_bytes());
-    for &(pc, domain) in domains.starts() {
-        capture.update(&pc.to_le_bytes());
-        capture.update(&[u8::from(domain.is_some()), domain.unwrap_or_default()]);
+    // Preserve the packed manifest encoding while giving BLAKE3 whole blocks.
+    let mut encoded = [[0_u8; 10]; 1024];
+    for starts in domains.starts().chunks(encoded.len()) {
+        for (row, &(pc, domain)) in encoded.iter_mut().zip(starts) {
+            row[..8].copy_from_slice(&pc.to_le_bytes());
+            row[8] = u8::from(domain.is_some());
+            row[9] = domain.unwrap_or_default();
+        }
+        capture.update(encoded[..starts.len()].as_flattened());
     }
     let regions = options.hot_regions();
     capture.update(&regions.len().to_le_bytes());
