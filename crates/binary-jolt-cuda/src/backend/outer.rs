@@ -175,7 +175,7 @@ impl ResidentOuter<'_> {
             };
             let id = self.planned.descriptor;
             let input = match self.stream {
-                Some(cache) => cache.fields(ctx, id, fields, descriptor.words())?,
+                Some(cache) => cache.shared_words(ctx, id, fields, descriptor.words())?,
                 None => upload(id)?,
             };
             let status = ctx.reserve(self.planned.status, 1)?;
