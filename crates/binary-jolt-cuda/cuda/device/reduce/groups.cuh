@@ -24,7 +24,8 @@ struct Dictionary {
     if (bits == 5) {
       // Four T/8 columns give 256 B per group for 8 fields and 21 u32s.
       // Bits still reads up to T fields in R3, even in a narrow layout.
-      const uint64_t used = uint64_t(kLeading + chunk_tables(a)) * (4 * n);
+      const uint64_t stride = a.round == 4 ? a.src_stride : a.dst_stride;
+      const uint64_t used = uint64_t(kLeading + chunk_tables(a)) * stride;
       weights = (a.round == 4 ? a.src : a.dst) + (used < 32 * n ? 32 * n : used);
     }
     slots = reinterpret_cast<unsigned*>(weights + 8 * n);
@@ -140,6 +141,7 @@ __device__ __forceinline__ unsigned representative(const Args& a, const Dictiona
 
 __global__ void group_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
+  if (a.round == 0) prepare_digit_products(a, mul);
   const unsigned bits = group_bits(a);
   const auto* carry = reinterpret_cast<const EqualityCarry*>(equality_scratch(a));
   // Both the stride and any group count above a warp are multiples of 32.

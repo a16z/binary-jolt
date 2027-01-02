@@ -27,7 +27,7 @@ const PHASE_SQUEEZE_CAP: u64 = 4096;
 const MAX_ORACLE_TREES: usize = 16;
 const MAX_K: u32 = 5;
 const MAX_C: u32 = 24;
-const MAX_D: u32 = 24;
+const MAX_D: u32 = 25;
 
 fn prefix_bound() -> Bound {
     Bound {

@@ -155,6 +155,17 @@ pub trait NodeProver {
 
     fn dispatch(&mut self, image: &Self::Image, request: Self::Request) -> NodeResult<Self::Proof>;
 
+    /// Start at most one ready sibling when dispatch can spare the host threads.
+    fn dispatch_with_lookahead(
+        &mut self,
+        image: &Self::Image,
+        request: Self::Request,
+        start_next: impl FnOnce(),
+    ) -> NodeResult<Self::Proof> {
+        start_next();
+        self.dispatch(image, request)
+    }
+
     fn verify(image: &Self::Image, proof: Self::Proof) -> NodeResult<NodeProof>;
 
     /// Optional bounded preparation for one ready node ahead of the active dispatch.

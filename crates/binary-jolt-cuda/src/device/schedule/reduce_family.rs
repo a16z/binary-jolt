@@ -266,7 +266,7 @@ impl FamilyCapacity {
 #[derive(Debug)]
 struct ResidentJobs {
     workspace: Weak<WhirWorkspace>,
-    jobs: Arc<[u64]>,
+    jobs: Arc<Vec<u64>>,
 }
 
 /// Arena capacity declared before the member's proof-specific program exists.

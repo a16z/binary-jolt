@@ -51,7 +51,7 @@
           w.source || !w.step || !sealed[table-1].count || sealed[table-1].count > UINT64_MAX/2)
         return false;
       t.count = 2*sealed[table-1].count;
-      window = {0,64,0,1};
+      window = {0,64,0,1,0};
       return true;
     }
     if (w.rectangle >= input.bits.rectangles) return false;
@@ -66,7 +66,7 @@
     if (!c[2] || c[2] > size/stride || w.logical >= c[4] || w.width > c[4]-w.logical)
       return false;
     t.count = c[2];
-    window = {r[4]+local,stride,w.source,w.step};
+    window = {r[4]+local,stride,unsigned(w.source),unsigned(w.step),0};
     if (bjc_bigint::wide(c)) {
       const U pitch = bjc_bigint::column_stride(c);
       if (w.read != SourcePacked || w.shift || w.source || !w.step || w.logical%64 || c[0]%8 ||
@@ -138,11 +138,20 @@
     if (!count || count > SplitTerms || capacity < 18*count+a.jobs)
       return false;
     auto* ends = reinterpret_cast<U*>(terms+count);
+    U total = 0;
     for (U i = 0; i < count; ++i) {
       const auto& w = book.data[first+i];
       if (!catalogue_term(w,table,terms[i],windows[i])) return false;
+      total += (terms[i].count+bjc::REDUCE_THREADS-1)/bjc::REDUCE_THREADS;
+      windows[i].partial_end = total;
       if (i+1 == count || book.data[first+i+1].piece != w.piece) ends[w.piece-issued] = i+1;
     }
+    // Each window gets one CTA, then divides the remaining scratch in
+    // proportion to its live tiles. A window has at most 2^48 records.
+    const U slots = a.tiles*SplitTerms;
+    if (total > slots)
+      for (U i = 0; i < count; ++i)
+        windows[i].partial_end = i+1+(slots-count)*windows[i].partial_end/total;
     a.count = count;
     return true;
   }

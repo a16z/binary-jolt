@@ -247,40 +247,65 @@ fn prove_from_outer<
         }};
     }
     let prefix = tracing::info_span!("rv64i.family.router_prefix").entered();
-    if let Some(integer) = coverage.as_ref() {
-        integer.queue_prefix(kernels)?;
+    // Only the straddle draws use the transcript here. Slot queues are consumed
+    // in MemberGroup order regardless of which prefix finishes first.
+    let mut prepared_integer = None;
+    let other_prefixes = rayon::in_place_scope(|scope| {
+        if let Some(integer) = coverage.as_ref().filter(|run| run.has_gathers()) {
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            let slot = &mut prepared_integer;
+            scope.spawn(move |_| {
+                *slot = Some(tracing::dispatcher::with_default(&dispatch, || {
+                    integer.prefix_members()
+                }));
+            });
+        }
+        bigint.prefix(kernels)?;
+        #[cfg(not(target_os = "zkvm"))]
+        if let Some(prepared) = prepared_hash {
+            kernels.apply_state(prepared?);
+        } else if let Some(hash) = &hash_gathers {
+            let members =
+                hash.prepare(witness.ram_port_events(), 1 << checked.log_T(), resident)?;
+            kernels.apply_state(members);
+        }
+        #[cfg(target_os = "zkvm")]
+        {
+            Ok::<_, BinaryJoltProverError>(())
+        }
+        #[cfg(not(target_os = "zkvm"))]
+        let proof_scope = kernels.session().proof_scope();
+        #[cfg(not(target_os = "zkvm"))]
+        StraddleRun::queue(
+            checked,
+            (resident, |slot, tiles| {
+                match proving.query(BackendQuery::CrossingBitSums {
+                    checked,
+                    proof: proof_scope,
+                    slot,
+                    tiles,
+                })? {
+                    QueryOut::CrossingBitSums(sums) => Ok(sums),
+                    _ => Err(shape()),
+                }
+            }),
+            family.as_ref().map(|f| f.witness),
+            kernels,
+            &mut transcript,
+            &mut vectors,
+            &mut wire,
+            sends,
+        )
+    });
+    if let Some(prepared) = prepared_integer {
+        for group in prepared? {
+            kernels.apply_state(group);
+        }
     }
-    bigint.prefix(kernels)?;
+    #[cfg(target_os = "zkvm")]
+    other_prefixes?;
     #[cfg(not(target_os = "zkvm"))]
-    if let Some(prepared) = prepared_hash {
-        kernels.apply_state(prepared?);
-    } else if let Some(hash) = &hash_gathers {
-        let members = hash.prepare(witness.ram_port_events(), 1 << checked.log_T(), resident)?;
-        kernels.apply_state(members);
-    }
-    #[cfg(not(target_os = "zkvm"))]
-    let proof_scope = kernels.session().proof_scope();
-    #[cfg(not(target_os = "zkvm"))]
-    let mut scalar = StraddleRun::queue(
-        checked,
-        (resident, |slot, tiles| {
-            match proving.query(BackendQuery::CrossingBitSums {
-                checked,
-                proof: proof_scope,
-                slot,
-                tiles,
-            })? {
-                QueryOut::CrossingBitSums(sums) => Ok(sums),
-                _ => Err(shape()),
-            }
-        }),
-        family.as_ref().map(|f| f.witness),
-        kernels,
-        &mut transcript,
-        &mut vectors,
-        &mut wire,
-        sends,
-    )?;
+    let mut scalar = other_prefixes?;
     drop(prefix);
     let mut staged = || {
         tracing::info_span!("rv64i.take_router_slots")

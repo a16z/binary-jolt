@@ -395,10 +395,27 @@ BJC_BATCH F128 batch_base(bjc::PrimeWord exponent) {
   return value;
 }
 
+// The last forest and the parity equation use the same terminal coordinates.
+// Only lane zero consumes the reduced result.
+template<bool Parity>
+BJC_BATCH F128 batch_terminal(const BatchCursor& b, const bjc_bitz::Arithmetic& front) {
+  F128 sum[1]{};
+  for (unsigned i = batch_lane(); i < b.partial_count; i += batch_width()) {
+    const auto x = front.terminal[i];
+    if (Parity && !(x.lo & 1)) continue;
+    auto weight = batch_weight(b.point,b.shapes[b.forests-1].columns,i);
+    if constexpr (!Parity) weight = f128_mul(weight,batch_base(x));
+    sum[0] = f128_add(sum[0],weight);
+  }
+  F128 result{};
+  bjc::block_reduce(sum,&result);
+  return result;
+}
+
 // The terminal discloses at most 2^13 partials. Each exponent is the unreduced
 // unsigned column sum. The binary field generator is x, encoded by 2.
 BJC_BATCH BatchStatus batch_resident_head(BatchCursor& b, const bjc_bitz::Arithmetic& front,
-                                          const F128* roots, const BatchReceipt (&head)[4]) {
+                                          const F128* roots, const BatchReceipt (&head)[4], F128 target) {
   if (b.stage != BatchStage::Fresh || b.layer || b.next) return BatchStatus::Order;
   if (b.front != &front) return BatchStatus::Stale;
   if (!batch_matches(b,front) || !b.point || !b.states || !b.global || !b.slots || !roots ||
@@ -408,11 +425,6 @@ BJC_BATCH BatchStatus batch_resident_head(BatchCursor& b, const bjc_bitz::Arithm
       (b.bound_capacity && !b.bound) || !b.writer ||
       b.sequence > ~uint64_t(0) - (8 + 3*b.layers)) return BatchStatus::Geometry;
   if (!batch_live(b)) return BatchStatus::Stale;
-  F128 target{};
-  for (unsigned i = 0; i < b.partial_count; ++i) {
-    const auto weight = batch_weight(b.point,b.shapes[b.forests-1].columns,i);
-    target = f128_add(target,f128_mul(weight,batch_base(front.terminal[i])));
-  }
   if (!batch_receipt(b, head[0], 0, BatchSite::Partials, b.partials, b.partial_count) ||
       !batch_receipt(b, head[1], 1, BatchSite::Columns, b.point, b.columns) ||
       b.native_roots != roots || !batch_receipt(b, head[2], 2, BatchSite::Roots, b.roots, b.forests / 2) ||
@@ -686,8 +698,7 @@ BJC_BATCH BatchStatus batch_finish_leaves(BatchCursor& b, BatchStep step) {
 } // namespace bjc_tree
 
 static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void** args,
-                                   unsigned op, unsigned max_blocks) {
-  using bjc_tree::ResidentOp;
+                                   unsigned max_blocks) {
   if (!max_blocks || max_blocks > 4096) return int(cudaErrorInvalidValue);
   int device, sms, per_sm;
   auto status = cudaGetDevice(&device);
@@ -698,8 +709,7 @@ static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void
   if (status != cudaSuccess) return int(status);
   if (per_sm <= 0 || sms <= 0) return int(cudaErrorInvalidConfiguration);
   const unsigned limit = unsigned(per_sm)*unsigned(sms);
-  const bool parallel = op == unsigned(ResidentOp::Roots) || op == unsigned(ResidentOp::Project);
-  const unsigned blocks = !parallel ? 1 : max_blocks < limit ? max_blocks : limit;
+  const unsigned blocks = max_blocks < limit ? max_blocks : limit;
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
 
@@ -723,7 +733,7 @@ extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace
   if (op == unsigned(ResidentOp::Project)) {
     if (!index || index > UINT32_MAX) return int(cudaErrorInvalidValue);
     void* args[] = {&workspace,&fault,&index};
-    return launch_cooperative_bitz(stream,reinterpret_cast<const void*>(forest_project),args,op,max_blocks);
+    return launch_cooperative_bitz(stream,reinterpret_cast<const void*>(forest_project),args,max_blocks);
   }
   const void* kernel = nullptr;
   switch (ResidentOp(op)) {
@@ -741,5 +751,5 @@ extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace
   }
   auto* w = static_cast<ForestWriter*>(workspace);
   void* args[] = {&w,&fault,&index};
-  return launch_cooperative_bitz(stream,kernel,args,op,max_blocks);
+  return launch_cooperative_bitz(stream,kernel,args,max_blocks);
 }

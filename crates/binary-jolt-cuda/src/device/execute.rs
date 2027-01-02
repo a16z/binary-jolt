@@ -21,6 +21,7 @@ use std::mem::{align_of, size_of};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::thread::{self, Builder};
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -50,7 +51,7 @@ use crate::device::expand::{ConstantSuffix, ExpandLayout};
 use crate::device::ffi::{bjg_execute_segments, Handle};
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
-use crate::device::table::DeviceTable;
+use crate::device::table::{DeviceCopy, DeviceTable};
 use crate::device::whir::{self, ClaimedRows};
 
 pub const NO_RECORD_DOMAIN: u8 = 0xff;
@@ -228,6 +229,34 @@ pub struct ExecCheckpoint {
 }
 const _: () = assert!(size_of::<ExecCheckpoint>() == 288);
 
+// The ordered fragment walk writes 18 MiB of checkpoints on a full cut.
+// Fault the pages on scoped workers so they do not queue behind Rayon jobs.
+fn checkpoint_buffer(count: usize) -> Vec<ExecCheckpoint> {
+    let mut checkpoints = Vec::with_capacity(count);
+    if count * size_of::<ExecCheckpoint>() < 4 << 20 {
+        return checkpoints;
+    }
+    let workers = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .saturating_sub(1)
+        .min(6);
+    if workers > 1 {
+        thread::scope(|scope| {
+            for part in checkpoints
+                .spare_capacity_mut()
+                .chunks_mut(count.div_ceil(workers))
+            {
+                let _ = Builder::new().spawn_scoped(scope, move || {
+                    for slot in part.iter_mut().step_by(4096 / size_of::<ExecCheckpoint>()) {
+                        let _ = slot.write(ExecCheckpoint::default());
+                    }
+                });
+            }
+        });
+    }
+    checkpoints
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExecPortRecord {
@@ -289,6 +318,9 @@ const _: () = assert!(size_of::<ExecSidecarPortRaw>() == 48);
 const _: () = assert!(size_of::<DeviceMOp>() == 24);
 const _: () = assert!(size_of::<DevicePortCall>() == 48);
 const _: () = assert!(size_of::<DeviceStraddle>() == 64);
+// SAFETY: the repr(C) record contains only integers and explicit padding,
+// with the same 72-byte layout as the executor's DeviceBinaryOp.
+unsafe impl DeviceCopy for DeviceBinaryOp {}
 const _: () = assert!(size_of::<DeviceBinaryOp>() == 72);
 const _: () = assert!(size_of::<DeviceSelectorCounts>() == 512);
 
@@ -1747,7 +1779,7 @@ impl ExecChunkInput {
             u32::try_from(admitted_rows).map_err(|_| ExecError::Overflow("admitted_rows"))?;
 
         let fragments = tracing::info_span!("cuda.exec.pack.fragments", frag_count).entered();
-        let mut checkpoints = Vec::with_capacity(frag_count + 1);
+        let mut checkpoints = checkpoint_buffer(frag_count + 1);
         let mut segments = Vec::with_capacity(frag_count);
         let mut record_slices = Vec::with_capacity(frag_count);
         let mut tape_slices = Vec::with_capacity(frag_count);
@@ -2587,8 +2619,15 @@ pub(crate) fn execute_planned_segments(
     let ram_trace =
         ram_trace_tbl.map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
 
-    let (sidecars, post_words) = tracing::info_span!("cuda.exec.admission")
-        .in_scope(|| admission::records(&arena.scratch, &args, chunk, &program.raw_tape_pool))?;
+    let (sidecars, post_words) = tracing::info_span!("cuda.exec.admission").in_scope(|| {
+        admission::records(
+            &arena.scratch,
+            bin_off,
+            &args,
+            chunk,
+            &program.raw_tape_pool,
+        )
+    })?;
     drop(prog_tbl);
     Ok(ArenaExecOutput {
         #[cfg(all(test, feature = "test-utils"))]

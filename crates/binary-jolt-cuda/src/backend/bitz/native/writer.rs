@@ -420,7 +420,12 @@ impl ArithmeticWriter<'_, '_> {
             fault,
             completion: &workspace.partials[0],
         };
-        let status = launch.front(&prepared.prime)?;
+        let rate_log = self
+            .layouts
+            .auxiliary
+            .as_ref()
+            .map(|a| a.source.parameters().log_inverse_rate());
+        let status = launch.front(&prepared.prime, integer, rate_log)?;
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
@@ -725,12 +730,10 @@ fn run_device_shared_tick(
         keccak_weights: 0,
         keccak_out: 0,
         keccak_sums: 0,
-        keccak_nibbles: 0,
         keccak_endpoint_row: 0,
         claims: [limbs(claim), limbs(product_value)],
         coeffs: [limbs(coeffs[0]), limbs(coeffs[1])],
         kappa: [0; 2],
-        mu: [[0; 2]; 16],
         bitz_point,
         round_bits,
         round_bounds,

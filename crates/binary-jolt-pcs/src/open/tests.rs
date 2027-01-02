@@ -364,17 +364,34 @@ fn reject_wire_field_classes(fixture: &Fixture) {
                 .copied()
                 .map(nonce_len)
                 .sum::<usize>()
-            + 32 * level.rounds.len()
+            + level
+                .rounds
+                .iter()
+                .map(|round| 16 * round.values().len())
+                .sum::<usize>()
             + match &level.message {
-                WhirLevelMessage::Intermediate { values, .. } => 32 + 16 * values.len(),
-                WhirLevelMessage::Final { values, .. } => 16 * values.len(),
+                WhirLevelMessage::Intermediate {
+                    overflow, values, ..
+                } => 32 + 16 * (overflow.len() + values.len()),
+                WhirLevelMessage::Final { values, overflow } => {
+                    16 * (values.len() + overflow.len())
+                }
                 WhirLevelMessage::Base(_) => panic!("clear fixtures send no base close"),
             }
             + nonce_len(level.nonce);
-        for count_offset in [
-            offset,
-            offset + 4 + level.leaves.len() * fixture.schedule.levels()[index].leaf_bytes,
+        for (count_offset, count) in [
+            (offset, level.leaves.len()),
+            (
+                offset + 4 + level.leaves.len() * fixture.schedule.levels()[index].leaf_bytes,
+                level.digests.len(),
+            ),
         ] {
+            let encoded =
+                u32::from_le_bytes(wire[count_offset..count_offset + 4].try_into().unwrap());
+            assert_eq!(
+                encoded as usize, count,
+                "level {index} count at {count_offset}"
+            );
             let mut mutated = wire.clone();
             mutated[count_offset] ^= 1;
             if let Some(proof) = WhirOpeningProof::read_with_schedule(&mutated, &fixture.schedule) {
