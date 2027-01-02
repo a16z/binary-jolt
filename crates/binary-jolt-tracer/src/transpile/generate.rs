@@ -70,7 +70,7 @@ impl ExecutionRegion<'_> {
     fn native_call(self, instruction: &Instruction) -> bool {
         let fixture_ports = match self.capture {
             Some(CaptureAbi::Base(plan)) => plan.is_fixture(),
-            Some(CaptureAbi::Segment(NativeBasePlan::Fixture(_), _)) => true,
+            Some(CaptureAbi::Segment(NativeBasePlan::Fixture(_), ..)) => true,
             _ => false,
         };
         self.table.native_call(instruction)
@@ -113,23 +113,28 @@ pub(super) fn generate(
     #[cfg(not(target_arch = "x86_64"))]
     let _ = elf_bytes;
     #[cfg(target_arch = "x86_64")]
-    if let (Some(table), Some(CaptureAbi::Segment(plan, domains))) = (execution_plan, capture) {
+    if let (Some(table), Some(CaptureAbi::Segment(plan, domains, count_only))) =
+        (execution_plan, capture)
+    {
         return Ok(Source {
             text: String::new(),
             shards: None,
-            x86: Some(segment_x86::generate(
-                instructions,
-                entry,
-                elf_bytes,
-                straddles.is_some(),
-                table,
-                plan,
-                domains,
-            )?),
+            x86: Some(
+                segment_x86::generate(
+                    instructions,
+                    entry,
+                    elf_bytes,
+                    straddles.is_some(),
+                    table,
+                    plan,
+                    domains,
+                )?
+                .for_capture(count_only),
+            ),
         });
     }
     let segment = match capture {
-        Some(CaptureAbi::Segment(_, domains)) => Some(SegmentCodegen::new(domains)),
+        Some(CaptureAbi::Segment(_, domains, _)) => Some(SegmentCodegen::new(domains)),
         _ => None,
     };
     let keep = segment

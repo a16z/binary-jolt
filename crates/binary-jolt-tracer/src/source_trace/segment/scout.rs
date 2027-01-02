@@ -34,6 +34,12 @@ mod boundary;
 mod columns;
 mod expander;
 mod memory;
+#[cfg(all(
+    feature = "test-utils",
+    feature = "transpile-experimental",
+    target_arch = "x86_64"
+))]
+mod snapshot;
 #[cfg(any(test, feature = "test-utils"))]
 use super::ram_version::VersionCounts;
 use super::TerminalEffect;
@@ -41,6 +47,12 @@ pub use boundary::{BoundaryReplay, BoundaryVersions, CutState, ReplayContext, Re
 pub use columns::{copy_zeroed_bits, ColumnBuffers, ColumnRows};
 pub use expander::{ExpanderIdentity, FragmentExpander};
 use memory::ScoutMemory;
+#[cfg(all(
+    feature = "test-utils",
+    feature = "transpile-experimental",
+    target_arch = "x86_64"
+))]
+pub use snapshot::NativeSnapshot;
 
 /// The complete effect of the current source row, including every port and crossing lane.
 /// Row is the absolute exclusive end. All other tallies start at the segment entry.

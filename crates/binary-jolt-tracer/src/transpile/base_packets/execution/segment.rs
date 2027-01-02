@@ -131,7 +131,7 @@ impl NativeSegmentProgram {
                 protected_words.clone(),
                 None,
                 Some(CaptureBuild {
-                    abi: CaptureAbi::Segment(plan, domains),
+                    abi: CaptureAbi::Segment(plan, domains, false),
                     optimization,
                     retain_binary: false,
                     hot_regions: &hot_regions,
@@ -154,6 +154,38 @@ impl NativeSegmentProgram {
         domains: &RecordDomains,
         options: NativeSegmentOptions<'_>,
     ) -> Result<PrebuiltScoutArtifact, TranspileError> {
+        Self::build_capture::<false>(dir, program, mode, plan, protected_words, domains, options)
+    }
+
+    /// The counting object has a distinct capture identity and no recording tape.
+    #[cfg(all(feature = "test-utils", target_arch = "x86_64"))]
+    pub fn build_counter(
+        dir: &Path,
+        program: &BinaryJoltProgram,
+        bytecode: &Bytecode,
+        protected: ProtectedWords,
+        domains: &RecordDomains,
+    ) -> Result<PrebuiltScoutArtifact, TranspileError> {
+        Self::build_capture::<true>(
+            dir,
+            program,
+            DecodeMode::DataHoles,
+            bytecode,
+            Some(protected),
+            domains,
+            NativeSegmentOptions::default(),
+        )
+    }
+
+    fn build_capture<'a, const COUNT: bool>(
+        dir: &Path,
+        program: &BinaryJoltProgram,
+        mode: DecodeMode,
+        plan: impl Into<NativeBasePlan<'a>>,
+        protected_words: Option<ProtectedWords>,
+        domains: &RecordDomains,
+        options: NativeSegmentOptions<'_>,
+    ) -> Result<PrebuiltScoutArtifact, TranspileError> {
         let plan = plan.into();
         let optimization = Self::validate_inputs(program, plan, options)?;
         let key = segment_key(
@@ -163,7 +195,8 @@ impl NativeSegmentProgram {
             protected_words.as_ref(),
             domains,
             options,
-        );
+        )
+        .for_capture(COUNT);
         let directory = path::absolute(dir)?;
         DirBuilder::new()
             .recursive(true)
@@ -178,7 +211,7 @@ impl NativeSegmentProgram {
             protected_words,
             None,
             Some(CaptureBuild {
-                abi: CaptureAbi::Segment(plan, domains),
+                abi: CaptureAbi::Segment(plan, domains, COUNT),
                 optimization,
                 retain_binary: false,
                 hot_regions: &hot_regions,
@@ -213,6 +246,38 @@ impl NativeSegmentProgram {
         domains: &RecordDomains,
         options: NativeSegmentOptions<'_>,
     ) -> Result<Self, TranspileError> {
+        Self::load_capture::<false>(dir, program, mode, plan, protected_words, domains, options)
+    }
+
+    /// The counting object has a distinct capture identity and no recording tape.
+    #[cfg(all(feature = "test-utils", target_arch = "x86_64"))]
+    pub fn load_counter(
+        dir: &Path,
+        program: &BinaryJoltProgram,
+        bytecode: &Bytecode,
+        protected: ProtectedWords,
+        domains: &RecordDomains,
+    ) -> Result<Self, TranspileError> {
+        Self::load_capture::<true>(
+            dir,
+            program,
+            DecodeMode::DataHoles,
+            bytecode,
+            Some(protected),
+            domains,
+            NativeSegmentOptions::default(),
+        )
+    }
+
+    fn load_capture<'a, const COUNT: bool>(
+        dir: &Path,
+        program: &BinaryJoltProgram,
+        mode: DecodeMode,
+        plan: impl Into<NativeBasePlan<'a>>,
+        protected_words: Option<ProtectedWords>,
+        domains: &RecordDomains,
+        options: NativeSegmentOptions<'_>,
+    ) -> Result<Self, TranspileError> {
         let plan = plan.into();
         let optimization = Self::validate_inputs(program, plan, options)?;
         let key = segment_key(
@@ -222,7 +287,8 @@ impl NativeSegmentProgram {
             protected_words.as_ref(),
             domains,
             options,
-        );
+        )
+        .for_capture(COUNT);
         let (object_bytes, object_sha256, _) = verify_prebuilt_dir(dir, key)?;
         let cache_key = key.with_object_sha256(object_sha256);
         let (native, timings) = cache_key.get_or_load(|| {
@@ -234,7 +300,7 @@ impl NativeSegmentProgram {
                 protected_words.clone(),
                 Some(object_bytes.as_slice()),
                 Some(CaptureBuild {
-                    abi: CaptureAbi::Segment(plan, domains),
+                    abi: CaptureAbi::Segment(plan, domains, COUNT),
                     optimization,
                     retain_binary: false,
                     hot_regions: &hot_regions,

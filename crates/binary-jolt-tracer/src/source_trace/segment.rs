@@ -33,6 +33,12 @@ pub(crate) use ram_version::{DirtyPages, PAGE_WORDS};
 pub use replay::{BoundaryRow, ExpandEvent, ExpandStep, ReplayState};
 #[cfg(feature = "transpile-experimental")]
 pub(crate) use scout::CallCounts;
+#[cfg(all(
+    feature = "test-utils",
+    feature = "transpile-experimental",
+    target_arch = "x86_64"
+))]
+pub use scout::NativeSnapshot;
 pub use scout::{
     copy_zeroed_bits, BoundaryReplay, BoundaryVersions, CheckpointScout, ColumnBuffers, ColumnRows,
     CutState, ExpanderIdentity, FragmentExpander, ReplayContext, ReplayCursor, Scout,

@@ -305,13 +305,13 @@ fn loader_error() -> String {
 pub(super) enum CaptureAbi<'a> {
     Node(&'a Bytecode),
     Base(NativeBasePlan<'a>),
-    Segment(NativeBasePlan<'a>, &'a RecordDomains),
+    Segment(NativeBasePlan<'a>, &'a RecordDomains, bool),
 }
 
 impl<'a> CaptureAbi<'a> {
     pub(super) const fn base(self) -> Option<NativeBasePlan<'a>> {
         match self {
-            Self::Base(plan) | Self::Segment(plan, _) => Some(plan),
+            Self::Base(plan) | Self::Segment(plan, ..) => Some(plan),
             Self::Node(_) => None,
         }
     }
