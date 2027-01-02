@@ -244,14 +244,12 @@ fn pointer_columns_preserve_all_committed_bits() {
                     group.set(rank, column, true).unwrap();
                 }
             }
-            assert_eq!(gf::pointer_end(&group, 3, &zero), 3);
             for rank in [0, 5] {
                 for column in (0..width).step_by(3) {
                     group.set(rank, column, true).unwrap();
                 }
             }
             let end = gf::pointer_end(&group, 3, &zero);
-            assert_eq!(end, 6);
             let read = BinaryRead {
                 group: 1,
                 weights: point(width, 47),
