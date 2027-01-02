@@ -1,4 +1,5 @@
-//! Writes a `lean-agg` or SLH-DSA public input, untrusted advice, and expected digest.
+//! Writes a `lean-agg` or SLH-DSA (and, with `--features faest`, FAEST) public input, untrusted
+//! advice, and expected digest.
 //!
 //! `pq-sig-inputs XMSS SPHINCS OUT_DIR` writes `OUT_DIR/input.bin` (public claims + `END`),
 //! `OUT_DIR/advice.bin` (untrusted signatures + `END`), and `OUT_DIR/expected.bin` (32-byte digest).
@@ -29,6 +30,125 @@ use std::{
 };
 use typenum::Unsigned;
 
+#[cfg(feature = "faest")]
+use faest::calls;
+
+#[cfg(feature = "faest")]
+#[expect(
+    clippy::duplicate_mod,
+    reason = "each parameter set compiles its own copy against module-level constants"
+)]
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "test-only FAEST helpers are exercised by guest/tests/faest.rs"
+    )
+)]
+#[path = "../../guest/src/faest"]
+mod faest {
+    pub(super) mod calls;
+    mod p128;
+    mod p128f;
+    #[cfg(not(faest_w256))]
+    mod p192;
+    #[cfg(not(faest_w256))]
+    mod p192f;
+    #[cfg(not(faest_w256))]
+    mod p256;
+    #[cfg(not(faest_w256))]
+    mod p256f;
+    mod pem128f;
+    mod pem128s;
+    #[cfg(not(faest_w256))]
+    mod pem192f;
+    #[cfg(not(faest_w256))]
+    mod pem192s;
+    #[cfg(not(faest_w256))]
+    mod pem256f;
+    #[cfg(not(faest_w256))]
+    mod pem256s;
+
+    use crate::{view, write};
+    use pq_sig_guest::{END, keccak::Input};
+    use std::{error::Error, path::PathBuf};
+
+    pub(super) fn dispatch(
+        scheme: &str,
+        count: &str,
+        out: &str,
+    ) -> Option<Result<(), Box<dyn Error>>> {
+        type GuestFn = fn(&Input<'_>, &Input<'_>) -> Option<[u8; 32]>;
+        macro_rules! faest_case {
+            ($m:ident, $file:literal) => {{
+                use $m::{PK, SIGNATURE, verify_batch};
+                (
+                    include_bytes!(concat!("../../guest/tests/fixtures/faest/", $file)),
+                    PK,
+                    SIGNATURE,
+                    verify_batch as GuestFn,
+                )
+            }};
+        }
+        let (fixture, pk, size, guest): (&[u8], usize, usize, GuestFn) = match scheme {
+            "faest-128s" => faest_case!(p128, "128s"),
+            "faest-em128s" => faest_case!(pem128s, "em128s"),
+            "faest-128f" => faest_case!(p128f, "128f"),
+            "faest-em128f" => faest_case!(pem128f, "em128f"),
+            #[cfg(not(faest_w256))]
+            "faest-192s" => faest_case!(p192, "192s"),
+            #[cfg(not(faest_w256))]
+            "faest-em192s" => faest_case!(pem192s, "em192s"),
+            #[cfg(not(faest_w256))]
+            "faest-192f" => faest_case!(p192f, "192f"),
+            #[cfg(not(faest_w256))]
+            "faest-em192f" => faest_case!(pem192f, "em192f"),
+            #[cfg(not(faest_w256))]
+            "faest-256s" => faest_case!(p256, "256s"),
+            #[cfg(not(faest_w256))]
+            "faest-em256s" => faest_case!(pem256s, "em256s"),
+            #[cfg(not(faest_w256))]
+            "faest-256f" => faest_case!(p256f, "256f"),
+            #[cfg(not(faest_w256))]
+            "faest-em256f" => faest_case!(pem256f, "em256f"),
+            _ => return None,
+        };
+        Some(match count.parse() {
+            Ok(n) => faest_batch(n, out.into(), fixture, pk, size, guest),
+            Err(e) => Err(e.into()),
+        })
+    }
+
+    /// Repeat the public reference vector to measure arbitrary batch sizes.
+    fn faest_batch(
+        count: usize,
+        out: PathBuf,
+        fixture: &[u8],
+        pk: usize,
+        size: usize,
+        guest: fn(&Input<'_>, &Input<'_>) -> Option<[u8; 32]>,
+    ) -> Result<(), Box<dyn Error>> {
+        let (claim, sig) = fixture.split_at(pk + 76);
+        assert_eq!(sig.len(), size);
+        let mut input = (count as u64).to_le_bytes().to_vec();
+        input.extend(claim.repeat(count));
+        let expected = keccak256::hash(&input);
+        let mut advice = sig.repeat(count);
+        for data in [&mut input, &mut advice] {
+            data.resize(data.len().next_multiple_of(8), 0);
+            data.extend(END.to_le_bytes());
+        }
+        write(
+            &out,
+            &input,
+            &advice,
+            expected,
+            guest(&view(&input), &view(&advice)),
+        )
+    }
+}
+
 const PRUNING: u32 = 4;
 
 fn xmss_signer(k: usize) -> (LeanXmssPublicKey, XmssMessage, LeanXmssSignature) {
@@ -57,6 +177,12 @@ fn sphincs_signer(k: usize) -> (LeanSphincsPublicKey, SphincsMessage, LeanSphinc
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "faest")]
+    if let [scheme, count, out] = args.as_slice()
+        && let Some(result) = faest::dispatch(scheme, count, out)
+    {
+        return result;
+    }
     match args.as_slice() {
         [scheme, count, out] if scheme == "slh-dsa-shake-128s" => slh_dsa_batch::<Shake128s>(
             count.parse()?,
@@ -69,7 +195,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             pq_sig_guest::slh::verify_batch_sha2_128s,
         ),
         [xmss, sphincs, out] => lean_agg(xmss.parse()?, sphincs.parse()?, out.into()),
-        _ => Err("usage: pq-sig-inputs (XMSS SPHINCS | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR".into()),
+        _ => {
+            #[cfg(all(feature = "faest", not(faest_w256)))]
+            let usage = "usage: pq-sig-inputs (XMSS SPHINCS | faest-{,em}{128,192,256}{s,f} COUNT | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR";
+            #[cfg(all(feature = "faest", faest_w256))]
+            let usage = "usage: pq-sig-inputs (XMSS SPHINCS | faest-{,em}128{s,f} COUNT | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR";
+            #[cfg(not(feature = "faest"))]
+            let usage = "usage: pq-sig-inputs (XMSS SPHINCS | slh-dsa-shake-128s COUNT | slh-dsa-sha2-128s COUNT) OUT_DIR";
+            Err(usage.into())
+        }
     }
 }
 
