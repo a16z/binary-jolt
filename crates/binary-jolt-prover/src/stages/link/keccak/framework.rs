@@ -480,6 +480,7 @@ impl<'a> KeccakChain<'a> {
             ),
             shards,
             |transcript, statement, backend, wire| {
+                let head = tracing::info_span!("keccak.ticked_head").entered();
                 let schedule = binary_jolt_keccak::gkr_schedule_with_ticks(
                     backend.shape(),
                     plan.ticked_keccak(),
@@ -487,7 +488,9 @@ impl<'a> KeccakChain<'a> {
                 let depth = backend.shape().depth();
                 let mut claim =
                     statement.prove_ticked_head_stream(transcript, &schedule, backend, wire)?;
+                drop(head);
                 let result = run(transcript, plan, &mut claim, &mut ticks, depth)?;
+                let _tail = tracing::info_span!("keccak.ticked_tail").entered();
                 let (proof, claims) =
                     binary_jolt_keccak::prove_ticked_tail(transcript, &schedule, claim)?;
                 Ok((proof, claims, result))

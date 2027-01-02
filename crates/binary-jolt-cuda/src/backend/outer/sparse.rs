@@ -125,6 +125,7 @@ impl CudaSession<'_> {
         slab: &DeviceTable<F128>,
         submit: impl FnOnce(&PlacedRows) -> Result<R, BitzError>,
     ) -> Result<R, BitzError> {
+        let bind = tracing::info_span!("cuda.bitz.bind_sparse").entered();
         let SparseReplay { rows, writer } = input;
         self.bind_scope(rows.proof).map_err(|_| BitzError::Shape)?;
         let rows = PlacedRows::bind(&self.context, rows, layout, slab)
@@ -143,6 +144,7 @@ impl CudaSession<'_> {
         {
             return Err(BitzError::Shape);
         }
+        drop(bind);
         let result = submit(&rows)?;
         if rows.rows.retired() {
             return Err(BitzError::Shape);

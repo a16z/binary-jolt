@@ -94,6 +94,7 @@ impl KeccakGkrBackend {
             _ => return Err(KeccakGkrError::Partitions),
         };
         let mut backend = Self::seed(CudaDriver::in_arena(arena), lanes, point)?;
+        let _read = tracing::info_span!("cuda.keccak.witness.opening").entered();
         let outputs = backend.download_field(
             backend.buffers.opening + size_of::<[F128; LANES]>() as u64,
             LANES * inputs.len(),

@@ -82,6 +82,16 @@ impl BitzLayouts {
 }
 
 type Ptr = *mut c_void;
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+enum FrontPhase {
+    Outer,
+    QueryColumns,
+    Inner,
+    Columns,
+}
+
 #[repr(C)]
 struct CompletionKey {
     ticket: u64,
@@ -113,12 +123,12 @@ unsafe extern "C" {
         prime: &PrimeParameters,
         plan: &FrontPlan,
     ) -> i32;
-    pub(super) fn binary_jolt_bitz_front_run(
+    fn binary_jolt_bitz_front_phase(
         stream: Ptr,
         node: Ptr,
         front: Ptr,
         fault: *mut u32,
-        slots: u64,
+        phase: FrontPhase,
         bits_log: u64,
         levels: u64,
         max_blocks: u32,
@@ -255,11 +265,15 @@ impl EventLog {
             self.active = false;
         }
     }
-    pub(in crate::backend::bitz) fn finish(&mut self, span: &Span, names: &[&str]) {
+    pub(in crate::backend::bitz) fn finish<const N: usize>(
+        &mut self,
+        span: &Span,
+        names: &[&str; N],
+    ) -> Option<[f64; N]> {
         if !std::mem::take(&mut self.active) || self.buckets.len() < 2 {
-            return;
+            return None;
         }
-        let mut totals = vec![0.0_f64; names.len()];
+        let mut totals = [0.0_f64; N];
         for (i, &b) in self.buckets.iter().enumerate().skip(1) {
             let mut ms = 0.0_f32;
             // SAFETY: both events were recorded before the stream synchronized.
@@ -267,7 +281,7 @@ impl EventLog {
                 != SUCCESS
                 || !ms.is_finite()
             {
-                return;
+                return None;
             }
             if let Some(slot) = totals.get_mut(usize::from(b)) {
                 *slot += f64::from(ms);
@@ -276,6 +290,7 @@ impl EventLog {
         for (&name, &ms) in names.iter().zip(&totals) {
             let _ = span.record(name, ms);
         }
+        Some(totals)
     }
 }
 #[expect(
@@ -322,6 +337,10 @@ impl Launch<'_> {
             physical_columns = ?self.banks.forests.iter().map(|t| t[5].len()).collect::<Vec<_>>(),
             init_ms = Empty,
             setup_ms = Empty,
+            outer_ms = Empty,
+            query_columns_ms = Empty,
+            inner_ms = Empty,
+            columns_ms = Empty,
             run_ms = Empty
         );
         let _enter = span.enter();
@@ -332,6 +351,7 @@ impl Launch<'_> {
             log.mark(stream, u8::MAX);
             // SAFETY: the shape reserved the queried byte extents and one lease per scheduled forest.
             unsafe {
+                let init = tracing::info_span!("cuda.bitz.front.init").entered();
                 checked("binary_jolt_launch_bitz_forest_init", || {
                     binary_jolt_bitz_forest_init(
                         stream,
@@ -342,6 +362,8 @@ impl Launch<'_> {
                     )
                 })?;
                 log.mark(stream, 0);
+                drop(init);
+                let setup = tracing::info_span!("cuda.bitz.front.setup").entered();
                 checked("binary_jolt_launch_bitz_front_setup", || {
                     binary_jolt_bitz_front_setup(
                         stream,
@@ -354,24 +376,56 @@ impl Launch<'_> {
                     )
                 })?;
                 log.mark(stream, 1);
-                checked("binary_jolt_launch_bitz_resident", || {
-                    binary_jolt_bitz_front_run(
-                        stream,
-                        node,
-                        front,
-                        fault,
-                        c.slots,
-                        c.bits_log,
-                        c.levels,
-                        self.banks.max_blocks,
-                    )
-                })?;
-                log.mark(stream, 2);
+                drop(setup);
+                for phase in [
+                    FrontPhase::Outer,
+                    FrontPhase::QueryColumns,
+                    FrontPhase::Inner,
+                    FrontPhase::Columns,
+                ] {
+                    let _phase = match phase {
+                        FrontPhase::Outer if c.slots == 0 => continue,
+                        FrontPhase::Outer => tracing::info_span!("cuda.bitz.front.outer"),
+                        FrontPhase::QueryColumns => {
+                            tracing::info_span!("cuda.bitz.front.query_columns")
+                        }
+                        FrontPhase::Inner => tracing::info_span!("cuda.bitz.front.inner"),
+                        FrontPhase::Columns => tracing::info_span!("cuda.bitz.front.columns"),
+                    }
+                    .entered();
+                    checked("binary_jolt_launch_bitz_resident", || {
+                        binary_jolt_bitz_front_phase(
+                            stream,
+                            node,
+                            front,
+                            fault,
+                            phase,
+                            c.bits_log,
+                            c.levels,
+                            self.banks.max_blocks,
+                        )
+                    })?;
+                    log.mark(stream, 2 + phase as u8);
+                }
             }
             Ok(())
         })?;
-        let status = self.fault.read_prefix(1)?[0].to_raw() as u32;
-        log.finish(&span, &["init_ms", "setup_ms", "run_ms"]);
+        let status = tracing::info_span!("cuda.bitz.front.wait")
+            .in_scope(|| self.fault.read_prefix(1))?[0]
+            .to_raw() as u32;
+        if let Some([_, _, outer, query, inner, columns]) = log.finish(
+            &span,
+            &[
+                "init_ms",
+                "setup_ms",
+                "outer_ms",
+                "query_columns_ms",
+                "inner_ms",
+                "columns_ms",
+            ],
+        ) {
+            let _ = span.record("run_ms", outer + query + inner + columns);
+        }
         Ok(status)
     }
     fn enqueue_step(
@@ -438,6 +492,7 @@ impl Launch<'_> {
     }
 
     pub(super) fn forest(&self, plan: &BitzPlan) -> Result<u32, BitzError> {
+        let _forest = tracing::info_span!("cuda.bitz.forest").entered();
         self.segment("binary_jolt_bitz_forest_step", |stream, node, fault| {
             self.enqueue_step(stream, node, fault, Op::Roots as u32, 0)?;
             let batch = Batch::new(&plan.schedule.levels);
@@ -569,7 +624,7 @@ impl Launch<'_> {
             self.enqueue_finish(stream, node, fault, pieces, &mut log)
         })?;
         let status = self.read_completion()?;
-        log.finish(
+        let _ = log.finish(
             &span,
             &["compile_ms", "project_ms", "normalize_ms", "complete_ms"],
         );

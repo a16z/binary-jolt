@@ -496,6 +496,7 @@ impl CudaSession<'_> {
         _family: Option<&FamilyWitness>,
         transcript: &mut T,
     ) -> Result<(), BinaryJoltProverError> {
+        let _ingress = tracing::info_span!("cuda.bitz.ingress", active_cycles).entered();
         let admitted = AdmittedArithmetic::from_checked(checked).map_err(device)?;
         if !admitted.is_bigint_route() {
             return Ok(());
@@ -583,6 +584,7 @@ impl CudaSession<'_> {
                 let shared_fault = self.context.reserve(fault_slot, 1).map_err(device)?;
                 self.context.zero_table(&shared_fault).map_err(device)?;
                 if has_m {
+                    let _pack = tracing::info_span!("cuda.bitz.m_pack").entered();
                     let m_scratch = scratch.m.ok_or_else(|| {
                         telemetry::decline("bitz.missing_placement", true);
                         device(MissingPlacement)
@@ -606,7 +608,10 @@ impl CudaSession<'_> {
                         .as_ref()
                         .filter(|e| e.belongs_to_proof(proof))
                         .ok_or_else(|| device(MissingPlacement))?;
-                    let class_table = MClassTable::from_rows(bytecode_rows).map_err(device)?;
+                    let class_table =
+                        tracing::info_span!("cuda.bitz.m_classes", rows = bytecode_rows.len())
+                            .in_scope(|| MClassTable::from_rows(bytecode_rows))
+                            .map_err(device)?;
                     let class_table_dev = DeviceTable::from_host(
                         &self.context,
                         m_scratch.class_table,
@@ -658,6 +663,7 @@ impl CudaSession<'_> {
                         .map_err(device)?;
                 }
                 if has_x {
+                    let _ingress = tracing::info_span!("cuda.bitz.x_ingress").entered();
                     let x_scratch = scratch.x.ok_or_else(|| {
                         telemetry::decline("bitz.missing_placement", true);
                         device(MissingPlacement)
@@ -721,6 +727,7 @@ impl CudaSession<'_> {
                         )
                         .map_err(device)?;
                 }
+                let _bind = tracing::info_span!("cuda.bitz.bind_ingress").entered();
                 let generation = self.resident_session_binding().active_generation.max(1);
                 let source = CompactSource {
                     epoch: generation,
@@ -904,6 +911,7 @@ impl CudaSession<'_> {
         vectors: Option<&mut VectorProver>,
         wire: &mut Output,
     ) -> Result<StrictDispatch, BinaryJoltProverError> {
+        let admission = tracing::info_span!("cuda.bitz.admission").entered();
         let mut slot = self
             .strict_bigint
             .lock()
@@ -1013,6 +1021,7 @@ impl CudaSession<'_> {
                 }
             };
             let mut run_scatter = forward_scatter(&mut scatter);
+            drop(admission);
             let res = layouts.submit_placed(
                 &self.context,
                 Some(SubmitInput {
@@ -1041,6 +1050,7 @@ impl CudaSession<'_> {
                 return Err(error);
             }
         };
+        let _validate = tracing::info_span!("cuda.bitz.validate").entered();
         if let Err(error) = run.validate_front(admitted.plan(), admitted.auxiliary()) {
             self.invalidate_strict_bigint();
             return Err(error);

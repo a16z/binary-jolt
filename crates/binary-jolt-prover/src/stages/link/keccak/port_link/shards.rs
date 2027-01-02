@@ -414,6 +414,7 @@ pub(crate) fn prove_link_shards_with<T, R, B: ShardBackend>(
 where
     T: ProverTranscript + FieldTranscript<F128>,
 {
+    let routing_span = tracing::info_span!("keccak.routing").entered();
     let tables = partitions
         .iter()
         .map(|table| table.geometry.routing(table.shape))
@@ -431,6 +432,8 @@ where
         .first()
         .ok_or_else(|| failure("absent Keccak partitions"))?;
     let point = routing.instance().to_vec();
+    drop(routing_span);
+    let records = tracing::info_span!("keccak.record_evaluations").entered();
     let evaluations = partitions
         .iter()
         .map(|partition| {
@@ -462,12 +465,14 @@ where
         }
         None
     };
+    drop(records);
     let (mut backend, output_lanes) = shards.prepare(
         routing.native_shape(),
         witness.as_ref(),
         &evaluations,
         &point,
     )?;
+    let statement_span = tracing::info_span!("keccak.statement").entered();
     let output_flags = partitions
         .iter()
         .zip(&evaluations)
@@ -505,7 +510,9 @@ where
         Some((out, sends)) => Box::new(Stage::new(out, *sends, SEND_STAGE)),
         None => Box::new(()),
     };
+    drop(statement_span);
     let (reduction, claims, result) = prove(transcript, &statement, &mut backend, target)?;
+    let _split = tracing::info_span!("keccak.split").entered();
     let middle = claims
         .middle
         .as_ref()
