@@ -459,7 +459,7 @@ fn level_zero(proof: &[u8], items: &[Item], dump: &Dump, t: u8) {
     let samples = wire::ranges(items, "trace.commitment.samples", "fields")
         .flat_map(|range| wire::values(proof, range))
         .collect::<Vec<_>>();
-    assert_eq!(samples.len(), if t == 11 { 0 } else { 2 });
+    assert_eq!(samples.len(), if t == 9 { 0 } else { 2 });
     let ood = samples
         .iter()
         .rev()
@@ -549,7 +549,7 @@ fn check_hint_counts(seen: &Observed, dump: &Dump, schedule: &Schedule, suite: H
 #[test]
 fn public_whir() {
     let seen = Observed::default();
-    for t in [11, 12, 15] {
+    for t in [9, 12, 15] {
         let (st, pp, witness) = program_fixture_under_with_scheme::<WhirBits>(
             Program::Separating,
             t,
@@ -586,7 +586,7 @@ fn public_whir() {
             q[at..at + 8].copy_from_slice(&nonce.to_le_bytes());
             assert_eq!(wire_error(&seen, &pp, &st, &q), expected);
         };
-        if t == 11 {
+        if t == 9 {
             reject_nonce(
                 (None, Some((WhirPhase::Closing, 1))),
                 "open.whir.level.1.closing.pow",

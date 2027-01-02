@@ -11,7 +11,7 @@ use binary_jolt_verifier::whir::lanes::{
     private_trace_carry, private_trace_sheets, CarryMode, PRICED_LOG_SHEETS,
 };
 use binary_jolt_verifier::whir::params::LevelKind;
-use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
+use binary_jolt_verifier::whir::params::{ParameterSet, SetRole, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
 use num::One;
 use rayon::prelude::*;
@@ -21,7 +21,7 @@ use thiserror::Error;
 use crate::candidates::Candidates;
 use crate::cost::{Wire, MAX_BITS, STATIC_ROW_EXPONENTS, TRACE_EXPONENTS};
 use crate::exact::{Bytes, Dyadic};
-use crate::geometry::{level0_layout, successors, Shape, LEAF_WIDTH_MAX};
+use crate::geometry::{level0_layout, successors, trace_level0_roots, Shape, LEAF_WIDTH_MAX};
 use crate::levels::{level_options, Body, Kinds, Level};
 use crate::phases::{
     entry_cost, entry_phases, fixed_part, Phase, Site, COMMIT_SAMPLE_ERROR_BITS,
@@ -338,7 +338,12 @@ pub fn search_row(id: RowId, max_bits: u32) -> Option<Row> {
         RowId::Snapshot { .. } => Kinds::Only(LevelKind::Exact),
         _ => role.kinds0(),
     };
-    let root = level0_layout(mu, r0);
+    let roots: Vec<Shape> = match id {
+        RowId::Trace { set, .. } if set.role() == SetRole::Trace => {
+            trace_level0_roots(mu, r0).collect()
+        }
+        _ => vec![level0_layout(mu, r0)],
+    };
     let variants: Vec<_> = if role.reset() {
         (1..=3).flat_map(|r| [(Some(r), 1), (Some(r), 2)]).collect()
     } else {
@@ -355,7 +360,7 @@ pub fn search_row(id: RowId, max_bits: u32) -> Option<Row> {
                 reset_rate,
                 private: None,
             }
-            .best(&[root])
+            .best(&roots)
         })
         .min_by_key(|(score, _)| *score)?;
     finish(id, max_bits, best)

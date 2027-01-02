@@ -814,12 +814,12 @@ fn spawn_next_ahead<'scope, 'env, P: NodeProver>(
     scope: &'scope Scope<'scope, 'env>,
     dag: &mut TreeDag,
     shared: SharedInputs<'env, P::Image>,
-    active: Option<&P::Request>,
+    prepare: Option<LeafPreparation<P::Image, P::Request>>,
 ) -> PipelineResult<Option<Pending<'scope, P::Request>>>
 where
     P::Request: 'scope,
 {
-    let (Some(prepare_fn), Some(id)) = (P::prepare_ahead(active), dag.pick_next_ready()) else {
+    let (Some(prepare_fn), Some(id)) = (prepare, dag.pick_next_ready()) else {
         return Ok(None);
     };
     let job = dag.take_job(id)?;
@@ -899,8 +899,8 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     Ok(Pending(id, retry, h)) => (*id, *retry, h.interval.clone()),
                     Err((id, job)) => (*id, job.retry, job.interval.clone()),
                 };
-                if allow_bg && prepared_ahead && deferred.is_none() {
-                    ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, None)?;
+                if allow_bg && iv.len() == 1 && deferred.is_none() {
+                    ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, P::prepare_ahead(None))?;
                 }
                 let span =
                     tracing::info_span!("recursion.node", start = iv.start, end = iv.end, retry);
@@ -944,10 +944,19 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         }
                     };
                     attempt.expanded_rows = P::expanded_rows(&request);
-                    if allow_bg && ahead.is_none() && deferred.is_none() {
-                        ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, Some(&request))
-                            .map_err(|e| ("prepare", e))?;
-                    }
+                    let depth = dag.depth(id);
+                    let prepare = if allow_bg && ahead.is_none() && deferred.is_none() {
+                        P::prepare_ahead(Some(&request))
+                    } else {
+                        None
+                    };
+                    let mut launch = Ok(());
+                    let start_next = || {
+                        if prepare.is_some() {
+                            launch = spawn_next_ahead::<P>(scope, &mut dag, shared, prepare)
+                                .map(|pending| ahead = pending);
+                        }
+                    };
                     attempt.route = Some(prover.route());
                     let prove_start = Instant::now();
                     let proof = tracing::info_span!(
@@ -956,11 +965,12 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         end = iv.end
                     )
                     .in_scope(|| {
-                        run_node(Task::NodeProof, dag.depth(id), || {
-                            prover.dispatch(shared.image, request)
+                        run_node(Task::NodeProof, depth, || {
+                            prover.dispatch_with_lookahead(shared.image, request, start_next)
                         })
-                    })
-                    .map_err(|e| ("prove", e as Box<dyn Error>))?;
+                    });
+                    launch.map_err(|error| ("prepare", error))?;
+                    let proof = proof.map_err(|e| ("prove", e as Box<dyn Error>))?;
                     attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
                     attempt.proof_bytes = P::proof_bytes(&proof);
                     let verify_start = Instant::now();
@@ -1006,7 +1016,12 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                         }
                         dag.fail_and_retry(id, children, error)?;
                         if allow_bg && prepared_ahead && deferred.is_none() {
-                            ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, None)?;
+                            ahead = spawn_next_ahead::<P>(
+                                scope,
+                                &mut dag,
+                                shared,
+                                P::prepare_ahead(None),
+                            )?;
                         }
                     }
                 }

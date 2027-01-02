@@ -10,6 +10,7 @@ serves the remaining Python ledger scripts that read `scripts/binary_jolt_johnso
 from __future__ import annotations
 
 import json
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction as F
@@ -129,6 +130,17 @@ def level0_lanes(mu, r0):
 def level0_layout(mu, r0):
     k0 = level0_lanes(mu, r0)
     return (k0, mu - k0, mu - k0 + r0)
+
+
+TRACE_LEVEL0_MIN_WIDTH = int(re.search(r'const TRACE_LEVEL0_MIN_WIDTH: u32 = (\d+);',
+                                     (HERE.parent / 'crates/binary-jolt-planner/src/geometry.rs').read_text())[1])
+
+
+def trace_level0_roots(mu, r0):
+    """The level-0 shapes of a clear trace-set row (`geometry.rs::trace_level0_roots`)."""
+    wide = level0_lanes(mu, r0)
+    return [(k, mu - k, mu - k + r0) for k in range(min(TRACE_LEVEL0_MIN_WIDTH, wide), wide + 1)
+            if mu - k + r0 <= L.MAX_DOMAIN_VARIABLES]
 
 
 def final_degree(k, c):
@@ -399,7 +411,14 @@ def verify_row(row):
     res = levels[-1]['c']
     r0 = levels[0]['d'] - levels[0]['c']
     assert sum(v['k'] for v in levels) + res == mu
-    assert (levels[0]['k'], levels[0]['c'], levels[0]['d']) == level0_layout(mu, r0)
+    root = (levels[0]['k'], levels[0]['c'], levels[0]['d'])
+    registered = {p.id: p for p in L.PARAMETER_SETS}.get(row.get('set_id'))
+    if role == 'trace' and registered is not None:
+        assert r0 == registered.r0, ('level-0 rate', row['set_id'], r0)
+        assert all(p['d'] - v['d'] == registered.shrink for p, v in zip(levels, levels[1:])), 'trace shrink'
+        assert root in trace_level0_roots(mu, r0)
+    else:
+        assert root == level0_layout(mu, r0)
     assert row['closing_g'] == closing_bits(res)
     assert levels[0]['kind'] in ROLES[role]['kinds0']
     for i, v in enumerate(levels):

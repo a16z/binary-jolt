@@ -64,21 +64,11 @@ fn status(
     Ok(selectors)
 }
 
-const WIDTHS: [usize; 2] = [4, 9];
+const PORT_WORDS: usize = 4;
 
-fn append<const N: usize, T: Send>(
-    out: &mut Vec<T>,
-    words: &mut &[u64],
-    count: u32,
-    decode: impl Fn([u64; N]) -> T + Sync,
-) {
-    let (rows, rest) = words.split_at(count as usize * N);
-    *words = rest;
-    out.par_extend(rows.as_chunks::<N>().0.par_iter().map(|&row| decode(row)));
-}
-
-pub(super) fn records<T>(
-    scratch: &DeviceTable<T>,
+pub(super) fn records(
+    scratch: &DeviceTable<u64>,
+    binary_offset: usize,
     args: &ExecArgs,
     chunk: ExecChunkInput,
     raw_tape_pool: &TapePool,
@@ -103,22 +93,22 @@ pub(super) fn records<T>(
         .checked_sub(chunk.bigint_counts.iter().sum())
         .ok_or(ExecError::Geometry("port census"))?;
     let codes = KeccakCall::ALL.map(|k| PortCall::Keccak(k).advice_code());
-    let totals = [keccak, sc.binary];
     let mut raw = Vec::with_capacity(keccak as usize);
     let counts = chunk.crossing_counts.map(u64::from);
     if counts.iter().sum::<u64>() != u64::from(sc.straddle) {
         return Err(ExecError::Geometry("ambiguous crossing class"));
     }
     let straddles = DeviceCrossings(Box::new(counts));
-    let mut binary_ops = Vec::with_capacity(sc.binary as usize);
     let lowest = args.lowest_address;
-    let mut at = [0_u32; 2];
+    let mut at = 0;
     let capacity = device.upload_slot_bytes() / 8;
-    if capacity < 9 {
+    if capacity < PORT_WORDS {
         return Err(ExecError::Geometry("missing admission window"));
     }
+    let window_ports = u32::try_from(capacity / PORT_WORDS)
+        .map_err(|_| ExecError::Overflow("admission window"))?;
     let slots = tracing::info_span!("cuda.exec.admission.slots").entered();
-    let guard = if at == totals {
+    let guard = if keccak == 0 {
         None
     } else {
         let guard = device.upload_next.lock()?;
@@ -129,18 +119,13 @@ pub(super) fn records<T>(
     };
     drop(slots);
     let selectors = loop {
-        let mut windows = [([0_u32; 2], 0); 2];
+        let mut windows = [0; 2];
         for (window, slot) in windows.iter_mut().zip(&device.uploads) {
-            if at == totals {
+            if at == keccak {
                 break;
             }
-            let mut space = capacity;
-            let counts: [u32; 2] = std::array::from_fn(|i| {
-                let take = (totals[i] - at[i]).min((space / WIDTHS[i]) as u32);
-                space -= take as usize * WIDTHS[i];
-                take
-            });
-            *window = (counts, capacity - space);
+            let count = (keccak - at).min(window_ports);
+            *window = count as usize;
             ctx.launch_leases(
                 "bjg_exec_admission",
                 std::iter::once(&scratch.lease),
@@ -152,8 +137,8 @@ pub(super) fn records<T>(
                             (&raw const *args).cast(),
                             slot.host,
                             capacity,
-                            at.as_ptr(),
-                            counts.as_ptr(),
+                            at,
+                            count,
                             codes.as_ptr(),
                             keccak,
                             stream,
@@ -161,34 +146,34 @@ pub(super) fn records<T>(
                     }
                 },
             )?;
-            for (index, n) in at.iter_mut().zip(counts) {
-                *index += n;
-            }
+            at += count;
         }
         // The status transfer fences both mapped windows and rejects incomplete
         // replay before any projected record is read.
+        let mapped_bytes = windows.iter().sum::<usize>() * PORT_WORDS * 8;
         let start = Instant::now();
         let wait = tracing::info_span!(
             "cuda.exec.admission.wait",
-            mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
+            mapped_bytes,
             status_bytes = (SELECTOR_ROWS + 5) * 8,
         )
         .entered();
         let selectors = status(ctx, args, expected_segments, u64::from(chunk.admitted_rows))?;
         tracing::info!(
             elapsed_us = start.elapsed().as_micros() as u64,
-            mapped_bytes = windows.iter().map(|(_, n)| n * 8).sum::<usize>(),
+            mapped_bytes,
             "executor admission fence"
         );
         drop(wait);
-        for (([p, b], len), slot) in windows.into_iter().zip(&device.uploads) {
-            if len == 0 {
+        for (count, slot) in windows.into_iter().zip(&device.uploads) {
+            if count == 0 {
                 break;
             }
-            telemetry::copied(MEMCPY_DEVICE_TO_HOST, len * 8);
-            // SAFETY: the completed projection initialized these aligned words.
-            let mut words = unsafe { std::slice::from_raw_parts(slot.host.cast::<u64>(), len) };
-            append(&mut raw, &mut words, p, |[xy, z, tape_off, key]| {
+            telemetry::copied(MEMCPY_DEVICE_TO_HOST, count * PORT_WORDS * 8);
+            // SAFETY: the completed projection initialized these aligned rows.
+            let rows =
+                unsafe { std::slice::from_raw_parts(slot.host.cast::<[u64; PORT_WORDS]>(), count) };
+            raw.par_extend(rows.par_iter().map(|&[xy, z, tape_off, key]| {
                 let port_count = (z >> 56) as u8 & 3;
                 let mut first_addr = [xy as u32, (xy >> 32) as u32, z as u32]
                     .map(|word| lowest.wrapping_add(u64::from(word) * 8));
@@ -206,41 +191,39 @@ pub(super) fn records<T>(
                     port_count,
                     _pad: 0,
                 }
-            });
-            append(
-                &mut binary_ops,
-                &mut words,
-                b,
-                |[rs1, rs2, rd_pre, inc, rs1_hi, rs2_hi, rd_hi_pre, rd_hi_post, key]| {
-                    DeviceBinaryOp {
-                        rs1,
-                        rs2,
-                        rd_pre,
-                        inc,
-                        rs1_hi,
-                        rs2_hi,
-                        rd_hi_pre,
-                        rd_hi_post,
-                        cycle: key as u32,
-                        kind: (key >> 32) as u8,
-                        flavour: (key >> 40) as u8,
-                        _pad: [0; 2],
-                    }
-                },
-            );
+            }));
         }
-        if at == totals {
+        if at == keccak {
             break selectors;
         }
     };
     drop(guard);
-    let (port_calls, port_pre_words) = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words)?;
-    tracing::info_span!(
-        "cuda.exec.reclaim.tape",
-        words = chunk.tape.len(),
-        capacity = chunk.tape.capacity()
-    )
-    .in_scope(|| raw_tape_pool.recycle(chunk.tape));
+    // Replay writes contiguous binary records in rank order. Read them only
+    // after the status fence validates every segment, including binary_end.
+    let unpack = || {
+        let result = unpack_port_sidecars(&raw, &chunk.tape, &chunk.post_words);
+        tracing::info_span!(
+            "cuda.exec.reclaim.tape",
+            words = chunk.tape.len(),
+            capacity = chunk.tape.capacity()
+        )
+        .in_scope(|| raw_tape_pool.recycle(chunk.tape));
+        result
+    };
+    let (binary_ops, ports) = if sc.binary == 0 {
+        (Vec::new(), unpack())
+    } else {
+        tracing::info_span!(
+            "cuda.exec.admission.binary",
+            bytes = sc.binary as usize * size_of::<DeviceBinaryOp>()
+        )
+        .in_scope(|| {
+            ctx.read_host_vec_at(scratch, binary_offset, sc.binary as usize, || {
+                tracing::info_span!("cuda.exec.admission.unpack").in_scope(unpack)
+            })
+        })?
+    };
+    let (port_calls, port_pre_words) = ports?;
     let selector_counts = finalize_selector_counts(
         selectors,
         chunk.admitted_rows,

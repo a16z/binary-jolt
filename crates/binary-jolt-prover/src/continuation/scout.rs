@@ -133,12 +133,22 @@ pub fn reserve_scout_chunk(scout: &mut Scout, cycles: usize, domains: usize) {
 }
 
 impl SlabCounts {
+    fn port_floors(checkpoints: usize) -> (usize, usize) {
+        (
+            checkpoints.saturating_mul(6).min(524_288),
+            checkpoints.saturating_mul(48).min(4_194_304),
+        )
+    }
+
     fn initial(segments: usize, domains: usize) -> Self {
+        // The peak used for the next slab includes the entry and the lookahead exit.
+        let checkpoints = segments + 2;
+        let (ports, post_words) = Self::port_floors(checkpoints);
         Self {
             tape: segments.saturating_mul(600).min(42_000_000) + BATCH_TAPE_HEADROOM,
-            checkpoints: segments + SCOUT_BATCH_SIZE,
-            ports: segments.saturating_mul(6).min(524_288) + BATCH_PORTS_HEADROOM,
-            post_words: segments.saturating_mul(48).min(4_194_304) + BATCH_POST_HEADROOM,
+            checkpoints: checkpoints + SCOUT_BATCH_SIZE,
+            ports: ports + BATCH_PORTS_HEADROOM,
+            post_words: post_words + BATCH_POST_HEADROOM,
             record_counts: (segments + 64).saturating_mul(domains),
         }
     }
@@ -153,12 +163,11 @@ impl SlabCounts {
         );
     }
 
-    fn prefault(self) -> SegmentData {
+    fn prefault(self, worker_limit: usize) -> SegmentData {
         let mut slab = SegmentData::default();
         // First touch must not queue behind static key construction on the Rayon pool.
         fn touch<T: Copy>(buffer: &mut Vec<T>, target: usize, value: T) {
             if buffer.try_reserve_exact(target).is_ok() {
-                advise_large_buffer(buffer.spare_capacity_mut());
                 for page in buffer
                     .spare_capacity_mut()
                     .iter_mut()
@@ -168,13 +177,17 @@ impl SlabCounts {
                 }
             }
         }
+        let workers = max_worker_threads()
+            .saturating_sub(1)
+            .clamp(2, worker_limit);
+        let split = workers > 4;
+        let tape_workers = workers - 1 - usize::from(split);
         thread::scope(|scope| {
             if slab.tape.try_reserve_exact(self.tape).is_ok() {
-                advise_large_buffer(slab.tape.spare_capacity_mut());
                 for part in slab
                     .tape
                     .spare_capacity_mut()
-                    .chunks_mut(self.tape.div_ceil(3))
+                    .chunks_mut(self.tape.div_ceil(tape_workers))
                 {
                     let _ = scheduler::spawn(scope, Task::Prefault, move || {
                         for page in part.iter_mut().step_by(4096 / size_of::<u64>()) {
@@ -183,22 +196,29 @@ impl SlabCounts {
                     });
                 }
             }
-            touch(&mut slab.record_counts, self.record_counts, 0);
+            let mut touch_records = || {
+                touch(&mut slab.record_counts, self.record_counts, 0);
+                touch(
+                    &mut slab.ports,
+                    self.ports,
+                    PortRecord {
+                        cycle: 0,
+                        post_start: 0,
+                        post_count: 0,
+                    },
+                );
+            };
+            if split {
+                let _ = scheduler::spawn(scope, Task::Prefault, touch_records);
+            } else {
+                touch_records();
+            }
             touch(
                 &mut slab.checkpoints,
                 self.checkpoints,
                 Checkpoint::default(),
             );
             touch(&mut slab.post_words, self.post_words, 0);
-            touch(
-                &mut slab.ports,
-                self.ports,
-                PortRecord {
-                    cycle: 0,
-                    post_start: 0,
-                    post_count: 0,
-                },
-            );
         });
         slab
     }
@@ -229,8 +249,7 @@ impl SlabCounts {
                 peak.saturating_add(peak / 4).saturating_add(extra)
             }
         };
-        let ports_floor = self.checkpoints.saturating_mul(6).min(524_288);
-        let post_floor = self.checkpoints.saturating_mul(48).min(4_194_304);
+        let (ports_floor, post_floor) = Self::port_floors(self.checkpoints);
         scout.reserve_slab(
             target(self.tape, data.tape.capacity(), BATCH_TAPE_HEADROOM),
             self.checkpoints
@@ -1026,7 +1045,7 @@ impl<S: BitsCommitmentProver> ChunkCutter<'_, S> {
         }
         let span = info_span!("continuation.block.pre.first_slab");
         scheduler::spawn(scope, Task::Coordinate, move || {
-            span.in_scope(|| initial.prefault())
+            span.in_scope(|| initial.prefault(7))
         })
         .ok()
     }
@@ -1103,12 +1122,6 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         let initial = SlabCounts::initial(segments, count);
         let warm = self.cutter.warm_slab(initial);
         let mut scout = start(&mem::take(&mut self.initial_ram))?;
-        if let Some(handle) = first {
-            let _wait = info_span!("trace.scout.slab_wait").entered();
-            if let Ok(slab) = handle.join() {
-                scout.install_recycled_slab(slab);
-            }
-        }
         if self.cutter.has_run_profile() {
             return self.forward(scout, check_halt, consume, count);
         }
@@ -1136,10 +1149,10 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             offsets_recycle: Some(Arc::clone(&offsets_rx)),
         };
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
-        if self.cutter.cycles >= (1 << 22) {
+        let reserve = self.cutter.cycles >= (1 << 22);
+        if reserve {
             peak_fragments = segments + 16;
             peak_offsets = segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count);
-            initial.reserve(&mut scout);
             plan.fragments.reserve(peak_fragments);
             plan.fragment_record_offsets.reserve(peak_offsets);
         }
@@ -1154,6 +1167,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             #[cfg(test)]
             self.probe_test_hook.as_ref(),
         );
+        if let Some(handle) = first {
+            let _wait = info_span!("trace.scout.slab_wait").entered();
+            if let Ok(slab) = handle.join() {
+                scout.install_recycled_slab(slab);
+            }
+        }
+        if reserve {
+            initial.reserve(&mut scout);
+        }
         let mut probe_error: Option<ChunkingError> = None;
         let mut pending_batch: Option<PendingBatch> = None;
         let mut spare_batch: Option<PendingBatch> = None;
@@ -1172,11 +1194,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
                 return Ok(None);
             }
-            // Leave early memory bandwidth to the key and the active scout.
-            // Later cuts reuse returned storage or grow it on demand.
-            if prefetch_successor
-                && self.cutter.index == 0
-                && self.cutter.row_count() >= self.cutter.cycles / 2
+            // At the boundary the scout takes only ready storage. Give the
+            // first successor enough lead time to avoid cold pages on cut 1.
+            if prefetch_successor && self.cutter.index == 0 && self.cutter.row_count() >= (1 << 24)
             {
                 prefetch_successor = false;
                 if let Some(tx) = plan.slab_recycle.clone() {
@@ -1184,7 +1204,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                         let _ = scheduler::spawn(scope, Task::Coordinate, move || {
                             let _span =
                                 info_span!("continuation.block.pre.successor_slab").entered();
-                            tx.put(initial.prefault());
+                            tx.put(initial.prefault(4));
                         });
                     }
                 }
@@ -3777,8 +3797,22 @@ mod tests {
     use jolt_riscv::JOLT_SUCCESS_WORD;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{ChunkBuilder, ChunkingError, ProverPreprocessing};
+    use super::{
+        ChunkBuilder, ChunkingError, ProverPreprocessing, SlabCounts, BATCH_PORTS_HEADROOM,
+        BATCH_POST_HEADROOM, SCOUT_BATCH_SIZE, SEGMENT_ROWS,
+    };
     use crate::witness_fixtures::asm;
+
+    // keep: (b) A full cut must not grow its prefaulted successor for the lookahead.
+    #[test]
+    fn full_cut_fits_prefaulted_slab() {
+        let segments = (1 << 26) / SEGMENT_ROWS;
+        let slab = SlabCounts::initial(segments, 69);
+        let (ports, post_words) = SlabCounts::port_floors(segments + 2);
+        assert!(slab.checkpoints >= segments + 2 + SCOUT_BATCH_SIZE);
+        assert!(slab.ports >= ports + BATCH_PORTS_HEADROOM);
+        assert!(slab.post_words >= post_words + BATCH_POST_HEADROOM);
+    }
 
     // keep: (b) A probe worker panic with 1 or 2 workers must not hang and must surface an error.
     #[test]

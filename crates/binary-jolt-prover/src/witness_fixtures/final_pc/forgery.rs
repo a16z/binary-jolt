@@ -177,7 +177,9 @@ pub(super) fn prove_bypassed(
         G2Run::add_product(&mut coverage, run);
     }
     if let Some(run) = coverage.as_ref() {
-        run.queue_prefix(&mut kernels).unwrap();
+        for members in run.prefix_members().unwrap() {
+            kernels.apply_state(members);
+        }
     }
     let router_slots_output = router_slots::prove_stream(
         &checked,
