@@ -733,7 +733,7 @@ def check_aux(planner):
     pins = json.loads(TABLE_PINS.read_text())
     check([first,taper['rate'],round(taper['bytes']),untapered_rate,round(before),
            capacity,*closing] == pins['first_committed_mul'], 'P6 first committed plan pins')
-    check(taper['bytes'] <= untapered['bytes'] <= before and closing[0] <= closing[1],
+    check(taper['bytes'] <= untapered['bytes'] <= float(before) and closing[0] <= closing[1],
           'P6 taper at the switch')
     return rows
 

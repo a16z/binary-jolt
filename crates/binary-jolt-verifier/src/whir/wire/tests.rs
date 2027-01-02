@@ -182,7 +182,7 @@ fn commitment_decoding_follows_the_opening_schedule_for_every_parameter_set() {
     let mut random = Random(0x2b7d_91c4_0e65_a3f8);
     // Compatible committed sources preserve the configured level-0
     // sample count: two at a Johnson level 0, none at an exact one.
-    for (log_rows, kind, samples) in [(12, LevelKind::Johnson, 2), (6, LevelKind::Exact, 0)] {
+    for (log_rows, kind, samples) in [(12, LevelKind::Johnson, 2), (4, LevelKind::Exact, 0)] {
         let geometry = BitsGeometry { log_rows };
         for id in 1..=6 {
             let parameters = ParameterSet::new(id).unwrap();
@@ -235,7 +235,7 @@ fn commitment_decoding_follows_the_opening_schedule_for_every_parameter_set() {
 // keep: (e) Root-only commitments reject alternate encodings
 #[test]
 fn root_only_commitments_reject_legacy_samples_and_wrong_parameter_prefixes() {
-    let geometry = BitsGeometry { log_rows: 6 };
+    let geometry = BitsGeometry { log_rows: 4 };
     for id in 1..=6 {
         let parameters = ParameterSet::new(id).unwrap();
         let value = WhirCommitment {
@@ -781,7 +781,7 @@ fn admitted_commitment_set_rejects_a_recognized_alternate_before_its_schedule() 
     use crate::admission::descriptor::DomainError;
     use crate::error::ProofDecodeError;
 
-    let geometry = BitsGeometry { log_rows: 6 };
+    let geometry = BitsGeometry { log_rows: 4 };
     let opening = TraceOpening::Public;
     for id in 1..=6 {
         let commitment = WhirCommitment {
