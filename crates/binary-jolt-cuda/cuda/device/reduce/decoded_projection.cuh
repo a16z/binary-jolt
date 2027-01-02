@@ -60,6 +60,9 @@ template <int Round>
 __global__ void bits_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const Dictionary dict(a);
   if (Round == 0 || (Round == 3 && dict.owners)) dict.clear();
+  if constexpr (Round < 2) {
+    if (a.lo_bits >= 3) RamPairs(a, dict).clear(dict);
+  }
   const uint64_t n = uint64_t(1) << a.log_t;
   // A grid step changes only the high equality index. Factor the common
   // low coordinates out of both endpoints before forming the quadratic.

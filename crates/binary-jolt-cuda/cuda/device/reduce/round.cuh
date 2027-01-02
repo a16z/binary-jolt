@@ -69,11 +69,15 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   // classes, including its own contribution to the mirror polynomial.
 #pragma unroll 1
   for (unsigned pass = 0; pass < (separate ? 3u : 1u); ++pass) {
-    const uint64_t pairs = grouped ? uint64_t(dict.count[pass]) << low : a.pairs;
+    const bool regroup = grouped && pass == 1 && a.round < 2 && a.lo_bits >= 3;
+    const uint64_t pairs = regroup ? dict.count[3]
+                          : grouped ? uint64_t(dict.count[pass]) << low : a.pairs;
     for (uint64_t t = global_thread(); t < pairs; t += grid_stride()) {
       uint64_t i = t;
       const F128* weights = nullptr;
-      if (grouped) {
+      if (regroup) {
+        weights = RamPairs(a, dict).lookup(dict, t, low, i);
+      } else if (grouped) {
         const unsigned g = dict.ids[uint64_t(pass) * dict.groups + (t >> low)];
         i = (uint64_t(g) << low) | (t & ((1u << low) - 1));
         weights = dict.at(pass, g);
@@ -107,7 +111,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           }
         }
         Address<N> address;
-#pragma unroll
+#pragma unroll (Kind == RoundKind::Decode ? (N - 2) / 2 : 1)
         for (int k = 0; k < N - 2; k += 2) {
           const unsigned c = begin + k;
           Quadratic q{{{1, 0}, {}, {}}};
