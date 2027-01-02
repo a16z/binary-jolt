@@ -196,6 +196,7 @@ impl BitzLayouts {
         }
         self.staged(ctx, source, writer, |writer, records, banks, workspace| {
             let submit = |placed: Option<&PlacedRows>| {
+                let bind = tracing::info_span!("cuda.bitz.bind_records").entered();
                 let (view, _leases) = folded_view(
                     records,
                     placed.map(|rows| &rows.slab),
@@ -206,6 +207,7 @@ impl BitzLayouts {
                 if !workspace.scatter.matches(workspace.ticket, view.p) {
                     return Err(BitzError::ScheduleReceipt);
                 }
+                drop(bind);
                 writer.bind(&self.plan, (records, view), placed, banks, workspace)
             };
             match native {
@@ -232,10 +234,13 @@ impl BitzLayouts {
             ArithmeticWorkspace<'_>,
         ) -> Result<R, BitzError>,
     ) -> Result<R, BitzError> {
+        let bind = tracing::info_span!("cuda.bitz.bind_workspace").entered();
         let forests = &self.tree;
         let (slot, windows) = &self.catalogue;
         let mut catalogue = ctx.reserve(*slot, windows.len() * 5)?;
-        let banks = forests.bind(ctx).map_err(BitzError::Device)?;
+        let banks = tracing::info_span!("cuda.bitz.bind_forests")
+            .in_scope(|| forests.bind(ctx))
+            .map_err(BitzError::Device)?;
         if banks.forests.len() != forests.forest_count()
             || banks.descriptors.len() != banks.forests.len()
             || banks.leases.len() != banks.forests.len()
@@ -269,6 +274,7 @@ impl BitzLayouts {
         let ticket = NEXT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |x| x.checked_add(1))
             .map_err(|_| BitzError::ScheduleReceipt)?;
+        drop(bind);
         let scatter_span = tracing::info_span!("cuda.bitz.scatter").entered();
         let (bound, recipe, jobs, scatter) = self.piop.records.prepare_placed(
             ctx,

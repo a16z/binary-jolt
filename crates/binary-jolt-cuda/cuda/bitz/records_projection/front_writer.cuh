@@ -1103,27 +1103,31 @@ front_columns_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault) {
 
 extern "C" uint64_t binary_jolt_bitz_front_size() { return sizeof(FrontStorage); }
 
-extern "C" int binary_jolt_bitz_front_run(cudaStream_t stream, void* node, void* front,
-    unsigned* fault, uint64_t slots, uint64_t bits_log, uint64_t levels, unsigned max_blocks) {
+enum class FrontPhase : unsigned { Outer, QueryColumns, Inner, Columns };
+
+extern "C" int binary_jolt_bitz_front_phase(cudaStream_t stream, void* node, void* front,
+    unsigned* fault, FrontPhase phase, uint64_t bits_log, uint64_t levels, unsigned max_blocks) {
   if (!node || !front || !fault || !bits_log || !levels || !max_blocks || max_blocks > 4096 ||
       uint64_t(front)%alignof(FrontStorage) || uint64_t(node)%alignof(ResidentNode) ||
       uint64_t(fault)%alignof(unsigned)) return int(cudaErrorInvalidValue);
   auto* n = static_cast<ResidentNode*>(node);
   auto* s = static_cast<FrontStorage*>(front);
   void* args[] = {&n,&s,&fault};
-  if (slots) {
-    const int err = launch_cooperative_front(
-        stream,reinterpret_cast<const void*>(front_outer_rounds_coop),args,max_blocks,256);
-    if (err) return err;
+  switch (phase) {
+    case FrontPhase::Outer:
+      return launch_cooperative_front(
+          stream,reinterpret_cast<const void*>(front_outer_rounds_coop),args,max_blocks,256);
+    case FrontPhase::QueryColumns:
+      return launch_cooperative_front(
+          stream,reinterpret_cast<const void*>(front_query_columns_coop),args,max_blocks);
+    case FrontPhase::Inner:
+      return launch_cooperative_front(
+          stream,reinterpret_cast<const void*>(front_inner_rounds_coop),args,max_blocks,256);
+    case FrontPhase::Columns:
+      return launch_cooperative_front(
+          stream,reinterpret_cast<const void*>(front_columns_coop),args,max_blocks);
   }
-  int err = launch_cooperative_front(
-      stream,reinterpret_cast<const void*>(front_query_columns_coop),args,max_blocks);
-  if (err) return err;
-  err = launch_cooperative_front(
-      stream,reinterpret_cast<const void*>(front_inner_rounds_coop),args,max_blocks,256);
-  if (err) return err;
-  return launch_cooperative_front(
-      stream,reinterpret_cast<const void*>(front_columns_coop),args,max_blocks);
+  return int(cudaErrorInvalidValue);
 }
 
 extern "C" int binary_jolt_bitz_front_setup(cudaStream_t stream, void* node, void* front,

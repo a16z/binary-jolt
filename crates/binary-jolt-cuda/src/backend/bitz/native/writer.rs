@@ -345,6 +345,7 @@ impl ArithmeticWriter<'_, '_> {
         workspace: ArithmeticWorkspace<'_>,
         inputs: Vec<&Table>,
     ) -> Result<IntegerRun, BitzError> {
+        let bind = tracing::info_span!("cuda.bitz.bind_front").entered();
         let ctx = self.ctx;
         let integer = &self.layouts.integer;
         let plan = &self.layouts.plan;
@@ -425,6 +426,7 @@ impl ArithmeticWriter<'_, '_> {
             .auxiliary
             .as_ref()
             .map(|a| a.source.parameters().log_inverse_rate());
+        drop(bind);
         let status = launch.front(&prepared.prime, integer, rate_log)?;
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
@@ -434,16 +436,22 @@ impl ArithmeticWriter<'_, '_> {
             let written = limbs(state[14])[0] as usize;
             Ok((state, output.read_prefix(written)?))
         };
+        let download = tracing::info_span!("cuda.bitz.front.download").entered();
         let (head, values) = read()?;
+        drop(download);
+        let replay = tracing::info_span!("cuda.bitz.front.replay").entered();
         let first = messages::front(self.transcript, integer, plan, version, &values)?;
         if head[..13] != checkpoint(self.transcript)? {
             return Err(BitzError::ScheduleReceipt);
         }
+        drop(replay);
+        let terminal_read = tracing::info_span!("cuda.bitz.terminal.download").entered();
         let partials: Vec<u128> = terminal
             .to_host()?
             .into_iter()
             .map(|x| x.to_raw())
             .collect();
+        drop(terminal_read);
         let committed = if let Some((source, reduction, rows)) = workspace.auxiliary {
             let result = commit(source, reduction, rows, self.transcript)?;
             ctx.write_host(&tape, &checkpoint(self.transcript)?)?;
@@ -451,6 +459,7 @@ impl ArithmeticWriter<'_, '_> {
         } else {
             None
         };
+        let prefix = tracing::info_span!("cuda.bitz.send_prefix").entered();
         IntegerRun::send_prefix(
             self.wire,
             first.nonce,
@@ -461,6 +470,7 @@ impl ArithmeticWriter<'_, '_> {
             &partials,
         )
         .map_err(device_error)?;
+        drop(prefix);
         if let Some(shared) = self.keccak.take() {
             let check_fault = |status: u32| -> Result<(), BitzError> {
                 if status != 0 {
@@ -471,6 +481,7 @@ impl ArithmeticWriter<'_, '_> {
             let mut cursor = values.len();
             let read_delta_with_head =
                 |cursor: &mut usize| -> Result<(Vec<F128>, Vec<F128>), BitzError> {
+                    let _download = tracing::info_span!("cuda.bitz.forest.download").entered();
                     let (head, all) = read()?;
                     let delta = all
                         .get(*cursor..)
@@ -485,6 +496,8 @@ impl ArithmeticWriter<'_, '_> {
             let sync_tape = |transcript: &BinaryJoltTranscript,
                              skipped_sites: usize|
              -> Result<(), BitzError> {
+                let _sync =
+                    tracing::info_span!("cuda.bitz.forest.sync_tape", skipped_sites).entered();
                 let mut header = tape.read_prefix(17)?;
                 header[..13].copy_from_slice(&checkpoint(transcript)?);
                 if skipped_sites != 0 {
@@ -497,8 +510,10 @@ impl ArithmeticWriter<'_, '_> {
             let batch = Batch::new(&plan.schedule.levels);
             check_fault(launch.step_op(OP_ROOTS, 0)?)?;
             let roots_delta = read_delta(&mut cursor)?;
+            let head_replay = tracing::info_span!("cuda.bitz.forest.replay_head").entered();
             let (bitz_writer, point, claim) =
                 messages::forest_head(self.transcript, plan, &roots_delta, &partials, self.wire)?;
+            drop(head_replay);
             let vectors = self.vectors.take().ok_or(BitzError::ScheduleReceipt)?;
             let mut state = Some((bitz_writer, point, claim, partials, first));
             let mut finished = None;
@@ -522,6 +537,8 @@ impl ArithmeticWriter<'_, '_> {
                         let ticks: Vec<_> = driver.plan().ticks().collect();
                         for tick in ticks {
                             if tick.bitz.is_none() && tick.keccak.is_some() {
+                                let _layer =
+                                    tracing::info_span!("cuda.bitz.keccak_layer").entered();
                                 driver.prove_layer(transcript).map_err(device_error)?;
                                 continue;
                             }
@@ -534,6 +551,11 @@ impl ArithmeticWriter<'_, '_> {
                                     round_groups(batch, parent_vars),
                                 )?)?;
                                 let layer_delta = read_delta(&mut cursor)?;
+                                let _replay = tracing::info_span!(
+                                    "cuda.bitz.forest.replay_layer",
+                                    layer = layer.index()
+                                )
+                                .entered();
                                 (point, claim) = messages::forest_unshared_layer(
                                     transcript,
                                     batch,
@@ -547,9 +569,15 @@ impl ArithmeticWriter<'_, '_> {
                                 )?;
                                 continue;
                             }
+                            let prologue = tracing::info_span!(
+                                "cuda.bitz.shared_tick.prologue",
+                                layer = layer.index()
+                            )
+                            .entered();
                             bind_derived_clear_hook(transcript, &claim);
                             let (product_value, coeffs) =
                                 driver.tick_prologue(transcript).map_err(device_error)?;
+                            drop(prologue);
                             (point, claim) = run_device_shared_tick(
                                 &launch,
                                 shared_handle,
@@ -569,6 +597,7 @@ impl ArithmeticWriter<'_, '_> {
                         sync_tape(transcript, std::mem::take(&mut skipped_sites))?;
                         check_fault(launch.finish_shared_forest(prepared.args.split_fields[3])?)?;
                         let (tail, tail_delta) = read_delta_with_head(&mut cursor)?;
+                        let _tail = tracing::info_span!("cuda.bitz.forest.replay_tail").entered();
                         let (proof, bound) = messages::forest_tail(
                             transcript,
                             integer,
@@ -617,7 +646,10 @@ impl ArithmeticWriter<'_, '_> {
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
+        let download = tracing::info_span!("cuda.bitz.forest.download").entered();
         let (tail, all) = read()?;
+        drop(download);
+        let _replay = tracing::info_span!("cuda.bitz.forest.replay").entered();
         let suffix = all
             .strip_prefix(values.as_slice())
             .ok_or(BitzError::ScheduleReceipt)?;
@@ -670,6 +702,8 @@ fn run_device_shared_tick(
     product_value: F128,
     coeffs: [F128; 2],
 ) -> Result<(Vec<F128>, F128), BitzError> {
+    let planning =
+        tracing::info_span!("cuda.bitz.shared_tick.plan", layer = layer.index()).entered();
     let b = layer.parent_vars();
     let y = handle.y_vars();
     let k = tick.keccak_rounds();
@@ -742,7 +776,15 @@ fn run_device_shared_tick(
     let state_addr = handle.state_addr();
     let challenges_base = state_addr + SHARED_RECEIPT_CHALLENGES_OFFSET;
     let selector_dev = state_addr + SHARED_RECEIPT_SELECTOR_OFFSET;
+    drop(planning);
     let mut k_table = handle.start_device_tick(&mut plan)?;
+    let submit = tracing::info_span!(
+        "cuda.bitz.shared_tick.submit",
+        layer = layer.index(),
+        bitz_rounds = b,
+        keccak_rounds = k
+    )
+    .entered();
     let layer_idx = layer.index() as u64;
     for r in 0..total_rounds {
         let rho_prev_dev = if r == 0 {
@@ -769,6 +811,7 @@ fn run_device_shared_tick(
     handle.enqueue_finish()?;
     launch.enqueue_apply_selector_dev(state_addr, selector_dev)?;
 
+    drop(submit);
     let receipt = handle.download_receipt()?;
     if receipt.bitz_fault != 0 {
         return Err(crate::backend::bitz::resident_fault(receipt.bitz_fault));
@@ -777,6 +820,8 @@ fn run_device_shared_tick(
         return Err(BitzError::ScheduleReceipt);
     }
 
+    let rounds =
+        tracing::info_span!("cuda.bitz.shared_tick.replay", layer = layer.index()).entered();
     let mut running_claim = coeffs[0] * claim + coeffs[1] * product_value;
     for (r, &(degree, bits)) in round_spec.iter().enumerate() {
         let compressed = &receipt.round_msgs[r][..degree];
@@ -812,6 +857,9 @@ fn run_device_shared_tick(
         driver.write_tick_nonce(bits, nonce).map_err(device_error)?;
     }
 
+    drop(rounds);
+    let _binding =
+        tracing::info_span!("cuda.bitz.shared_tick.bind", layer = layer.index()).entered();
     let keccak_terminal_val = driver
         .bind_external_tick(&receipt.challenges[..k], receipt.terminals)
         .map_err(device_error)?;

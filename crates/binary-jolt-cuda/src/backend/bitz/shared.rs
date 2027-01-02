@@ -136,7 +136,7 @@ impl SharedTickHandle {
         let _enter = span.enter();
         self.mark(0);
         let receipt = self.dev(KeccakGkrBackend::download_shared_tick_receipt)?;
-        self.timing.borrow_mut().0.finish(
+        let _ = self.timing.borrow_mut().0.finish(
             &span,
             &["bitz_ms", "keccak_ms", "step_grind_ms", "finish_ms"],
         );
@@ -269,9 +269,12 @@ impl<'a> Kernels<'a> {
         {
             return Err(device(BitzError::Shape));
         }
+        let _seed = tracing::info_span!("cuda.keccak.seed").entered();
         let arena = reserve_keccak_arena(session)?;
         // Earlier users of the same range may have queued copies.
-        session.context.sync().map_err(device)?;
+        tracing::info_span!("cuda.keccak.seed.wait")
+            .in_scope(|| session.context.sync())
+            .map_err(device)?;
         let (mut device, lanes) =
             KeccakGkrBackend::shared(shape, inputs, point, arena).map_err(device)?;
         device.set_ticked_layers(ticked_mask);
