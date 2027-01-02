@@ -128,6 +128,7 @@ impl GpuNodeProver {
             Some(&guest.key),
         )?;
         let node = image.prepared;
+        let key = node.preprocessing.key().ok_or("missing node key")?;
         let _ = NativeSegmentProgram::build_prebuilt_dir(
             directory,
             &node.source.program,
@@ -136,8 +137,8 @@ impl GpuNodeProver {
             Some(node.source.protected),
             &node.source.scout_domains.0,
             NativeSegmentOptions::default(),
+            Some(*key.program_digest()),
         )?;
-        let key = node.preprocessing.key().ok_or("missing node key")?;
         let _ = crate::guest::write_scout_key(directory, &node.source.program, key)?;
         Ok(())
     }

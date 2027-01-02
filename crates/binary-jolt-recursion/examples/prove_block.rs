@@ -1025,6 +1025,8 @@ mod tests {
             );
             let domains = RecordBudget::scout_domains_for(&preprocessing, 6)?;
             let scout_dir = dir.path().join("scout");
+            use binary_jolt_recursion::guest::write_scout_key;
+            let key = preprocessing.key().ok_or("missing committed scout key")?;
             let _ = NativeSegmentProgram::build_prebuilt_dir(
                 &scout_dir,
                 &source,
@@ -1033,7 +1035,9 @@ mod tests {
                 Some(protected),
                 &domains,
                 NativeSegmentOptions::default(),
+                Some(*key.program_digest()),
             )?;
+            let _ = write_scout_key(&scout_dir, &source, key)?;
             scout_dir
         };
 

@@ -45,6 +45,21 @@ pub struct PendingAdviceCommit {
     digest: DescriptorDigest,
 }
 
+/// A packaged key checked against the CPU digest in the trusted scout manifest.
+pub struct PinnedProgramKey(ProgramKey<WhirBits>);
+
+impl PinnedProgramKey {
+    pub fn new(
+        key: ProgramKey<WhirBits>,
+        expected: [u8; 32],
+    ) -> Result<Self, ProgramKeyError<WhirError>> {
+        if key.program_digest() != &expected {
+            return Err(ProgramKeyError::CachedProgram);
+        }
+        Ok(Self(key))
+    }
+}
+
 impl PendingAdviceCommit {
     /// Completes the committed static WHIR key and preprocessing from the
     /// already-decoded bytecode and image words.
@@ -75,7 +90,7 @@ impl PendingAdviceCommit {
     pub fn finish_device<E>(
         self,
         admission: &Admission,
-        load: impl FnOnce() -> Result<Option<ProgramKey<WhirBits>>, E>,
+        load: impl FnOnce() -> Result<Option<PinnedProgramKey>, E>,
         commit: impl FnOnce(StaticGeometry, HashSuite, &[BitsRow]) -> Result<[u8; 32], E>,
     ) -> Result<ProverPreprocessing<WhirBits>, E>
     where
@@ -88,7 +103,7 @@ impl PendingAdviceCommit {
         let rows = encode_program_rows(&self.bytecode, &self.image, &self.metadata)?;
         let geometry = self.metadata.geometry;
         let suite = admission.selected_row().hash_suite();
-        let key = if let Some(key) = load()? {
+        let key = if let Some(PinnedProgramKey(key)) = load()? {
             if key.descriptor_digest() != self.digest || key.metadata() != &self.metadata {
                 return Err(ProgramKeyError::CachedMetadata.into());
             }
@@ -99,7 +114,7 @@ impl PendingAdviceCommit {
                 .map_err(ProgramKeyError::Program)?;
             let root = commit(geometry, suite, &rows)?;
             let commitment = WhirCommitment {
-                parameters: ParameterSet::default(),
+                parameters: ParameterSet::UNPREFIXED,
                 root,
                 samples: Vec::new(),
             };

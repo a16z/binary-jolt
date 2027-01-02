@@ -13,7 +13,7 @@ use std::{
     time::Instant,
 };
 
-use binary_jolt_arith::{KeccakCallExt, Variant};
+use binary_jolt_arith::{Configuration, KeccakCallExt, Variant};
 use binary_jolt_isa::{BigintFlavour, DecodeMode, KeccakCall, PortCall, INSTRUCTION_BYTES};
 use blake3::{Hash, Hasher};
 use common::{constants::RAM_START_ADDRESS, protected_words::ProtectedWords};
@@ -223,6 +223,8 @@ pub(super) const fn segment_optimization(optimization: NativeSegmentOptimization
 pub struct PrebuiltScoutManifest {
     pub format_version: u32,
     pub elf_blake3: String,
+    /// CPU program identity for a scout packaged with committed keys.
+    pub program: Option<(Configuration, [u8; 32])>,
     pub plan_blake3: String,
     pub capture_blake3: String,
     pub generator_fingerprint: String,
@@ -234,9 +236,15 @@ pub struct PrebuiltScoutManifest {
 }
 
 impl PrebuiltScoutManifest {
-    pub(super) fn for_key(key: SegmentKey, object: String, object_sha256: String) -> Self {
+    pub(super) fn for_key(
+        key: SegmentKey,
+        object: String,
+        object_sha256: String,
+        program: Option<(Configuration, [u8; 32])>,
+    ) -> Self {
         Self {
             format_version: MANIFEST_FORMAT_VERSION,
+            program,
             elf_blake3: key.base.image.to_hex().to_string(),
             plan_blake3: key.base.plan.to_hex().to_string(),
             capture_blake3: key.capture.to_hex().to_string(),
@@ -253,6 +261,14 @@ impl PrebuiltScoutManifest {
         let mut out = String::new();
         let _ = writeln!(out, "format_version={}", self.format_version);
         let _ = writeln!(out, "elf_blake3={}", self.elf_blake3);
+        if let Some((configuration, digest)) = self.program {
+            let _ = writeln!(
+                out,
+                "program_digest={}:{}",
+                configuration.mask(),
+                Hash::from_bytes(digest).to_hex()
+            );
+        }
         let _ = writeln!(out, "plan_blake3={}", self.plan_blake3);
         let _ = writeln!(out, "capture_blake3={}", self.capture_blake3);
         let _ = writeln!(out, "generator_fingerprint={}", self.generator_fingerprint);
@@ -267,6 +283,7 @@ impl PrebuiltScoutManifest {
     pub(super) fn parse(text: &str) -> Result<Self, TranspileError> {
         let mut format_version = None;
         let mut elf_blake3 = None;
+        let mut program_digest = None;
         let mut plan_blake3 = None;
         let mut capture_blake3 = None;
         let mut generator_fingerprint = None;
@@ -290,6 +307,7 @@ impl PrebuiltScoutManifest {
             let slot: &mut Option<String> = match key {
                 "format_version" => &mut format_version,
                 "elf_blake3" => &mut elf_blake3,
+                "program_digest" => &mut program_digest,
                 "plan_blake3" => &mut plan_blake3,
                 "capture_blake3" => &mut capture_blake3,
                 "generator_fingerprint" => &mut generator_fingerprint,
@@ -328,7 +346,22 @@ impl PrebuiltScoutManifest {
             .map_err(|_| {
                 TranspileError::Load("invalid prebuilt native scout manifest segment_rows".into())
             })?;
+        let program = program_digest
+            .map(|value| {
+                let invalid =
+                    || TranspileError::Load("invalid prebuilt scout program digest".into());
+                let (mask, digest) = value.split_once(':').ok_or_else(invalid)?;
+                let configuration = mask
+                    .parse()
+                    .ok()
+                    .and_then(Configuration::from_mask)
+                    .ok_or_else(invalid)?;
+                let digest = Hash::from_hex(digest).map_err(|_| invalid())?;
+                Ok::<_, TranspileError>((configuration, *digest.as_bytes()))
+            })
+            .transpose()?;
         let manifest = Self {
+            program,
             format_version,
             elf_blake3: require(elf_blake3, "elf_blake3")?,
             plan_blake3: require(plan_blake3, "plan_blake3")?,
@@ -554,10 +587,31 @@ fn read_trusted_file(path: &Path, label: &str, euid: u32) -> Result<Vec<u8>, Tra
     Ok(bytes)
 }
 
-pub(super) fn verify_prebuilt_dir(
-    dir: &Path,
-    expected: SegmentKey,
-) -> Result<(Vec<u8>, [u8; 32], PrebuiltScoutManifest), TranspileError> {
+impl PrebuiltScoutManifest {
+    /// Read the builder's pin without rereading the shared object. The native
+    /// loader checks the plan, capture and object independently before use.
+    pub fn trusted_program_digest(
+        dir: &Path,
+        source: &BinaryJoltProgram,
+        configuration: Configuration,
+    ) -> Result<[u8; 32], TranspileError> {
+        let (_, manifest) = read_trusted_manifest(dir)?;
+        match manifest.program {
+            Some((mask, digest))
+                if mask == configuration
+                    && manifest.format_version == MANIFEST_FORMAT_VERSION
+                    && manifest.elf_blake3 == source.elf_hash().to_hex().as_str() =>
+            {
+                Ok(digest)
+            }
+            _ => Err(TranspileError::Load(
+                "missing or mismatched scout program identity".into(),
+            )),
+        }
+    }
+}
+
+fn read_trusted_manifest(dir: &Path) -> Result<(PathBuf, PrebuiltScoutManifest), TranspileError> {
     let abs_dir = path::absolute(dir).map_err(|error| {
         TranspileError::Load(format!(
             "failed to resolve prebuilt native scout directory '{}': {error}",
@@ -581,6 +635,15 @@ pub(super) fn verify_prebuilt_dir(
         ))
     })?;
     let manifest = PrebuiltScoutManifest::parse(&text)?;
+    Ok((abs_dir, manifest))
+}
+
+pub(super) fn verify_prebuilt_dir(
+    dir: &Path,
+    expected: SegmentKey,
+) -> Result<(Vec<u8>, [u8; 32], PrebuiltScoutManifest), TranspileError> {
+    let (abs_dir, manifest) = read_trusted_manifest(dir)?;
+    let euid = current_euid();
     manifest.verify_against(expected)?;
     let object_path = abs_dir.join(&manifest.object);
     let object_bytes = read_trusted_file(&object_path, "object", euid)?;

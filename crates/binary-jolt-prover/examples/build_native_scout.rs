@@ -1,4 +1,5 @@
 //! Build a portable prebuilt native scout directory and manifest for an Ethereum block guest ELF.
+//! Production kits include both hash suites' keys for the same scout object.
 //!
 //! ```sh
 //! cargo run --locked --profile gpu-bench -p binary-jolt-prover --example build_native_scout -- \
@@ -35,7 +36,7 @@ use serde_json::json;
 
 const CHUNK_CAP: u32 = 256;
 const USAGE: &str = "build_native_scout --elf ELF --out DIR \
-    [--key-only] [--row production|benchmark] [--suite sha3_256|keccak256] [--log-t N] [--configuration-mask MASK]";
+    [--row production|benchmark] [--suite sha3_256|keccak256] [--log-t N] [--configuration-mask MASK]";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RowKind {
@@ -46,7 +47,6 @@ enum RowKind {
 struct Options {
     elf: PathBuf,
     out: PathBuf,
-    key_only: bool,
     row: RowKind,
     suite: HashSuite,
     log_t: u8,
@@ -55,7 +55,6 @@ struct Options {
 
 impl Options {
     fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Self, Box<dyn Error>> {
-        let mut key_only = false;
         let mut elf = None;
         let mut out = None;
         let mut row = RowKind::Production;
@@ -64,10 +63,6 @@ impl Options {
         let mut configuration_mask = None;
 
         while let Some(flag) = args.next() {
-            if flag == "--key-only" {
-                key_only = true;
-                continue;
-            }
             let value = args.next().ok_or(USAGE)?;
             match flag.to_str() {
                 Some("--elf") => elf = Some(PathBuf::from(value)),
@@ -112,7 +107,6 @@ impl Options {
         Ok(Self {
             elf,
             out,
-            key_only,
             row,
             suite,
             log_t,
@@ -149,19 +143,22 @@ fn admit(
 
 fn main() -> Result<(), Box<dyn Error>> {
     let options = Options::parse(env::args_os().skip(1))?;
-    let admission = admit(options.row, options.suite, options.configuration)?;
+    let preprocess = |elf: &[u8], suite| -> Result<_, Box<dyn Error>> {
+        let admission = admit(options.row, suite, options.configuration)?;
+        Ok(ProverPreprocessing::<WhirBits>::new_advice_descriptor(
+            elf,
+            ETHEREUM_BLOCK_MEMORY,
+            DecodeMode::DataHoles,
+            (),
+            options.configuration.ap(),
+            options.configuration,
+            &admission,
+        )?)
+    };
 
     let started = Instant::now();
     let elf = fs::read(&options.elf)?;
-    let (preprocessing, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
-        &elf,
-        ETHEREUM_BLOCK_MEMORY,
-        DecodeMode::DataHoles,
-        (),
-        options.configuration.ap(),
-        options.configuration,
-        &admission,
-    )?;
+    let (preprocessing, admitted) = preprocess(&elf, options.suite)?;
     let (mut decoded, _memory, protected) = admitted.into_parts();
     decoded.memory_init = Vec::new();
     let source = BinaryJoltProgram::from_rv64_image_with_mode(
@@ -172,15 +169,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         DecodeMode::DataHoles,
     );
     let key = preprocessing.key().ok_or("missing committed scout key")?;
-    if options.key_only {
-        let bytes = write_scout_key(&options.out, &source, key)?;
-        writeln!(
-            stdout().lock(),
-            "{}",
-            json!({"key_bytes": bytes, "key_digest": hex::encode(key.digest())})
-        )?;
-        return Ok(());
-    }
+    let program_digest = *key.program_digest();
     let domains = RecordBudget::scout_domains_for(&preprocessing, options.log_t)?;
     let segment_options = NativeSegmentOptions::default();
     let compile_flags = NativeSegmentProgram::compile_flags_for(segment_options);
@@ -192,9 +181,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(protected),
         &domains,
         segment_options,
+        Some(program_digest),
     )?;
     let manifest_bytes = fs::metadata(&artifact.manifest_path)?.len();
-    let key_bytes = write_scout_key(&options.out, &source, key)?;
+    let mut key_bytes = write_scout_key(&options.out, &source, key)?;
+    drop(preprocessing);
+    if options.row == RowKind::Production {
+        for suite in HashSuite::ALL {
+            if suite == options.suite {
+                continue;
+            }
+            let (other, _) = preprocess(source.elf_bytes(), suite)?;
+            let key = other.key().ok_or("missing committed scout key")?;
+            if *key.program_digest() != program_digest {
+                return Err("scout program digest differs between hash suites".into());
+            }
+            key_bytes += write_scout_key(&options.out, &source, key)?;
+        }
+    }
     let dir_bytes = artifact
         .object_bytes
         .saturating_add(manifest_bytes)
@@ -219,6 +223,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "manifest": {
                 "format_version": artifact.manifest.format_version,
                 "elf_blake3": artifact.manifest.elf_blake3,
+                "program_digest": hex::encode(program_digest),
                 "plan_blake3": artifact.manifest.plan_blake3,
                 "capture_blake3": artifact.manifest.capture_blake3,
                 "generator_fingerprint": artifact.manifest.generator_fingerprint,

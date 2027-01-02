@@ -308,6 +308,7 @@ fn native_segment_invmod_and_prebuilt_dir_match_interpreter() {
             None,
             &domains,
             NativeSegmentOptions::default(),
+            None,
         )
         .unwrap();
         assert!(artifact.manifest_path.is_file());
@@ -449,6 +450,7 @@ fn prebuilt_dir_enforces_trust_and_verified_object_bytes() {
         None,
         &domains,
         opts,
+        None,
     )
     .unwrap();
     let dir_mode = fs::symlink_metadata(&scout_dir).unwrap().mode() & 0o777;

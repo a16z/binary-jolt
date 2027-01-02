@@ -1,7 +1,8 @@
 //! A trusted scout kit binds its CPU-derived key to the same ELF as the native
 //! object. The checksum detects stale or damaged files. CUDA checks the root.
 
-use binary_jolt_tracer::BinaryJoltProgram;
+use binary_jolt_prover::prover::PinnedProgramKey;
+use binary_jolt_tracer::{transpile::PrebuiltScoutManifest, BinaryJoltProgram};
 use binary_jolt_verifier::{
     admission::{descriptor::DescriptorDigest, Admission},
     key::ProgramKey,
@@ -49,7 +50,7 @@ pub fn read_scout_key(
     source: &BinaryJoltProgram,
     admission: &Admission,
     supplied: Option<&[u8]>,
-) -> PipelineResult<ProgramKey<WhirBits>> {
+) -> PipelineResult<PinnedProgramKey> {
     let descriptor = admission.selected_row().digest();
     let file = path(directory, descriptor);
     let mut bytes = Vec::new();
@@ -71,10 +72,12 @@ pub fn read_scout_key(
     if supplied.is_some_and(|key| key != payload) {
         return Err("node key disagrees with admitted ELF".into());
     }
-    Ok(ProgramKey::from_bytes_descriptor(
-        &(),
-        descriptor,
-        supplied.unwrap_or(payload),
-        admission,
-    )?)
+    let digest = PrebuiltScoutManifest::trusted_program_digest(
+        directory,
+        source,
+        admission.selected_row().fields().configuration,
+    )?;
+    let key =
+        ProgramKey::from_bytes_descriptor(&(), descriptor, supplied.unwrap_or(payload), admission)?;
+    Ok(PinnedProgramKey::new(key, digest)?)
 }

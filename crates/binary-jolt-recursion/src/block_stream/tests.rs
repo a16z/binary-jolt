@@ -1010,6 +1010,8 @@ fn streaming_release_mixed_families_match_cpu_across_seam() -> PipelineResult<()
 #[test]
 fn scout_keys_match_cpu() -> PipelineResult<()> {
     use crate::guest::{read_scout_key, write_scout_key};
+    use binary_jolt_prover::key::ProgramKeyError;
+    use binary_jolt_verifier::whir::error::WhirError;
     use std::fs;
 
     let directory = tempfile::tempdir()?;
@@ -1028,6 +1030,18 @@ fn scout_keys_match_cpu() -> PipelineResult<()> {
         )
         .unwrap();
         let key = cpu.preprocessing.key().unwrap();
+        // This fixture runs without a native compiler on the GPU host.
+        let hash = cpu.source.elf_hash().to_hex();
+        let mask = request.configuration.mask();
+        let digest = hex::encode(key.program_digest());
+        fs::write(
+            dir.join("manifest"),
+            format!(
+                "format_version=1\nelf_blake3={hash}\nprogram_digest={mask}:{digest}\n\
+             plan_blake3={hash}\ncapture_blake3={hash}\ngenerator_fingerprint={hash}\n\
+             arch=x86_64\nos=linux\nsegment_rows=1024\nobject=scout.so\nobject_sha256={hash}\n"
+            ),
+        )?;
         let _ = write_scout_key(dir, &cpu.source, key)?;
         let load = || read_scout_key(dir, &cpu.source, &admission, None);
         let (_, pending, _) = ProverPreprocessing::prepare_advice_scout(
@@ -1052,6 +1066,26 @@ fn scout_keys_match_cpu() -> PipelineResult<()> {
             request.configuration.source_profile(),
         );
         assert!(read_scout_key(dir, &other, &admission, None).is_err());
+        let mut wrong = *key.program_digest();
+        wrong[0] ^= 1;
+        let altered = ProgramKey::<WhirBits>::new_descriptor(
+            &(),
+            row.digest(),
+            wrong,
+            key.metadata().clone(),
+            key.static_key().clone(),
+            &admission,
+        )?;
+        assert_eq!(altered.metadata(), key.metadata());
+        assert_eq!(altered.static_key(), key.static_key());
+        assert_ne!(altered.program_digest(), key.program_digest());
+        let _ = write_scout_key(dir, &cpu.source, &altered)?;
+        let error = load().err().ok_or("accepted a digest-only mismatch")?;
+        assert!(matches!(
+            error.downcast_ref::<ProgramKeyError<WhirError>>(),
+            Some(ProgramKeyError::CachedProgram)
+        ));
+        let _ = write_scout_key(dir, &cpu.source, key)?;
         let file = dir.join(format!("key-{}.bin", hex::encode(row.digest().0)));
         let mut bytes = fs::read(&file)?;
         bytes[0] ^= 1;
@@ -1105,7 +1139,14 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
         Some(program.protected.clone()),
         &domains,
         NativeSegmentOptions::default(),
+        Some(*program.preprocessing.key().unwrap().program_digest()),
     )?;
+    let _ = crate::guest::write_scout_key(
+        scout_dir.path(),
+        &program.source,
+        program.preprocessing.key().unwrap(),
+    )?;
+    let _ = crate::guest::read_scout_key(scout_dir.path(), &program.source, &admission, None)?;
 
     let mut interpreter_wire = Vec::new();
     base_request
