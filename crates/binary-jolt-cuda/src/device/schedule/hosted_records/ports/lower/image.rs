@@ -578,18 +578,6 @@ fn lower_sender_fields(
 }
 
 impl CompactPortFamilyImage {
-    /// Validates queued `PortCarrier` members (group key, relation order, sender placement,
-    /// geometry identity, and degrees) and lowers their `SymbolicPortSpec` into compact
-    /// device tables for authoritative record occupancy `live`.
-    pub fn lower(
-        queued: &[Box<dyn HostedProver>],
-        group: &Group,
-        expected_family: &PortFamily,
-        live: usize,
-    ) -> Result<Self, HostedRecordError> {
-        Self::lower_with_fields(queued, group, expected_family, live, None)
-    }
-
     /// Lowers queued `PortCarrier` members, reusing precomputed immutable family field groups
     /// when supplied by `PortProjectionPlan`.
     pub(crate) fn lower_with_fields(
@@ -664,26 +652,6 @@ impl CompactPortFamilyImage {
             group.fields,
             live,
             cached_fields,
-        )
-    }
-
-    /// Lowers validated `SymbolicPortSpec` slices and `PortSendSpec` into compact device tables.
-    pub fn lower_symbolic(
-        specs: &[SymbolicPortSpec<'_>],
-        send: &PortSendSpec<'_>,
-        degrees: &[Vec<usize>],
-        initial_claims: &[F128],
-        expected_fields: usize,
-        live: usize,
-    ) -> Result<Self, HostedRecordError> {
-        Self::lower_symbolic_inner(
-            specs,
-            send,
-            degrees,
-            initial_claims,
-            expected_fields,
-            live,
-            None,
         )
     }
 

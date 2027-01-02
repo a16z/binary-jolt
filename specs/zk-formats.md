@@ -329,6 +329,10 @@ current epoch. The phase separation fix is one: it changes the epoch-1 transcrip
 proofs that were valid before it now fail verification, and no reader accepts the old
 transcript.
 
+By a separate decision, the owner also replaced the clear trace rows of sets 1–6 within
+epoch 1 (narrower level-0 leaves, `docs/book/src/08-formats.md`). That replacement
+leaves every ZK row unchanged.
+
 In the encodings below, `||` concatenates bytes. Magic values are ASCII. `LE32` and
 `LE64` encode unsigned integers in little-endian order. The kind literals `02` and `08`
 each denote a single hex byte.

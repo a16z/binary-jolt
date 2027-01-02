@@ -28,7 +28,7 @@ use jolt_field::{One, Zero, F128};
 /// Items in one block's share of a job.
 pub const CHUNK: usize = 1024;
 /// `u64` words per job record.
-pub const JOB_WORDS: usize = 16;
+pub const JOB_WORDS: usize = 12;
 /// Low prefix coordinates in the first equality table.
 pub const EQ_LO_BITS: usize = 12;
 /// The smallest round at which a source's 64-wide basis replaces direct sibling reads.
@@ -66,28 +66,6 @@ pub enum Kind {
     FinishPairs = 12,
     FinishCollapsed = 13,
     EqWindow = 14,
-}
-
-impl Kind {
-    pub fn from_word(word: u64) -> Option<Self> {
-        Some(match word & 0xff {
-            1 => Self::Fill,
-            2 => Self::EqExtend,
-            3 => Self::Fold,
-            4 => Self::BankState,
-            5 => Self::Slots,
-            6 => Self::Contract,
-            7 => Self::Sibling,
-            8 => Self::Basis,
-            9 => Self::Pairs,
-            10 => Self::Dot,
-            11 => Self::FinishSlots,
-            12 => Self::FinishPairs,
-            13 => Self::FinishCollapsed,
-            14 => Self::EqWindow,
-            _ => return None,
-        })
-    }
 }
 
 /// Flag bits above the kind byte of a job head.
@@ -209,26 +187,13 @@ pub struct Source {
     pub basis: bool,
 }
 
-/// Device memory and traffic estimates for the report.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Footprint {
-    /// Fields of the mutable work table.
-    pub work_fields: usize,
-    /// Fields of the immutable coefficient and window table.
-    pub const_fields: usize,
-    /// Committed words the row launches read, summed over rounds.
-    pub row_reads: usize,
-    /// Kernel launches over all rounds.
-    pub launches: usize,
-}
-
 /// The job program of a family reduction at `log T`.
 #[derive(Clone, Debug)]
 pub struct FamilyProgram {
     log_t: usize,
     banks: Vec<Bank>,
     sources: Vec<Source>,
-    pub(super) jobs: Arc<[u64]>,
+    pub(super) jobs: Arc<Vec<u64>>,
     pub(super) offsets: Vec<usize>,
     pub(super) dense_fields: usize,
     pub(super) generated_end: Option<usize>,
@@ -488,17 +453,26 @@ impl FamilyProgram {
                 [0, 0]
             });
         }
-        let mut jobs = Vec::new();
+        // Most banks emit state, fold, contribution and finish jobs per round.
+        let words = self
+            .banks
+            .len()
+            .checked_mul(4 * log_t)
+            .and_then(|n| n.checked_add(builder.prepare.len()))
+            .and_then(|n| n.checked_mul(JOB_WORDS))
+            .ok_or(ProgramError::Overflow)?;
+        let mut jobs = Vec::with_capacity(words);
+        let mut lists: [Vec<Job>; 4] = Default::default();
         for round in 0..log_t {
-            let mut lists = self.round_jobs(round, eq_lo, eq_hi, &layouts, &bases);
+            self.round_jobs(round, eq_lo, eq_hi, &layouts, &bases, &mut lists);
             if round == 0 {
                 lists[Kernel::Bind as usize].append(&mut builder.prepare);
             }
             let mut ranges = [JobRange::default(); 4];
-            for (range, list) in ranges.iter_mut().zip(lists) {
+            for (range, list) in ranges.iter_mut().zip(&mut lists) {
                 let first = jobs.len() / JOB_WORDS;
                 let mut chunks = 0u64;
-                for job in list {
+                for job in list.drain(..) {
                     jobs.push(job.head);
                     jobs.push(job.count);
                     jobs.push(chunks);
@@ -515,23 +489,23 @@ impl FamilyProgram {
             }
             self.rounds.push(ranges);
         }
-        self.jobs = jobs.into();
+        self.jobs = Arc::new(jobs);
         self.work_fields = builder.work;
         Ok(())
     }
 
     /// The jobs of round `j` for each kernel.
     fn round_jobs(
-        &mut self,
+        &self,
         j: usize,
         eq_lo: usize,
         eq_hi: usize,
         layouts: &[Layout],
         bases: &[[usize; 2]],
-    ) -> [Vec<Job>; 4] {
+        lists: &mut [Vec<Job>; 4],
+    ) {
         let log_t = self.log_t;
-        let mut lists: [Vec<Job>; 4] = Default::default();
-        let [bind, rows, tables, finish] = &mut lists;
+        let [bind, rows, tables, finish] = lists;
         // The prefix equality table over r_{<j}.
         if j == 0 {
             for at in [eq_lo, eq_hi] {
@@ -705,7 +679,6 @@ impl FamilyProgram {
                 );
             }
         }
-        lists
     }
 
     pub fn log_t(&self) -> usize {
@@ -714,10 +687,6 @@ impl FamilyProgram {
 
     pub fn banks(&self) -> &[Bank] {
         &self.banks
-    }
-
-    pub fn sources(&self) -> &[Source] {
-        &self.sources
     }
 
     /// The job table, packed two words per field. Only
@@ -739,11 +708,6 @@ impl FamilyProgram {
     /// The upload, either compact reads or reference slot coefficients and row points.
     pub fn consts(&self) -> &[F128] {
         &self.consts
-    }
-
-    /// Dense slot-coefficient and row-point fields expanded from recipes on device.
-    pub fn dense_fields(&self) -> usize {
-        self.dense_fields
     }
 
     /// Fields of the work table. The program initializes every field it reads.

@@ -983,7 +983,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 .cutter
                 .memory_limit
                 .is_none_or(|bytes| bytes >= 4 << 30);
-        // Only the first slab is on the startup path. Successors share cores with replay.
+        // Only successor slabs compete with the running scout for cores.
         let first_slab =
             warm.then(|| Builder::new().spawn_scoped(scope, move || initial.prefault(7)));
         let domains = self.record_domains()?;
@@ -1014,8 +1014,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             slab_recycle: Some(chunk_slab_tx),
             offsets_recycle: Some(offsets_tx),
         };
-        let reserve = self.cutter.cycles >= (1 << 22);
         let (mut peak_fragments, mut peak_offsets) = (0, 0);
+        let reserve = self.cutter.cycles >= (1 << 22);
         if reserve {
             peak_fragments = segments + 16;
             peak_offsets = segments.div_ceil(SEGMENTS_PER_TASK).saturating_mul(count);
@@ -3717,8 +3717,22 @@ mod tests {
     use jolt_riscv::JOLT_SUCCESS_WORD;
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-    use super::{ChunkBuilder, ChunkingError, ProverPreprocessing};
+    use super::{
+        ChunkBuilder, ChunkingError, ProverPreprocessing, SlabCounts, BATCH_PORTS_HEADROOM,
+        BATCH_POST_HEADROOM, SCOUT_BATCH_SIZE, SEGMENT_ROWS,
+    };
     use crate::witness_fixtures::asm;
+
+    // keep: (b) A full cut must not grow its prefaulted successor for the lookahead.
+    #[test]
+    fn full_cut_fits_prefaulted_slab() {
+        let segments = (1 << 26) / SEGMENT_ROWS;
+        let slab = SlabCounts::initial(segments, 69);
+        let (ports, post_words) = SlabCounts::port_floors(segments + 2);
+        assert!(slab.checkpoints >= segments + 2 + SCOUT_BATCH_SIZE);
+        assert!(slab.ports >= ports + BATCH_PORTS_HEADROOM);
+        assert!(slab.post_words >= post_words + BATCH_POST_HEADROOM);
+    }
 
     // keep: (b) A probe worker panic with 1 or 2 workers must not hang and must surface an error.
     #[test]

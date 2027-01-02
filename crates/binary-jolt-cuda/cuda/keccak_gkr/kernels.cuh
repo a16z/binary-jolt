@@ -52,7 +52,7 @@ constexpr uint32_t POINTS = 81;
 constexpr uint32_t PRODUCT_BITS = 47;
 constexpr uint32_t ROUND_SUMS = 3;
 constexpr uint32_t EMBED_TABLE = 512;
-constexpr uint32_t POWER_TABLE = 6 * 256;
+constexpr uint32_t SKIP_LOOKUP = 2 * 256;
 constexpr uint32_t NIBBLE_TABLE = 64 * 16;
 
 struct Groups {
@@ -110,14 +110,10 @@ struct ProductsLaunch {
 
 struct SkipLaunch {
   Extent extent;
-  uint64_t embed;
-  uint64_t weights;
-  uint64_t powers;
-  uint64_t eq_group;
-  uint64_t out;
-  uint32_t ones;
-  uint32_t pad;
+  uint64_t weights, constants, lookup, eq_group, out;
+  F128 kappa, mu[16];
 };
+static_assert(sizeof(SkipLaunch) == 344);
 
 struct BuildLaunch {
   Extent extent;
@@ -392,19 +388,6 @@ BJK_FN uint64_t clmul24(uint32_t a, uint32_t b) {
     if ((b >> i) & 1) out ^= uint64_t(a) << i;
   return out;
 #endif
-}
-
-// The packs of a group a point of {0, 1, infinity}^4 combines: digit k of `point` is pack
-// variable k's value, 2 for infinity.
-BJK_FN uint32_t point_packs(uint32_t point) {
-  uint32_t set = 0;
-  for (uint32_t q = 0; q < 16; ++q) {
-    bool in = true;
-    uint32_t p = point;
-    for (uint32_t k = 0; k < 4; ++k, p /= 3) in = in && (p % 3 == 2 || p % 3 == ((q >> k) & 1));
-    if (in) set |= 1u << q;
-  }
-  return set;
 }
 
 // One group's field value of a position: the 256 bits of half a block against the fold of

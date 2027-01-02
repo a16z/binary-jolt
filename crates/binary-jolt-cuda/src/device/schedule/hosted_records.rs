@@ -892,14 +892,6 @@ impl RecordProgram {
         })
     }
 
-    pub fn image(&self) -> &RecordImage {
-        &self.image
-    }
-
-    pub fn plan(&self) -> &RecordPlan {
-        &self.plan
-    }
-
     /// The schedule's host values: the member's input claim in its slot.
     pub fn values(&self, input_claim: F128) -> Values {
         let (slot, slots) = self.claim;
@@ -985,15 +977,6 @@ impl<'a> HostedRecords<'a> {
         };
         let _ = records.producer()?;
         Ok(records)
-    }
-
-    pub fn program(&self) -> &'a RecordProgram {
-        self.program
-    }
-
-    /// The compute launches the host submits for one run.
-    pub fn launches(&self, mode: TailMode) -> Result<usize, ScheduleError> {
-        self.prepared.launches(&self.producer()?, mode)
     }
 
     /// Runs the program's schedule from `start` with `values`.

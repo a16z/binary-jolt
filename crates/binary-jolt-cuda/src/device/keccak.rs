@@ -33,7 +33,6 @@ pub(crate) struct Buffers {
     pub point: u64,
     pub weights: u64,
     pub constants: u64,
-    pub powers: u64,
     pub nibbles: u64,
     pub eq: u64,
     pub out: u64,
@@ -93,7 +92,7 @@ impl Groups {
         n_log: usize,
         segments: usize,
         y_vars: usize,
-    ) -> Result<([u64; 15], usize), usize> {
+    ) -> Result<([u64; 14], usize), usize> {
         let a = 2 * self.stored as usize * segments;
         let b = if self.blocks == 1 {
             segments
@@ -121,7 +120,6 @@ impl Groups {
             region(y_vars)?,
             region(BITS)?,
             region(BITS)?,
-            region(6 * 256)?,
             region(64 * 16)?,
             region((1 << (y_vars - SKIP + 1)) - 1)?,
             region(POINTS)?,
@@ -152,7 +150,7 @@ impl Groups {
         y_vars: usize,
     ) -> Result<(Buffers, usize), usize> {
         let (
-            [extent, row_a, row_b, embed, point, weights, constants, powers, nibbles, eq, out, sums, opening_point, opening_eq, opening],
+            [extent, row_a, row_b, embed, point, weights, constants, nibbles, eq, out, sums, opening_point, opening_eq, opening],
             bytes,
         ) = self.layout_offsets(base, n_log, segments, y_vars)?;
         let buffers = Buffers {
@@ -161,7 +159,6 @@ impl Groups {
             point,
             weights,
             constants,
-            powers,
             nibbles,
             eq,
             out,

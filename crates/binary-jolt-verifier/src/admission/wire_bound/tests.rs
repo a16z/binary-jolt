@@ -37,7 +37,7 @@ fn nonce_inventory_uses_actual_wire_site_owner() {
     );
 }
 
-// keep: (d) The public log_T 22 stream has 204 nonce words and no WHIR count words.
+// keep: (d) The public log_T 22 stream has 206 nonce words and no WHIR count words.
 #[test]
 fn public_trace_nonce_and_framing_budget() {
     let plan = PhaseTable::new(22, 20, 20, None).unwrap();
@@ -49,8 +49,10 @@ fn public_trace_nonce_and_framing_budget() {
     maximal_opening(&schedule, ParameterSet::UNPREFIXED)
         .write_with_schedule(&mut encoded, Some(&schedule));
     assert_eq!(front.wire_bytes, 175 * 8);
-    assert_eq!(backend.opening.nonce_bytes, 29 * 8);
-    assert_eq!(backend.framed_opening_bytes + 24, encoded.len() as u64);
+    assert_eq!(backend.opening.nonce_bytes, 31 * 8);
+    // The bound leaves out the two u32 count words of each of the four levels.
+    assert_eq!(schedule.levels().len(), 4);
+    assert_eq!(backend.framed_opening_bytes + 32, encoded.len() as u64);
     assert_eq!(
         backend.framed_commitment_bytes,
         32 + 16 * schedule.commit_samples() as u64

@@ -267,7 +267,9 @@ pub(super) fn pointer_end(group: &BinaryRecordGroup, live: usize, zero: &[usize]
         pattern[column / 64] |= 1 << (column % 64);
     }
     (live..group.rows)
-        .rfind(|&rank| {
+        .into_par_iter()
+        .with_min_len(4096)
+        .find_last(|&rank| {
             pattern.iter().enumerate().any(|(word, &expected)| {
                 let start = word * 64;
                 let len = 64.min(group.width - start);
@@ -335,24 +337,9 @@ pub fn member(
         terms = reduction.terms().len(),
     )
     .entered();
-    let (omega, r_bit, coverage) = reduction.weights();
-    let mut weights = vec![F128::zero(); live];
-    Weights::new(&[omega], shape.records(), r_bit)?.fill(0, &mut weights)?;
-    for weight in &mut weights {
-        *weight += coverage;
-    }
     let prefix = |values, tail| {
         RecordColumn::from_prefix(values, rows, tail).map_err(|e| invalid(e.to_string()))
     };
-    let mut columns = vec![
-        prefix(Vec::new(), F128::zero())?,
-        if live == rows {
-            prefix(Vec::new(), F128::one())?
-        } else {
-            prefix(vec![F128::one(); live], F128::zero())?
-        },
-        prefix(weights, F128::zero())?,
-    ];
     let zero_columns = shape
         .pointer()
         .encoded_columns(0)
@@ -361,33 +348,61 @@ pub fn member(
     let [high, pointers] = table.groups.as_slice() else {
         return Err(invalid("binary record groups"));
     };
-    let end = pointer_end(pointers, live, &zero_columns);
-    let reads = reduction
-        .reads()
-        .par_iter()
-        .map(|read| {
-            if read.group == 1 {
-                return pointer_column(pointers, read, end, &zero_columns);
-            }
-            let weights = read
-                .weights
-                .as_slice()
-                .try_into()
-                .map_err(|_| invalid("binary high word weights"))?;
-            let map = BitLinearMap::new(weights);
-            let end = high.bits[live..]
-                .iter()
-                .rposition(|&word| word != 0)
-                .map_or(live, |last| live + last + 1);
-            let values = high.bits[..end]
-                .par_iter()
-                .with_min_len(4096)
-                .map(|&word| read.constant + map.evaluate(word))
-                .collect();
-            prefix(values, read.constant)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    columns.extend(reads);
+    let public = || {
+        let (omega, r_bit, coverage) = reduction.weights();
+        let mut weights = vec![F128::zero(); live];
+        Weights::new(&[omega], shape.records(), r_bit)?.fill(0, &mut weights)?;
+        weights
+            .par_iter_mut()
+            .with_min_len(4096)
+            .for_each(|weight| *weight += coverage);
+        Ok::<_, VerifierError>(vec![
+            prefix(Vec::new(), F128::zero())?,
+            if live == rows {
+                prefix(Vec::new(), F128::one())?
+            } else {
+                prefix(
+                    rayon::iter::repeat_n(F128::one(), live)
+                        .with_min_len(4096)
+                        .collect(),
+                    F128::zero(),
+                )?
+            },
+            prefix(weights, F128::zero())?,
+        ])
+    };
+    let committed = || {
+        let end = pointer_end(pointers, live, &zero_columns);
+        let high_end = (live..high.bits.len())
+            .into_par_iter()
+            .with_min_len(4096)
+            .find_last(|&rank| high.bits[rank] != 0)
+            .map_or(live, |last| last + 1);
+        reduction
+            .reads()
+            .par_iter()
+            .map(|read| {
+                if read.group == 1 {
+                    return pointer_column(pointers, read, end, &zero_columns);
+                }
+                let weights = read
+                    .weights
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| invalid("binary high word weights"))?;
+                let map = BitLinearMap::new(weights);
+                let values = high.bits[..high_end]
+                    .par_iter()
+                    .with_min_len(4096)
+                    .map(|&word| read.constant + map.evaluate(word))
+                    .collect();
+                prefix(values, read.constant)
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let (columns, reads) = rayon::join(public, committed);
+    let mut columns = columns?;
+    columns.extend(reads?);
     drop(preparing);
     let _initial = tracing::info_span!("rv64i.gf.initial_sum").entered();
     let terms = reduction

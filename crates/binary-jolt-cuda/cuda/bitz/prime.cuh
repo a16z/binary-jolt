@@ -14,11 +14,7 @@ enum class Status : unsigned {
 };
 
 BITZ_PRIME unsigned width(PrimeWord x) {
-  unsigned n = 0;
-  while (x.hi) { ++n; x.hi >>= 1; }
-  if (n) return n + 64;
-  while (x.lo) { ++n; x.lo >>= 1; }
-  return n;
+  return x.hi ? 128u-__clzll(x.hi) : 64u-__clzll(x.lo);
 }
 
 BITZ_PRIME PrimeWord shr(PrimeWord x) {

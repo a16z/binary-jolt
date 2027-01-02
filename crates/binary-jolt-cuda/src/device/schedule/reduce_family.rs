@@ -27,8 +27,8 @@ pub mod program;
 mod recipes;
 
 pub use program::{
-    row_fields, Bank, BankInput, FamilyProgram, Footprint, JobRange, Kernel, Kind, ProgramError,
-    Source, CHUNK, JOB_WORDS, KERNELS, ROW_WORDS,
+    row_fields, Bank, BankInput, FamilyProgram, JobRange, Kernel, Kind, ProgramError, Source,
+    CHUNK, JOB_WORDS, KERNELS, ROW_WORDS,
 };
 
 use program::EQ_LO_BITS;
@@ -47,8 +47,6 @@ use crate::device::{DeviceTable, GpuError, PlanError, ProofContext, Shape, Table
 
 /// The degree of every family round.
 pub const DEGREE: usize = 2;
-/// Fields a round writes: the wire `[c0, c2]`, then the omitted `c1`.
-pub const OUTPUTS: usize = 3;
 
 /// The value-independent map from family schedule ops to rounds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,15 +111,6 @@ impl FamilyPlan {
             .ok_or(ScheduleError::at(end, Failure::TableShape))
     }
 
-    pub fn log_t(&self) -> usize {
-        self.log_t
-    }
-
-    /// The op index of each round.
-    pub fn rounds(&self) -> &[usize] {
-        &self.rounds
-    }
-
     /// The round at op `index`, provided the lowered schedule holds the same op there.
     pub fn round_for(&self, index: usize, op: Op) -> Result<usize, Failure> {
         let round = self
@@ -181,10 +170,6 @@ impl FamilySchedule {
         let plan = FamilyPlan::new(schedule, log_t)?;
         let lowered = SchedulePlan::new(shape, schedule.clone())?;
         Ok(Self { plan, lowered })
-    }
-
-    pub fn plan(&self) -> &FamilyPlan {
-        &self.plan
     }
 }
 
@@ -281,7 +266,7 @@ impl FamilyCapacity {
 #[derive(Debug)]
 struct ResidentJobs {
     workspace: Weak<WhirWorkspace>,
-    jobs: Arc<[u64]>,
+    jobs: Arc<Vec<u64>>,
 }
 
 /// Arena capacity declared before the member's proof-specific program exists.

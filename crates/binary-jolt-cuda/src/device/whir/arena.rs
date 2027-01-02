@@ -13,8 +13,8 @@ use super::levels::{encode_launches, sample_parts, EncodeAt, OpeningPlan};
 use super::{
     backend, refuse, ArenaLaunch, Bank, Failure, FoldedWhirError, StaticCache, StaticKey,
     AUX_CODEWORD, AUX_GROUPS, AUX_OPEN, AUX_TREE, CODEWORD, COMMIT_SAMPLES, DIGEST_BYTES, GROUPS,
-    LANES, OOD_SAMPLES, OPEN, ROWS, STATIC_CODEWORD, STATIC_GROUPS, STATIC_OPEN, STATIC_ROWS,
-    STATIC_TREE, TREE,
+    LANES, MIN_TRACE_LANES, OOD_SAMPLES, OPEN, ROWS, STATIC_CODEWORD, STATIC_GROUPS, STATIC_OPEN,
+    STATIC_ROWS, STATIC_TREE, TREE,
 };
 use crate::device::plan::{WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::whir::layout::OracleLayout;
@@ -175,7 +175,7 @@ impl WhirArena {
         let (lanes, leaf_bytes) = (commit.lanes(), commit.leaf_bytes());
         if !lanes.is_power_of_two()
             || lanes > LANES
-            || (!auxiliary && lanes != LANES)
+            || (!auxiliary && lanes < MIN_TRACE_LANES)
             || leaf_bytes != lanes * size_of::<F128>()
         {
             return Err(FoldedWhirError::Layout { lanes, leaf_bytes });

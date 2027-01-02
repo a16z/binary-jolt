@@ -43,7 +43,8 @@ struct Rounds {
   }
 
   BITZ_STEP Status round(uint64_t epoch, Phase expected, unsigned i, const PrimeWord* previous,
-                         const PrimeWord* tau, const PrimeWord* statistics, PrimeWord* wire) {
+                         const PrimeWord* tau, const PrimeWord* statistics, PrimeWord* wire,
+                         const PrimeWord* tau_inverse = nullptr) {
     if (generation != epoch) return Status::Stale;
     if (phase != expected || (phase != Phase::Outer && phase != Phase::Inner) ||
         i != index || i >= count ||
@@ -61,7 +62,8 @@ struct Rounds {
       const PrimeWord zero{};
       bjc_recipe::fq_zerocheck_one(ops,tau,&claim,sums,&zero,sums+1,polynomial);
     } else {
-      const auto inverse = power(*tau,prime_sub_raw(p.q,{2,0}),p);
+      if (!tau_inverse) return Status::BadPlan;
+      const auto inverse = *tau_inverse;
       if (!prime_zero(prime_sub_raw(prime_mul(inverse,*tau,p),p.r))) return Status::Residual;
       bjc_recipe::fq_zerocheck_zero(ops,tau,&claim,sums,&inverse,sums+1,polynomial);
     }

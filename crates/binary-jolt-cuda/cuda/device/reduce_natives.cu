@@ -25,8 +25,8 @@ constexpr unsigned kMaxRounds = 32;
 constexpr unsigned kMirrorChunks = 26;
 constexpr int kMaxDegree = 13;
 constexpr int kCoefficients = kMaxDegree + 1;
-// The bits and mirror members reach coefficients `0..kLow` only.
-constexpr int kLow = 4;
+// Three low sums stay in registers so even a wide round fits in 48 KiB.
+constexpr int kLow = 3;
 constexpr unsigned kChunkTable = 64;
 constexpr unsigned kNibbles = 64;
 constexpr unsigned kNibbleTable = kNibbles * 16;
@@ -145,8 +145,8 @@ __global__ void equality_kernel(Args a, F128Mul mul) {
   prepare_equality(a, mul);
 }
 
-// Every indicator delta is weighted by its prefix equality. The constant
-// part of each affine digit uses the sum of these weights, which is one.
+// The prefix weights sum to one. Put the affine constant in slot zero
+// only, including in the entry for the all-zero digit.
 __device__ void decode_tables(const Args& a, F128Mul mul) {
   const Source& s = source(a);
   const unsigned stride = s.chunk[a.chunks];
@@ -159,11 +159,15 @@ __device__ void decode_tables(const Args& a, F128Mul mul) {
     const bool flip = offset >= digits;
     const unsigned m = mirror_index(a, c);
     const unsigned table = flip ? a.chunks + m : c;
-    F128 v = a.consts[a.offsets.chunks + table * kChunkTable + digit];
-    if (flip) v = mul(v, a.scratch[kScaled + kScaledMu + m]);
-    if (digit)
+    const F128* values = a.consts + a.offsets.chunks + table * kChunkTable;
+    F128 v = zero();
+    if (digit) {
+      v = values[digit];
       for (unsigned k = 0; k < a.round; ++k)
         v = mul(v, eq_factor(*a.draws[k], (slot >> k) & 1));
+    }
+    if (!slot) v = f128_add(v, values[0]);
+    if (flip) v = mul(v, a.scratch[kScaled + kScaledMu + m]);
     a.scratch[kChunkDecode + i] = v;
   }
 }
@@ -243,7 +247,6 @@ __device__ __forceinline__ void read_equality(const Args& a, unsigned f, uint64_
 }
 
 #include "reduce/native_coefficients.cuh"
-#include "reduce/groups.cuh"
 
 // Accumulate the evaluations at 0, 1 and infinity.
 __device__ __forceinline__ void add_quadratic(F128 (&acc)[3], F128 a0, F128 a1, F128 b0, F128 b1,
@@ -264,6 +267,8 @@ __device__ __forceinline__ void cubic(F128 q0, F128 q1, F128 q2, F128 a0, F128 a
   out[1] = f128_add(f128_add(out[0], at_one), f128_add(out[2], out[3]));
 }
 
+#include "reduce/digit_products.cuh"
+#include "reduce/groups.cuh"
 #include "reduce/decoded_projection.cuh"
 #include "reduce/round.cuh"
 #include "reduce/reduce_natives_columns.cuh"
