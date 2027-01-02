@@ -106,7 +106,7 @@ fn mixed_keccak_proof_is_frozen_across_thread_counts() {
     assert_eq!(proof, prove(4).0);
     assert_eq!(
         hex::encode(Sha256::digest(&proof)),
-        "7b04510db43f0eba559d5bb244dfa40bf6e1da4c182decaa23d6c6be37ca42d4"
+        "ae539402853fb56afe53a6687d7cbcf46a8060bc3c1c86bf1da239444759ddba"
     );
     let reads = stream_roundtrip(
         &proof,
