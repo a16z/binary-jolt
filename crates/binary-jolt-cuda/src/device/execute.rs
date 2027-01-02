@@ -21,6 +21,7 @@ use std::mem::{align_of, size_of};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::thread::{self, Builder};
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -227,6 +228,34 @@ pub struct ExecCheckpoint {
     pub word_zero: u64,
 }
 const _: () = assert!(size_of::<ExecCheckpoint>() == 288);
+
+// The ordered fragment walk writes 18 MiB of checkpoints on a full cut.
+// Fault the pages on scoped workers so they do not queue behind Rayon jobs.
+fn checkpoint_buffer(count: usize) -> Vec<ExecCheckpoint> {
+    let mut checkpoints = Vec::with_capacity(count);
+    if count * size_of::<ExecCheckpoint>() < 4 << 20 {
+        return checkpoints;
+    }
+    let workers = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .saturating_sub(1)
+        .min(6);
+    if workers > 1 {
+        thread::scope(|scope| {
+            for part in checkpoints
+                .spare_capacity_mut()
+                .chunks_mut(count.div_ceil(workers))
+            {
+                let _ = Builder::new().spawn_scoped(scope, move || {
+                    for slot in part.iter_mut().step_by(4096 / size_of::<ExecCheckpoint>()) {
+                        let _ = slot.write(ExecCheckpoint::default());
+                    }
+                });
+            }
+        });
+    }
+    checkpoints
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1750,7 +1779,7 @@ impl ExecChunkInput {
             u32::try_from(admitted_rows).map_err(|_| ExecError::Overflow("admitted_rows"))?;
 
         let fragments = tracing::info_span!("cuda.exec.pack.fragments", frag_count).entered();
-        let mut checkpoints = Vec::with_capacity(frag_count + 1);
+        let mut checkpoints = checkpoint_buffer(frag_count + 1);
         let mut segments = Vec::with_capacity(frag_count);
         let mut record_slices = Vec::with_capacity(frag_count);
         let mut tape_slices = Vec::with_capacity(frag_count);
