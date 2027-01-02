@@ -21,7 +21,7 @@ mask 2 has no integer front and no product family, so the error is the RV64I err
 ## Rust
 
 * No further member: the integer front exists only under M or Xbigint
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126-152`), and the product
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:123-149`), and the product
   families are `GfMultiply` and `CarrylessMultiply`
   (`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-32), whose add-ons are
   Xgf128 and Zbc (`crates/binary-jolt-arith/src/family/catalogue.rs:126,145`), while mask 2

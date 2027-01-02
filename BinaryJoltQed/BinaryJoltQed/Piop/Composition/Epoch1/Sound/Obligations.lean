@@ -85,7 +85,7 @@ exactly one value.
 This is the first conjunct of `SheetExtraction.identitiesRelation`. The trace sheet is sheet 0.
 Its bits enter as the field elements 0 and 1.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ChunksHold (i : Instance s) (sheets : s.Sheets) : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   Protocol.ChunksOneHot i.frame.widths fun j c => (ofBool (B j c) : F128)
@@ -265,7 +265,7 @@ rejected.
 
 The zero residuals are a premise because the outer block comes first.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def ReductionBlock (i : Instance s) (d : (Bundle s).Data) : Prop :=
   LaneResidualZero i d → LocalChecked off aux i d (ChunksHold i d.2)
 

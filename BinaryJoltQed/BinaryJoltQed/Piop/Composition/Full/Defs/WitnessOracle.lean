@@ -87,7 +87,7 @@ in slot `j mod 4` of row `j / 4`, and bit `b` of slot `t` is column `64 t + b`.
 A query returns the true partial at its row point. This is the ideal model of the advice opening.
 The bits past the advice length are free: the prover may set them, as in Rust.
 `crates/binary-jolt-verifier/src/advice/mod.rs::AdviceIdentity::bind`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` (advice opening) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (advice opening) -/
 @[reducible]
 def adviceBundle : Option AdviceShape → OracleBundle
   | none => .empty

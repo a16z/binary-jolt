@@ -67,7 +67,7 @@ open private cycleMoves memoryMoves from
 the ordinary cycle tree. The row list starts at memory read. Only the price
 after the read and value windows must agree with the checked finish.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem bad_cycle_staged_original
     (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
     (stmt : plan.host.Statement) (d : f.Sheets)

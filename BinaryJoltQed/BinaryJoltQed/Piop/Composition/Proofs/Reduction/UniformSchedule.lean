@@ -194,7 +194,7 @@ private theorem native_follows (p : Native oracles placed)
 /-- One schedule for the exact builder chosen in `outer_registration`. It is
 fixed before the column access, selections and slot input, and covers all
 intermediate reports through the original opening without any acceptance premise.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem uniform_schedule (placed : Placement view)
     (program : Memory.Bytecode.NativeConfiguration admitted)
     (configuration : program.configuration = placed.frame.registration.configuration)

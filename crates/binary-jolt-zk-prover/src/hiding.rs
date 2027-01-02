@@ -7,11 +7,11 @@ use crate::residual::prove;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::StageSink;
+use binary_jolt_verifier::domain::masked::{Plan, Recorded};
+use binary_jolt_verifier::domain::rows::RowError;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use binary_jolt_zk_common::rows::RowError;
 use binary_jolt_zk_common::{ClearSends, EventId, Sends, F128};
 use binary_jolt_zk_verifier::residual::Grinds;
-use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::Opening;
 use std::borrow::Cow;
 use std::error::Error;
@@ -98,7 +98,7 @@ impl<'p, R: FnMut(&[u8]) -> Result<Recorded, RecordError>, S: Sends<F128>> Hidin
         let (pads, cells) = self.private;
         // The residual's fields are hidden already, so they take no pad.
         let sends = &mut self.after;
-        let grinds = Grinds::of(recorded.shape())?;
+        let grinds = Grinds::of(recorded.counts())?;
         let (proof, opening) = prove(&recorded, pads, cells, &grinds, transcript, sends)?;
         wire.send("binary-residual", &proof.to_bytes(&recorded, &grinds)?);
         let mut slot = self.opening.lock().unwrap_or_else(PoisonError::into_inner);

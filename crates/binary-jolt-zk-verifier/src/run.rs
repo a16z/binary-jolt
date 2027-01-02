@@ -1,15 +1,11 @@
-//! The run binding of a flat package, the cut records its chunks bind, the
-//! instances of the boundary sessions that create the cut identities, and
-//! the root spacing of an instance (`specs/zk-formats.md`, "Reserved package
-//! and last-node formats" and "Root spacing and private leaves").
+//! The run binding of a flat package, the cut records its chunks bind and
+//! the instances of the boundary sessions that create the cut identities
+//! (`specs/zk-formats.md`, "Reserved package and last-node formats").
 
-use binary_jolt_verifier::transcript::{Digest256, PayloadBuffer, PayloadError};
-use binary_jolt_zk_common::{CutObject, Role, Side, LANE_RATE_BYTES};
-
-use crate::entry::instance::{push_raw, push_words};
-
-/// The bytes of the session ID that open an instance's absorb phase.
-const SESSION_ID: usize = 32;
+use binary_jolt_verifier::transcript::{
+    CutObject, Digest256, PayloadBuffer, PayloadError, SessionRole, Side,
+};
+use binary_jolt_verifier::verifier::zk::{push_raw, push_words, Identity, Roots, RunChunk};
 
 /// The caller's halt policy: the panic-selected halt alone, or that halt at an exact public PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,32 +29,6 @@ impl Run {
             Halt::Panic => vec![0, 1],
             Halt::Exact(address) => vec![1, address, 1],
         }
-    }
-}
-
-/// A completed independent identity `J = commitment_nonce || W(component_set) || root || answers`.
-#[derive(Clone, Copy, Debug)]
-pub struct Identity<'a> {
-    pub nonce: &'a [u8; 16],
-    pub set: u8,
-    pub root: &'a [u8; 32],
-    pub answers: &'a [u8],
-}
-
-impl Identity<'_> {
-    /// Pushes `J`, its root through `roots` in an instance and raw in a hash preimage.
-    pub(crate) fn push(
-        &self,
-        out: &mut PayloadBuffer,
-        roots: Option<&mut Roots>,
-    ) -> Result<(), PayloadError> {
-        push_raw(out, self.nonce)?;
-        push_words(out, &[self.set.into()])?;
-        match roots {
-            Some(roots) => roots.push(out, self.root)?,
-            None => out.push(&Digest256(*self.root)),
-        }
-        push_raw(out, self.answers)
     }
 }
 
@@ -139,11 +109,11 @@ pub struct Chunk<'a> {
     pub output: Option<Cut<'a>>,
 }
 
-impl Chunk<'_> {
+impl RunChunk for Chunk<'_> {
     /// The role that the index and `N` fix, once the cuts are the chunk's own: cut
     /// `index` as input and cut `index + 1` as output. `None` unless `index < N` and
     /// `2 ≤ N ≤ horizon`.
-    pub fn role(&self, horizon: u32) -> Option<Role> {
+    fn role(&self, horizon: u32) -> Option<SessionRole> {
         let (j, n) = (self.index, self.run.chunks);
         if !(2..=horizon).contains(&n) || j >= n {
             return None;
@@ -154,10 +124,30 @@ impl Chunk<'_> {
         };
         let cuts = own(self.input, j, j > 0) && own(self.output, next, next < n);
         cuts.then_some(match j {
-            0 => Role::First,
-            _ if next == n => Role::Last,
-            _ => Role::Middle,
+            0 => SessionRole::First,
+            _ if next == n => SessionRole::Last,
+            _ => SessionRole::Middle,
         })
+    }
+
+    fn run(&self) -> (Vec<u64>, u32) {
+        (self.run.q(), self.run.chunks)
+    }
+
+    fn push(
+        &self,
+        out: &mut PayloadBuffer,
+        e: &[u8; 32],
+        log_ram: u64,
+        roots: &mut Roots,
+    ) -> Result<(), PayloadError> {
+        push_words(out, &self.run.q())?;
+        push_words(out, &[self.index.into(), self.run.chunks.into()])?;
+        out.push(&Digest256(*e));
+        for cut in [self.input, self.output].iter().flatten() {
+            cut.push(out, log_ram, roots)?;
+        }
+        Ok(())
     }
 }
 
@@ -188,23 +178,4 @@ pub fn boundary_instance(
     let codes = [side.code(), object.object().code(), words, bits, rows];
     push_words(&mut out, &codes)?;
     Ok(out)
-}
-
-/// The root ends of an instance's absorb phase, which the session ID opens, most recent last.
-#[derive(Debug, Default)]
-pub struct Roots([Option<usize>; 3]);
-
-impl Roots {
-    /// Pushes `root` after `max(0, h + 128 − e)` zero bytes, where `e` is the root's last offset
-    /// without fill and `h` the end of the third most recent root. Every instance field is
-    /// word-aligned, so the fill is whole words.
-    pub fn push(&mut self, out: &mut PayloadBuffer, root: &[u8; 32]) -> Result<(), PayloadError> {
-        let end = SESSION_ID + out.as_bytes().len() + 31;
-        let [h, second, last] = self.0;
-        let fill = h.map_or(0, |h| (h + LANE_RATE_BYTES).saturating_sub(end));
-        push_words(out, &vec![0; fill / 8])?;
-        out.push(&Digest256(*root));
-        self.0 = [second, last, Some(end + fill)];
-        Ok(())
-    }
 }

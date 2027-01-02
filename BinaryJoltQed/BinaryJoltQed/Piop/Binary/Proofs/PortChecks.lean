@@ -14,8 +14,8 @@ segment, not after it.
   `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`.
 * `reduce.ports` takes each $c_{\Delta,P}$ as the residual of its provider's family. The families
   are members of the `memory.bytecode` batch, next to the record member.
-  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:178`
-  (`prepare_ports_stream`) and `:195` (the port families join the batch),
+  `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:171`
+  (`prepare_ports_stream`) and `:188` (the port families join the batch),
   `batch/pipeline.rs::PortBatchInputs::new`.
 
 So a later stage cannot catch a false port exit claim: once `memory.read` has drawn, every claim
@@ -118,8 +118,8 @@ residual, and builds the batch's native members from the outputs of `memory.read
 `memory.value`. `Composition.Full.Schedule.portBytecodeBatch_hostsPorts` proves it for the
 full configuration's scheduled port batch, with no hosted claim, from the premise that the port
 families check the increment claims (`PortFamiliesCheckIncrements`).
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:178`
-(`prepare_ports_stream`) and `:195` (the port families),
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`, `:171`
+(`prepare_ports_stream`) and `:188` (the port families),
 `batch/pipeline.rs::PortBatchInputs::new` -/
 def BinaryHost.BytecodeBatch.HostsPorts (batch : host.BytecodeBatch digits writes)
     {link : host.CycleJoin stage} (ports : link.PortExit) (hosted : host.Joined → O.Data → Prop) :
@@ -135,7 +135,7 @@ and the trace opening checks them. The port exit's claims are not among them: th
 checks those itself (`checked_segment_checkingPorts`).
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
 `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::packed_claim`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def BinaryHost.CycleJoin.CheckedClaims (link : host.CycleJoin stage)
     (opened : host.Joined → O.Data → Prop) (y : host.Outer) (z : host.Joined) (data : O.Data) :
     Prop :=

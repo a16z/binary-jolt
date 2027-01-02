@@ -265,7 +265,7 @@ def familyGroups : List (FamilyGroup × ℕ × ℕ) :=
           shape.families.straddleDeferred)])
 
 /-- Whether the records grow beyond the trace sheets, so that the column opening runs.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def grows : Bool :=
   shape.familyReduction && decide (shape.logSheets < shape.logCommittedSheets)
 
@@ -538,7 +538,7 @@ fold point of `logSheets` coordinates, one per bit of the sheet index, the phase
 `logSheets` is positive, and the eight late coordinates $\rho$. The opening prices both points.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def openingEvents : List Event :=
   if shape.grows then
     plainLinear (.challenges .columns) shape.traceColumns ++ plainLinear (.batching .columns) 1 ++
@@ -551,7 +551,7 @@ def openingEvents : List Event :=
 /-- **The epoch-1 schedule of a shape**, in verifier order, ending with the auxiliary opening
 after the trace opening.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def schedule : List Event :=
   shape.frontEvents ++ shape.outerEvents ++ shape.slotEvents ++ shape.cycleEvents ++
     shape.readEvents ++ shape.imageEvents ++ shape.valueEvents ++ shape.bytecodeEvents ++

@@ -243,7 +243,7 @@ column plan or a rejected prefix. No acceptance or liveness premise is needed.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem paired_integer (front : IntegerLayout p) (access : FrontAccess front)
     (fit : BridgeShape p)
     (pointer : ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)

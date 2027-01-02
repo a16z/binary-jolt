@@ -231,7 +231,7 @@ theorem finish_input (out : s.BytecodeResult []) (off : f.placement.integer.isSo
 
 /-- Both direct and deferred closures use the reduction's own return and
 the original oracle access, with no extra assumption on the final query.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem finish_complete (out : s.BytecodeResult []) (off : f.placement.integer.isSome = false)
     (d : f.Sheets)
     (native : Canonical (Original.table f a) (s.nativeInput y claims out.address) d)

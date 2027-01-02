@@ -94,7 +94,7 @@ def tableWindows (native : Memory.Bytecode.NativeConfiguration admitted)
     native.configuration.adv, geometry, view.logTraceSheets, view.logCommittedSheets⟩
 
 /-- The auxiliary commitment remains to be opened exactly in the second branch.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def LastOpening.hasAuxiliary : LastOpening view → Bool
   | .original _ => false
   | .both _ _ _ => true
@@ -115,7 +115,7 @@ def portCount : ℕ :=
   ((occupiedFamilies windows.ports).map fun family => (endpointPlan windows.ports family).length).sum
 
 /-- A family claim needs a separate opening when the records extend beyond the trace.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def deferred (families : ℕ) : Bool :=
   (if families = 0 then none else some families).isSome && decide (windows.traceSheets < windows.sheets)
 
@@ -144,7 +144,7 @@ def reduction (columns families : ℕ) : Moves :=
 
 /-- A direct opening has no messages. With growth the verifier draws one coefficient
 per trace column and one scale before the quadratic column rounds.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def columns : Bool → Moves
   | false => .done
   | true => Moves.batch (OracleProtocolSpec.challenge (Fin (256 * 2 ^ windows.traceSheets) → F128) <|
@@ -153,7 +153,7 @@ def columns : Bool → Moves
           OracleProtocolSpec.done)
 
 /-- An auxiliary check adds queries but no messages after the original opening.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def opening (families : ℕ) (auxiliary : Bool) : Moves :=
   let main := windows.columns (windows.deferred families)
   if auxiliary then main.followedBy .done else main

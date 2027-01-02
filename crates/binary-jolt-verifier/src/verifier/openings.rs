@@ -41,7 +41,7 @@ use jolt_field::{Zero, F128};
 
 /// The trace claim and the memory claims that the stages leave for the
 /// openings, with the rest of the session.
-pub(super) struct Stages<'wire, T, St, V> {
+pub struct Stages<'wire, T, St, V> {
     channel: ProofChannel<'wire, T>,
     state: St,
     genesis: Option<WhirVerifierState>,
@@ -51,7 +51,9 @@ pub(super) struct Stages<'wire, T, St, V> {
 }
 
 impl<'wire, T, St, V> Stages<'wire, T, St, V> {
-    pub(super) fn into_parts(self) -> Replayed<'wire, T, St, V> {
+    /// What a private opening reads: the transcript, the stream, the trace state and the
+    /// auxiliary claim. The memory and trace claims stay behind for the clear openings.
+    pub fn into_parts(self) -> Replayed<'wire, T, St, V> {
         Replayed {
             transcript: self.channel.transcript,
             stream: self.channel.stream,
@@ -85,24 +87,6 @@ struct TraceClaim<V> {
     column_point: Vec<F128>,
     row_point: Vec<F128>,
     columns: Vec<V>,
-}
-
-/// [`finish_stages`] and then [`open`] on the clear claims.
-pub(super) fn verify_stream<
-    S: BitsCommitmentScheme,
-    T: SessionTranscript,
-    D: StageDomain<Value = F128>,
->(
-    checked: &CheckedInputs<'_, S>,
-    router: RouterSession<'_, '_, T, S::VerifierState>,
-    cycles: CycleSession,
-    memory: Memory,
-    integer_claims: Option<Vec<TensorClaim>>,
-    scratch: &mut MerkleScratch,
-    domain: &mut D,
-) -> Result<(T, VerifiedChunk), BinaryJoltVerifierError> {
-    let stages = finish_stages(checked, router, cycles, memory, integer_claims, domain)?;
-    open(checked, stages, scratch)
 }
 
 /// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge row's
@@ -237,7 +221,7 @@ pub(super) fn finish_stages<
 }
 
 /// The trace, auxiliary and advice openings of the clear claims.
-fn open<S: BitsCommitmentScheme, T: SessionTranscript>(
+pub(super) fn open<S: BitsCommitmentScheme, T: SessionTranscript>(
     checked: &CheckedInputs<'_, S>,
     stages: Stages<'_, T, S::VerifierState, F128>,
     scratch: &mut MerkleScratch,

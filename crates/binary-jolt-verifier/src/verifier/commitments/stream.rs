@@ -1,6 +1,6 @@
 //! The trace, arithmetic fronts and two initial batches share one verifier cursor.
 
-use super::{bind_trace, commitment_geometry, TraceCommitment};
+use super::{Geometry, TraceCommitment};
 use crate::{
     advice::CheckedAdvisedExecution,
     bitz::{
@@ -20,13 +20,13 @@ use crate::{
         prepared::ArithmeticShape,
         sparse::SparsePrologue,
     },
-    commitment::{BitsCommitmentScheme, BitsGeometry},
+    commitment::BitsCommitmentScheme,
     domain::{StageDomain, TraceRead},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
         stream::{Channel, ProofChannel, Source, Stream},
-        ExecutionStream, Header,
+        Header,
     },
     stages::{
         hosted::gf::{self, ProductEndpoint},
@@ -37,7 +37,7 @@ use crate::{
         router::slots::Output as RouterOutput,
         spartan::lane::{verify::OutputClaims, Output as SpartanOutput},
     },
-    statement::{records::Entries, CheckedInputs},
+    statement::CheckedInputs,
     transcript::SessionTranscript,
     verifier::{
         openings::{column_weights, read_claim},
@@ -81,13 +81,9 @@ pub fn read_router<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript>(
     common: Option<&CheckedAdvisedExecution>,
     geometry: &'a [LinkGeometry],
 ) -> Read<RouterSession<'a, 'wire, T, S::VerifierState>> {
-    read_execution(
-        checked,
-        header.execution_stream(),
-        common,
-        geometry,
-        &mut ClearDomain,
-    )
+    let body = header.execution_stream();
+    let (trace, stream, _) = TraceCommitment::read_with_links(checked, body, common, Vec::new())?;
+    read_body(checked, trace, stream, geometry, &mut ClearDomain)
 }
 
 /// `domain` reads the sent elements of the stages that take one.
@@ -101,7 +97,6 @@ pub(in crate::verifier) fn read_body<
     checked: &'a CheckedInputs<'_, S>,
     trace: TraceCommitment<T, S::VerifierState>,
     stream: Stream<'wire>,
-    log_rows: usize,
     geometry: &'a [LinkGeometry],
     domain: &mut D,
 ) -> Read<RouterSession<'a, 'wire, T, S::VerifierState, D::Value>> {
@@ -109,6 +104,7 @@ pub(in crate::verifier) fn read_body<
         transcript,
         state,
         advice_state,
+        geometry: Geometry { log_rows, .. },
     } = trace;
     let mut channel = Channel { stream, transcript };
     let mut phases = StreamPhases::new(checked.phase_plan()?);
@@ -197,7 +193,7 @@ pub(in crate::verifier) fn read_body<
     let (outer, auxiliary, product, sparse) = outer_stream(
         checked.log_T(),
         front.as_mut().zip(shape),
-        checked.declared_capacities()?.as_ref(),
+        &checked.declared_capacities()?,
         &mut channel,
         &mut phases,
         domain,
@@ -221,19 +217,10 @@ pub(in crate::verifier) fn read_body<
     let products = product
         .iter()
         .map(|endpoint| {
-            phases.with(
-                &mut channel.stream,
-                &mut channel.transcript,
-                |t, v| match checked.entries()? {
-                    Entries::Clear(records) => {
-                        RegisteredProduct::register(domain, records, endpoint, (t, v))
-                    }
-                    #[cfg(any(test, feature = "shape-replay"))]
-                    Entries::Reserved(records) => {
-                        RegisteredProduct::register(domain, records, endpoint, (t, v))
-                    }
-                },
-            )
+            phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
+                let records = checked.entries()?;
+                RegisteredProduct::register(domain, records, endpoint, (t, v))
+            })
         })
         .collect::<Result<Vec<_>, _>>()?;
     for registered in &products {
@@ -302,37 +289,6 @@ pub(in crate::verifier) fn read_body<
         slots,
         prefix,
     })
-}
-
-/// Binds the clear trace commitment at the front of `body`, then reads the
-/// stages after it ([`read_body`]).
-pub(in crate::verifier) fn read_execution<
-    'a,
-    'wire,
-    S: BitsCommitmentScheme,
-    T: SessionTranscript,
-    D: StageDomain,
->(
-    checked: &'a CheckedInputs<'_, S>,
-    body: ExecutionStream<'_, 'wire>,
-    common: Option<&CheckedAdvisedExecution>,
-    geometry: &'a [LinkGeometry],
-    domain: &mut D,
-) -> Read<RouterSession<'a, 'wire, T, S::VerifierState, D::Value>> {
-    let log_rows = commitment_geometry(checked)?;
-    let set = body.parameter_set;
-    let mut stream = body.stream;
-    let trace = bind_trace(checked, set, body.advice, common, log_rows, || {
-        #[cfg(any(test, feature = "test-utils"))]
-        crate::proof::header_probe::record_scheme_read();
-        S::read_stream_commitment(
-            &mut stream,
-            BitsGeometry { log_rows },
-            checked.trace_opening(),
-            set,
-        )
-    })?;
-    read_body(checked, trace, stream, log_rows, geometry, domain)
 }
 
 /// Registers the M coverage over `domain` from the front's endpoints, followed

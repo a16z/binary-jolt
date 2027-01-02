@@ -19,7 +19,7 @@ The parts must be empty for a disabled add-on. Admission gives this: the header 
 record type only when the configuration enables its family, so a listed product is enabled
 (`enabled_of_product`). The placement reserves an M table only for a positive M capacity, so a
 reserved M table has M enabled (`m_enabled_of_reserved`).
-`crates/binary-jolt-verifier/src/proof/execution_header.rs:112` (the family filter of
+`crates/binary-jolt-verifier/src/proof/execution_header.rs:110` (the family filter of
 `read_checked`), `crates/binary-jolt-arith/src/configuration.rs::Configuration::families`
 
 The record member's dimensions are those of the binary view and its pointer. For the view of a
@@ -61,7 +61,7 @@ variable {O : OracleBundle} {S : Type}
 
 /-- **A listed binary product is enabled**: the header lists records of its family, and the
 header reader admits only records of enabled families.
-`crates/binary-jolt-verifier/src/proof/execution_header.rs:112` (`read_checked`) -/
+`crates/binary-jolt-verifier/src/proof/execution_header.rs:110` (`read_checked`) -/
 theorem enabled_of_product {s : Shape} (enabled : s.records.enabled s.configuration = true)
     {k : _root_.BinaryJoltQed.Full.FamilyKind} (listed : (s.product k).isSome) :
     k.enabled s.configuration = true := by
@@ -91,7 +91,7 @@ theorem exists_mem_of_capacityOf {entries : _root_.BinaryJoltQed.Full.Epoch1.Rec
 capacity is positive. Then the header lists an M record, and the header reader admits it only
 when M is enabled.
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::capacities`,
-`crates/binary-jolt-verifier/src/proof/execution_header.rs:112` (`read_checked`) -/
+`crates/binary-jolt-verifier/src/proof/execution_header.rs:110` (`read_checked`) -/
 theorem m_enabled_of_reserved {mirrors : _root_.BinaryJoltQed.Full.Epoch1.Mirrors} {s : Shape}
     (admitted : s.HeaderAdmitted mirrors) (reserved : s.ledgerBase.reserved.isSome) :
     Addon.m.enabled s.configuration = true := by
@@ -160,7 +160,7 @@ def empty : XkeccakPart O S := ⟨fun _ => [], [], fun _ => rfl⟩
 
 /-- **The part when Xkeccak is `on`**, and the empty part otherwise. Rust has no Keccak record,
 so no partition, when Xkeccak is off.
-`crates/binary-jolt-verifier/src/proof/execution_header.rs:112` (the family filter of
+`crates/binary-jolt-verifier/src/proof/execution_header.rs:110` (the family filter of
 `read_checked`) -/
 def gate (on : Bool) (k : XkeccakPart O S) : XkeccakPart O S :=
   bif on then k else empty

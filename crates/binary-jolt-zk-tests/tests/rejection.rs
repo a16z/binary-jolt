@@ -28,19 +28,23 @@ use bigint_fixture::{Call, MBlock};
 use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
-use binary_jolt_prover::prover::{self, wire_log::capture};
+use binary_jolt_prover::prover::{self, wire_log::capture, HiddenAdvice, WitnessAdmission};
 use binary_jolt_prover::test_programs::{
     asm, program_words_fixture_advised, program_words_fixture_with_facts, Program,
 };
 use binary_jolt_verifier::admission::descriptor::{ContinuationScope, RegistrationDescriptor};
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
-use binary_jolt_verifier::advice::AdvicePolicy;
+use binary_jolt_verifier::advice::{AdvicePolicy, AdviceRegion};
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError as Error, ProofDecodeError};
 use binary_jolt_verifier::format::FormatError;
 use binary_jolt_verifier::grinding::GrindingError;
 use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::program::ProgramMode;
+use binary_jolt_verifier::transcript::{Digest256, PayloadBuffer};
+use binary_jolt_verifier::verifier::zk::{
+    execution_digest, push_raw, push_words, AdvisedHeader, Inputs, ZkRole, ZkSession,
+};
 use binary_jolt_verifier::verifier::{self as clear, ByteAdmission, Single, VerifyRequest};
 use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_zk_common::{ClearSends, EventId, Message, Sends, F128};
@@ -170,7 +174,7 @@ fn wire_classes(byte: u8) -> bool {
     let shape = (header.log_T, header.log_K_ram);
     let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
     let plan = front.plan().unwrap();
-    assert!(Grinds::of(plan.shape()).unwrap().rho.is_some());
+    assert!(Grinds::of(plan.counts()).unwrap().rho.is_some());
     let rho = residual.start + 16 * plan.layout().unwrap().auxiliary.len();
     let nonce = |at: Range<usize>| u64::from_le_bytes(hidden[at].try_into().unwrap());
     let cells = opening.start..opening.start + 8;
@@ -364,6 +368,85 @@ fn wire_classes(byte: u8) -> bool {
         assert!(first, "{class}: {error:?}");
     }
     true
+}
+
+/// The advised fields of a Single with horizon 1 that carry `e` and the advice frame.
+fn advised_fields<'a>(
+    e: &'a [u8; 32],
+    region: AdviceRegion,
+    (nonce, root, answers): (&'a [u8; 16], &'a [u8; 32], &'a [u8]),
+) -> AdvisedHeader<'a> {
+    AdvisedHeader {
+        horizon: 1,
+        execution_digest: e,
+        region,
+        nonce,
+        root,
+        answers,
+    }
+}
+
+// keep: (e) an advised Single's checked inputs refuse an advice frame without its two answers,
+// also when computing E, a horizon the row refuses, a region of another advice length, and a
+// carried E other than the recomputed one; with all four right, the session opens and the
+// instance carries E, M and J with the row's set in M and J
+#[test]
+fn advised_session_checks_the_advice_identity() {
+    let (mode, configuration) = (ProgramMode::Committed, Configuration::RV64I);
+    let mut fields = Admission::fixture::<ZkBits>(configuration, mode)
+        .selected_row()
+        .fields()
+        .clone();
+    fields.continuation_scope = ContinuationScope::SingleAdvised;
+    fields.statement_caps.advice_bytes_max = 8;
+    let set = u8::try_from(fields.parameter_set).unwrap();
+    let row = RegistrationDescriptor::from_fields_unchecked(fields).encode();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row).unwrap();
+    let words = [vec![asm::addi(5, 0, 1); 15], vec![asm::jolt_success()]].concat();
+    let advice = [1; 8];
+    let (statement, zk, witness, _) = program_words_fixture_advised::<ZkDriver>(
+        (Program::ShiftXor, 4),
+        words,
+        (mode, configuration),
+        (&admission, &advice),
+    );
+    let layout = &statement.device.memory_layout;
+    let hidden = HiddenAdvice::new(layout, &advice).unwrap();
+    let (checked, _) = WitnessAdmission::new_hidden(&zk, &statement, &witness, hidden).unwrap();
+    let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size).unwrap();
+    let (proof_nonce, nonce, root, answers) = ([3; 16], [6; 16], [4; 32], [5; 32]);
+    let frame = (&nonce, &root, &answers[..]);
+    let e = advised_fields(&[0; 32], region, frame);
+    let e = execution_digest(&checked, &proof_nonce, &e).unwrap();
+    let open = |fields: AdvisedHeader<'_>| {
+        ZkSession::open(&checked, ZkRole::Single(&proof_nonce, Some(&fields))).map(drop)
+    };
+    let refused = |result: Result<(), Error>| format!("{:?}", result.unwrap_err());
+    assert!(open(advised_fields(&e, region, frame)).is_ok());
+    assert!(refused(open(advised_fields(&[0; 32], region, frame))).contains("Binding"));
+    let short = advised_fields(&e, region, (&nonce, &root, &[]));
+    assert!(refused(open(short)).contains("advice frame"));
+    let short = advised_fields(&e, region, (&nonce, &root, &[]));
+    let short = execution_digest(&checked, &proof_nonce, &short).map(drop);
+    assert!(refused(short).contains("advice frame"));
+    let unbounded = AdvisedHeader {
+        horizon: 0,
+        ..advised_fields(&e, region, frame)
+    };
+    assert!(refused(open(unbounded)).contains("execution horizon"));
+    let shorter = AdviceRegion::new(layout, 4).unwrap();
+    assert!(refused(open(advised_fields(&e, shorter, frame))).contains("Region"));
+    let fields = advised_fields(&e, region, frame);
+    let inputs = Inputs::checked(&checked, &proof_nonce, Some(&fields)).unwrap();
+    let mut ablock = PayloadBuffer::new();
+    ablock.push(&Digest256(e));
+    push_words(&mut ablock, &region.metadata_words(set, inputs.convention)).unwrap();
+    push_raw(&mut ablock, &nonce).unwrap();
+    push_words(&mut ablock, &[set.into()]).unwrap();
+    let (ablock, instance) = (ablock.into_bytes(), inputs.instance().unwrap().into_bytes());
+    assert!(instance.starts_with(&proof_nonce));
+    assert!(instance.windows(ablock.len()).any(|w| w == ablock));
+    assert!(instance.ends_with(&[&root[..], &answers].concat()));
 }
 
 // keep: (e) an advised kind-8 Single verifies at each aligned advice capacity, its

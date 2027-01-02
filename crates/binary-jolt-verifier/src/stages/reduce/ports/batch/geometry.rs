@@ -24,7 +24,7 @@ use crate::stages::memory::read::ports::{RamPortFields, RamPortPlan};
 use crate::stages::memory::read::verify::RamProtection;
 use crate::stages::reduce::cycles::family::RecordPieces;
 use crate::stages::router::cycles::ports::PortLinks;
-use binary_jolt_arith::family::capacity::{spans, Declared, RecordEntries};
+use binary_jolt_arith::family::capacity::{spans, RecordEntries};
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::{Layout, MemoryFamily, SHEET_COLUMNS};
 use binary_jolt_isa::PortCall;
@@ -602,9 +602,9 @@ impl PortFamilies {
         Ok(())
     }
 
-    pub(crate) fn bind_straddle_tiles<E: Declared>(
+    pub(crate) fn bind_straddle_tiles(
         &mut self,
-        records: &RecordEntries<E>,
+        records: &RecordEntries,
         activity: bool,
     ) -> Result<bool, PortError> {
         if !self.families.iter().any(PortGeometry::is_straddle) {

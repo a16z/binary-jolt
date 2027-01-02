@@ -376,6 +376,21 @@ impl RecordEntries {
     }
 }
 
+impl Reservations {
+    /// The clear entries that tile as these reservations do: each counted
+    /// class tiles its whole capacity.
+    pub fn tiled(&self) -> RecordEntries {
+        let tiled = |&reservation: &Reservation| RecordEntry {
+            reservation,
+            count: reservation.tile_count(),
+        };
+        RecordEntries {
+            entries: self.iter().map(tiled).collect(),
+            index: self.index,
+        }
+    }
+}
+
 /// Transcript words in absorption order, serialized little endian by the caller:
 /// the length, then each type and capacity word, followed by its live count when
 /// the entry has one.

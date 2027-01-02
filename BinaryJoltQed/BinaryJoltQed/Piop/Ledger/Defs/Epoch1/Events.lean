@@ -201,7 +201,7 @@ inductive Site
   /-- The eight late column coordinates $\rho$ of the direct trace opening. -/
   | rho
   /-- A draw of the auxiliary WHIR opening, after the trace opening.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   | auxiliaryOpening (site : WhirSite)
   deriving DecidableEq, Repr
 

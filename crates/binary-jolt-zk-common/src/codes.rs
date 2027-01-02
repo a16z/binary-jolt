@@ -1,118 +1,8 @@
-//! The labels and codes that zero-knowledge sessions, private trees and the
-//! prover's seed streams write as words: the session roles, the side and
-//! object codes of private trees, and the stream suffixes.
+//! The labels of the prover's seed streams. The session roles and the side and
+//! object codes of private trees are the verifier's ([`Role`](crate::Role)).
 
 /// The suffix of the seed's own label `Tag(seed)`.
 pub const SEED_LABEL: &str = "seed";
-
-/// A session role of the ZK registry. Codes 0 to 3 are the execution roles of
-/// the clear continuation registry; the others exist only in the ZK registry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Single,
-    First,
-    Middle,
-    Last,
-    LastNode,
-    StaticKey,
-    AdviceCommit,
-    Boundary,
-    CutCommit,
-    CutEquality,
-}
-
-impl Role {
-    pub const fn code(self) -> u64 {
-        match self {
-            Self::Single => 0,
-            Self::First => 1,
-            Self::Middle => 2,
-            Self::Last => 3,
-            Self::LastNode => 4,
-            Self::StaticKey => 5,
-            Self::AdviceCommit => 6,
-            Self::Boundary => 7,
-            Self::CutCommit => 8,
-            Self::CutEquality => 9,
-        }
-    }
-
-    /// The suffix of the session's domain label.
-    pub const fn suffix(self) -> &'static str {
-        match self {
-            Self::Single => "transcript",
-            Self::First => "first",
-            Self::Middle => "middle",
-            Self::Last => "last",
-            Self::LastNode => "last-node",
-            Self::StaticKey => "static-key",
-            Self::AdviceCommit => "advice-commit",
-            Self::Boundary => "boundary",
-            Self::CutCommit => "cut-commit",
-            Self::CutEquality => "cut-equality",
-        }
-    }
-}
-
-/// The side of a cut that a boundary object belongs to. Word zero means no side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Outgoing,
-    Incoming,
-}
-
-impl Side {
-    pub const fn code(self) -> u64 {
-        match self {
-            Self::Outgoing => 1,
-            Self::Incoming => 2,
-        }
-    }
-}
-
-/// The object that a private tree commits to. Word zero means no object.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Object {
-    Ram,
-    State,
-    Trace,
-    Advice,
-    Auxiliary,
-    Certificate,
-    Join,
-    OpeningMask,
-}
-
-impl Object {
-    pub const fn code(self) -> u64 {
-        match self {
-            Self::Ram => 1,
-            Self::State => 2,
-            Self::Trace => 3,
-            Self::Advice => 4,
-            Self::Auxiliary => 5,
-            Self::Certificate => 6,
-            Self::Join => 7,
-            Self::OpeningMask => 8,
-        }
-    }
-}
-
-/// The object of a cut's boundary commitment and of its equality sends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CutObject {
-    Ram,
-    State,
-}
-
-impl CutObject {
-    pub const fn object(self) -> Object {
-        match self {
-            Self::Ram => Object::Ram,
-            Self::State => Object::State,
-        }
-    }
-}
 
 /// A labelled stream of the prover's seed. Its suffix ends the stream
 /// preimage, so two streams never share a preimage.
@@ -178,8 +68,8 @@ impl Stream {
 
 #[cfg(test)]
 mod tests {
-    use super::{Object, Role, Side, Stream};
-    use crate::domain;
+    use super::Stream;
+    use crate::{domain, Object, Role, Side};
 
     // keep: (d) the role, side and object words are pinned by the formats spec and enter every stream and leaf preimage.
     #[test]

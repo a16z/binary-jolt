@@ -1,19 +1,15 @@
 use super::MerkleScratch;
-#[cfg(any(test, feature = "shape-replay"))]
-use crate::advice::ShapeAdvice;
 use crate::{
     advice::{AdviceError, AdvicePolicy, CheckedAdvisedExecution},
     commitment::BitsCommitmentScheme,
     domain::StageDomain,
     error::BinaryJoltVerifierError,
     preprocessing::VerifierPreprocessing,
-    proof::{admit_request, staged_stream, stream::Stream, StreamAdmission},
+    proof::{admit_request, staged_stream, StreamAdmission},
     snapshot::SnapshotRequest,
     statement::{CheckedInputs, PinnedIntegerRecipe, Statement},
     transcript::{BinaryJoltVerifierTranscript, SessionTranscript},
 };
-#[cfg(any(test, feature = "shape-replay"))]
-use binary_jolt_arith::{family::capacity::Reservations, TraceExponent};
 use core::marker::PhantomData;
 use jolt_field::F128;
 use jolt_transcript::ClearDomain;
@@ -340,53 +336,21 @@ pub fn replay_bytes_in<
     Ok(transcript)
 }
 
-/// The stages of a single proof over `domain`, through the last draw before
-/// the openings, with the stream at the first byte after them. It reads no
-/// opening and accepts nothing by itself.
-pub fn replay_stages_in<'a, T: SessionTranscript, S: BitsCommitmentScheme, D: StageDomain>(
-    request: VerifyRequest<S, Bytes<'a, S>, Single>,
-    domain: &mut D,
-) -> Result<(T, Stream<'a>), BinaryJoltVerifierError> {
-    let source = request.source;
-    let (header, checked) = admit_request(
-        source.bytes,
-        source.preprocessing,
-        source.statement,
-        request.role.0,
-        None,
-        StreamAdmission::Single(source.admission),
-    )?;
-    super::verify_stages_in::<S, T, D>(&checked, header.execution_stream(), domain)
-}
-
-/// The stages of a Single proof that reserves `records` at `log_T` and
-/// `log_K_ram`, advised by `advice` if present, over `domain`, from no proof
-/// byte: every byte the stages read is zero and every challenge comes from a
-/// shape transcript, so the run fixes only what the shape fixes. It accepts
-/// nothing.
-#[cfg(any(test, feature = "shape-replay"))]
-pub fn replay_shape_in<S: BitsCommitmentScheme, D: StageDomain>(
-    preprocessing: &VerifierPreprocessing<S>,
-    statement: &Statement,
-    dimensions: (TraceExponent, u8),
-    records: Reservations,
-    advice: Option<ShapeAdvice>,
-    domain: &mut D,
-) -> Result<(), BinaryJoltVerifierError> {
-    use crate::error::ProofDecodeError;
-    use binary_jolt_transcript::LaneKeccak;
-    use jolt_transcript::ShapeTranscript;
-    let (header, checked) =
-        crate::proof::shape_header(preprocessing, statement, dimensions, records, advice)?;
-    let bound = usize::try_from(header.byte_bound()).map_err(|_| ProofDecodeError::Length)?;
-    let zeros = vec![0; bound];
-    let header = header.with_body(&zeros)?;
-    super::verify_stages_in::<S, ShapeTranscript<LaneKeccak>, D>(
-        &checked,
-        header.execution_stream(),
-        domain,
-    )
-    .map(drop)
+#[cfg(any(test, feature = "test-utils"))]
+impl<'a, S: BitsCommitmentScheme> VerifyRequest<S, Bytes<'a, S>, Single> {
+    /// The header and checked inputs that single-proof verification admits, from which a
+    /// test runs [`stages`](super::stages) over its own domain.
+    pub fn admit(self) -> Result<(Header<'a>, CheckedInputs<'a, S>), BinaryJoltVerifierError> {
+        let source = self.source;
+        admit_request(
+            source.bytes,
+            source.preprocessing,
+            source.statement,
+            self.role.0,
+            None,
+            StreamAdmission::Single(source.admission),
+        )
+    }
 }
 
 #[cfg(any(test, feature = "test-utils"))]
@@ -498,7 +462,9 @@ pub fn check_packed_child<S: BitsCommitmentScheme>(
 }
 
 #[cfg(not(target_os = "zkvm"))]
-use crate::{admission::descriptor::RegistrationDescriptor, proof::Header};
+use crate::admission::descriptor::RegistrationDescriptor;
+#[cfg(any(not(target_os = "zkvm"), test, feature = "test-utils"))]
+use crate::proof::Header;
 
 /// Inspect the admitted shape without decoding a child twice. Discard observations
 /// if verification subsequently fails.

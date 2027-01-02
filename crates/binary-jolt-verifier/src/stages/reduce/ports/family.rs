@@ -89,8 +89,8 @@ impl TileTable {
     /// Reservations tile and select their whole capacities. With `activity`, as on a
     /// zero-knowledge row, each tile also gets its records-host rank and the family
     /// reads the private activity in place of its tiles.
-    pub fn straddle<E: Declared>(
-        entries: &RecordEntries<E>,
+    pub fn straddle(
+        entries: &RecordEntries,
         family: Family,
         activity: bool,
     ) -> Result<Self, PortError> {

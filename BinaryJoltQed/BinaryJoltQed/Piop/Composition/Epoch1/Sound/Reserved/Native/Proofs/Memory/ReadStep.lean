@@ -62,7 +62,7 @@ def Separated : Prop :=
 /-- **The canonical claims of some bytecode return hold on the trace.** Some address works.
 The canonical claims built from `claims` at that address hold on the field table of the trace. The
 definition does not require an actual transcript that returns these claims.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def Retained (claims : MemoryClaims (geometry := portGeometry p.frame) v.bytecode
     (committedTable v) ((Crossings.fromRouter y.after).sources s.checked.records)) : Prop :=
   ∃ address, Reduce.Cycles.CanonicalClaimsHold (s.checked.nativeInput y claims address)

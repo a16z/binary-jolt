@@ -2,24 +2,29 @@
 //! || integer_R || B || Ablock`. `Q` and `cuts` are empty on a Single, and `Ablock` is present
 //! only when advised, as on every chunk.
 
+use super::identity::{Identity, Roots};
+use super::{AdvisedHeader, NONCE_BYTES};
+use crate::admission::descriptor::{DomainError, RegistrationDescriptor};
+use crate::advice::{AdviceError, AdviceRegion, AdvisedExecutionError};
+use crate::bitz::plan::BitzVersion;
+use crate::commitment::BitsCommitmentScheme;
+use crate::error::BinaryJoltVerifierError;
+use crate::format::ProofKind;
+use crate::hash_suite::HashSuite;
+use crate::key::zk_key_convention;
+use crate::statement::{CheckedInputs, Statement};
+use crate::transcript::{Digest256, Integers128, PayloadBuffer, PayloadError, SessionRole, Word};
+use crate::whir::params::OOD_SAMPLES;
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
 use binary_jolt_arith::Configuration;
-use binary_jolt_verifier::advice::{AdviceRegion, AdvisedExecutionError};
-use binary_jolt_verifier::bitz::plan::BitzVersion;
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
-use binary_jolt_verifier::format::ProofKind;
-use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::key::zk_key_convention;
-use binary_jolt_verifier::statement::Statement;
-use binary_jolt_verifier::transcript::{Digest256, Integers128, PayloadBuffer, PayloadError, Word};
-use binary_jolt_zk_common::Role;
+use std::borrow::Cow;
 
-use super::{AdvisedHeader, Context, Header, NONCE_BYTES};
-use crate::run::{Chunk, Identity, Roots};
+/// The bytes of the [`OOD_SAMPLES`] answers of an advice commitment frame.
+const ADVICE_ANSWERS: usize = OOD_SAMPLES * 16;
 
 /// The public inputs of one execution instance.
-pub(crate) struct Inputs<'a> {
+pub struct Inputs<'a> {
     pub nonce: &'a [u8; NONCE_BYTES],
     /// `log_T, log_K_bytecode, log_K_ram, lowest_address, entry_pc`.
     pub dimensions: [u64; 5],
@@ -28,47 +33,84 @@ pub(crate) struct Inputs<'a> {
     pub registration: [u8; 32],
     pub configuration: Configuration,
     pub suite: HashSuite,
-    pub reservations: &'a Reservations,
+    pub reservations: Cow<'a, Reservations>,
     /// The guest advice convention `c` of the row ([`zk_key_convention`]).
     pub convention: u64,
     /// The advised header and the component set of its commitment.
     pub advice: Option<(&'a AdvisedHeader<'a>, u8)>,
     /// The chunk of a flat run, or `None` on a Single.
-    pub chunk: Option<&'a Chunk<'a>>,
+    pub chunk: Option<&'a dyn RunChunk>,
+}
+
+/// The chunk of a flat run, whose instance carries the run fields after `W(c)`.
+pub trait RunChunk {
+    /// The chunk's role, or `None` unless the run and its cuts fit the advised `horizon`.
+    fn role(&self, horizon: u32) -> Option<SessionRole>;
+    /// `Q` and the chunk count `N`.
+    fn run(&self) -> (Vec<u64>, u32);
+    /// `Q || W(j, N) || E || cuts` at the RAM exponent `log_ram`, with cut roots spaced by `roots`.
+    fn push(
+        &self,
+        out: &mut PayloadBuffer,
+        e: &[u8; 32],
+        log_ram: u64,
+        roots: &mut Roots,
+    ) -> Result<(), PayloadError>;
 }
 
 impl<'a> Inputs<'a> {
-    /// The inputs of the Single that `header` declares under `context`.
-    pub(crate) fn single(context: &Context<'a>, header: &'a Header<'_>) -> Self {
-        let (metadata, set) = (context.metadata, context.advice.map(|f| f.component_set));
-        Self {
-            nonce: header.nonce,
+    /// The inputs of the Single that `checked` admits with proof `nonce` and, exactly when
+    /// its row is advised, the `advised` fields: a horizon that the row admits, the region of
+    /// the layout's advice capacity, and a frame that commits at the row's set with
+    /// [`OOD_SAMPLES`] answers.
+    pub fn checked<S: BitsCommitmentScheme>(
+        checked: &'a CheckedInputs<'_, S>,
+        nonce: &'a [u8; NONCE_BYTES],
+        advised: Option<&'a AdvisedHeader<'a>>,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let row = super::row(checked)?;
+        let answers = advised.map(|advised| advised.answers.len());
+        if answers != super::advised(row).then_some(ADVICE_ANSWERS) {
+            return Err(DomainError::Context("advice frame").into());
+        }
+        if let Some(advised) = advised {
+            row.validate_horizon(advised.horizon)?;
+            let layout = &checked.statement().device.memory_layout;
+            if advised.region != AdviceRegion::new(layout, layout.max_untrusted_advice_size)? {
+                return Err(AdviceError::Region.into());
+            }
+        }
+        let advice = advised.map(|advised| Ok::<_, DomainError>((advised, set(row)?)));
+        let program = checked.preprocessing().program();
+        let metadata = program.metadata();
+        Ok(Self {
+            nonce,
             dimensions: [
-                u64::from(header.log_T.get()),
+                u64::from(checked.trace_exponent().get()),
                 metadata.geometry.log_K_bytecode() as u64,
-                u64::from(header.log_K_ram),
+                checked.log_K_ram() as u64,
                 metadata.lowest_address,
                 metadata.entry_pc,
             ],
-            statement: context.statement,
-            program: context.program,
-            registration: context.row.digest().0,
-            configuration: context.row.fields().configuration,
-            suite: context.row.hash_suite(),
-            reservations: &header.reservations,
-            convention: zk_key_convention(context.row).into(),
-            advice: header.advice.as_ref().zip(set),
+            statement: checked.statement(),
+            program: program.binding_digest(),
+            registration: row.digest().0,
+            configuration: row.fields().configuration,
+            suite: row.hash_suite(),
+            reservations: Cow::Owned(checked.declared_capacities()?),
+            convention: zk_key_convention(row).into(),
+            advice: advice.transpose()?,
             chunk: None,
-        }
+        })
     }
 
     /// The instance, after checking that an advised header carries the recomputed `E` and
     /// that a chunk is advised, within the horizon and between its own cuts.
-    pub(crate) fn instance(&self) -> Result<PayloadBuffer, BinaryJoltVerifierError> {
+    pub fn instance(&self) -> Result<PayloadBuffer, BinaryJoltVerifierError> {
         let mut out = PayloadBuffer::new();
         let mut roots = Roots::default();
         let role = match (self.chunk, self.advice) {
-            (None, _) => Some(Role::Single),
+            (None, _) => Some(SessionRole::Single),
             (Some(chunk), Some((advised, _))) => chunk.role(advised.horizon),
             (Some(_), None) => None,
         };
@@ -79,21 +121,16 @@ impl<'a> Inputs<'a> {
         push_words(&mut out, &[self.convention])?;
         let mut digest = None;
         if let (Some(chunk), Some((advised, set))) = (self.chunk, self.advice) {
-            let e = *digest.insert(self.checked_digest(advised, set)?);
-            push_words(&mut out, &chunk.run.q())?;
-            push_words(&mut out, &[chunk.index.into(), chunk.run.chunks.into()])?;
-            out.push(&Digest256(e));
+            let e = digest.insert(self.checked_digest(advised, set)?);
             let [_, _, log_ram, ..] = self.dimensions;
-            for cut in [chunk.input, chunk.output].iter().flatten() {
-                cut.push(&mut out, log_ram, &mut roots)?;
-            }
+            chunk.push(&mut out, e, log_ram, &mut roots)?;
         }
         let integer = self.configuration.m() || self.configuration.xbigint();
         let r = Digest256(self.registration);
         if !integer {
             out.push(&r);
         }
-        out.push_records(self.reservations)?;
+        out.push_records(&self.reservations)?;
         if integer {
             out.push(&r);
         }
@@ -121,7 +158,7 @@ impl<'a> Inputs<'a> {
 
     /// `E = H(Tag(common) || R || S || V || Q || W(N,n_max) || M || J(advice))`, with empty `Q`
     /// and `N = 1` on a Single.
-    pub(crate) fn common_digest(
+    pub fn common_digest(
         &self,
         advised: &AdvisedHeader<'_>,
         set: u8,
@@ -130,8 +167,8 @@ impl<'a> Inputs<'a> {
         common.push_tag("common");
         common.push(&Digest256(self.registration));
         common.push_statement(self.dimensions, &self.statement.device, self.program)?;
-        common.push_records(self.reservations)?;
-        let run = self.chunk.map(|chunk| (chunk.run.q(), chunk.run.chunks));
+        common.push_records(&self.reservations)?;
+        let run = self.chunk.map(|chunk| chunk.run());
         let (q, chunks) = run.unwrap_or((Vec::new(), 1));
         push_words(&mut common, &q)?;
         push_words(&mut common, &[chunks.into(), advised.horizon.into()])?;
@@ -169,7 +206,7 @@ impl<'a> Inputs<'a> {
             &mut placement,
             &[PLACEMENT_RULE_VERSION.into(), log_T, log_ram, t],
         )?;
-        placement.push_records(self.reservations)?;
+        placement.push_records(&self.reservations)?;
         placement.push_records(&u)?;
         out.push_tag("p7");
         out.push(&Digest256(self.suite.digest(&placement.into_bytes())));
@@ -178,7 +215,8 @@ impl<'a> Inputs<'a> {
     }
 }
 
-pub(crate) fn push_words(out: &mut PayloadBuffer, values: &[u64]) -> Result<(), PayloadError> {
+/// Pushes each of `values` as a word.
+pub fn push_words(out: &mut PayloadBuffer, values: &[u64]) -> Result<(), PayloadError> {
     for &value in values {
         out.push(&Word::new(value, u64::MAX)?);
     }
@@ -203,24 +241,37 @@ fn push_advice(
     .push(out, roots)
 }
 
-/// The advice instance `advice_nonce || R || K || M` of advice in `region` committed at
-/// `set` under `convention`, for registration `R` and program `K`.
-pub(crate) fn advice(
+/// The advice instance `advice_nonce || R || K || M` of the advice that `checked` admits
+/// under `row`, committed in the layout's advice capacity at the row's set under its
+/// convention.
+pub(super) fn advice<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+    row: &RegistrationDescriptor,
     nonce: &[u8; NONCE_BYTES],
-    (registration, program): ([u8; 32], &[u8; 32]),
-    region: AdviceRegion,
-    (set, convention): (u8, u64),
-) -> Result<PayloadBuffer, PayloadError> {
+) -> Result<PayloadBuffer, BinaryJoltVerifierError> {
+    if !super::advised(row) {
+        return Err(DomainError::Context("advice frame").into());
+    }
+    let layout = &checked.statement().device.memory_layout;
+    let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size)?;
+    let ids = (set(row)?, zk_key_convention(row).into());
     let mut out = PayloadBuffer::new();
     push_raw(&mut out, nonce)?;
-    out.push(&Digest256(registration));
-    out.push(&Digest256(*program));
-    push_words(&mut out, &region.metadata_words(set, convention))?;
+    out.push(&Digest256(row.digest().0));
+    out.push(&Digest256(
+        *checked.preprocessing().program().binding_digest(),
+    ));
+    push_words(&mut out, &region.metadata_words(ids.0, ids.1))?;
     Ok(out)
 }
 
+/// The component set of `row`'s commitments.
+fn set(row: &RegistrationDescriptor) -> Result<u8, DomainError> {
+    u8::try_from(row.fields().parameter_set).map_err(|_| DomainError::Unknown("parameter set"))
+}
+
 /// Raw bytes in 16-byte pieces, as the header carries the nonces and answers.
-pub(crate) fn push_raw(out: &mut PayloadBuffer, bytes: &[u8]) -> Result<(), PayloadError> {
+pub fn push_raw(out: &mut PayloadBuffer, bytes: &[u8]) -> Result<(), PayloadError> {
     let (pieces, []) = bytes.as_chunks::<16>() else {
         return Err(PayloadError::Length);
     };

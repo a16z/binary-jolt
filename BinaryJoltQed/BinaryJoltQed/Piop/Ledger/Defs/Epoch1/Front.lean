@@ -239,7 +239,7 @@ def outerMembers : List (List ℕ) :=
 /-- **The auxiliary WHIR opening** of a plan with more than one level, after the trace opening:
 each draw of the WHIR schedule after its grind bits. Its absorbs and checks belong to the WHIR
 analysis.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::open_stream` -/
 def openingEvents : List Event :=
   if front.auxiliary then

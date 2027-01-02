@@ -61,7 +61,7 @@ def ContinuationRole.hasOutput : ContinuationRole → Bool
 /-- How the verifier knows the program. For a public program the verifier evaluates the
 program table and the initial memory image itself. For a committed program it holds only a
 commitment to them, so the proof also reduces claims about the image and opens the committed
-program. `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+program. `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 inductive ProgramForm where
   /-- The verifier holds the whole program. -/
   | publicProgram

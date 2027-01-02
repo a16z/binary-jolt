@@ -287,7 +287,7 @@ too few rectangles, and a record bit with no rectangle decodes as clear
 (`SizedTable.cellSet`). `ZicclsmAdmitted` also admits a declared family with zero ranks. Rust
 declares no family of zero capacity
 (`crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::new`, lines 64-69, through
-`crates/binary-jolt-verifier/src/statement/straddle.rs:50`) and rejects a placement with too few
+`crates/binary-jolt-verifier/src/statement/straddle.rs:48`) and rejects a placement with too few
 rectangles (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines
 380-383). A specialization to the Rust instance would add these three facts as premises. -/
 theorem outerToSlotsZicclsmCells_cert :

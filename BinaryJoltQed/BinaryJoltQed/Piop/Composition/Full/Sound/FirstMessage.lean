@@ -25,10 +25,10 @@ first message carries more, when the verifier after the message does not read th
 So the full verifier adds two things: the advice table in the first message, and the program
 bundle as an input oracle. Rust binds the advice commitment only when the execution has an advice
 binding, and then reads the trace commitment, with no challenge in between
-(`crates/binary-jolt-verifier/src/verifier/commitments.rs:102`, `bind_trace`, advice branch;
-`crates/binary-jolt-verifier/src/verifier/commitments.rs:129`, trace commitment). The committed
+(`crates/binary-jolt-verifier/src/verifier/commitments.rs:203`, `bind_trace`, advice branch;
+`crates/binary-jolt-verifier/src/verifier/commitments.rs:230`, trace commitment). The committed
 program's static table is read only on the committed-program path, as an input oracle
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`, static state).
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`, static state).
 
 ## What a plain shape does with the added parts
 

@@ -34,7 +34,7 @@ replaced by the configured stage with the record reduction and the auxiliary ope
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:189-234` runs `memory.bytecode`
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:182-227` runs `memory.bytecode`
   with its hosted senders, the record reduction among them.
 * `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375` turns the record reduction's
   reads into the pointer claims of `reduce.cycles`.

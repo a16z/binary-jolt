@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 # The hosted `spartan.outer` of RV64IM, after its draws
 
 On RV64IM with a reserved M table the verifier runs `spartan.outer` in three parts
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-479`):
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:375-445`):
 
 1. the sparse prologue (`sparsePrologueStage`): for each reserved M block in opcode order the
    comparison draws `τ, ξ, α, β`, the decoder coefficients `c_Q, c_G` and the sign-extension

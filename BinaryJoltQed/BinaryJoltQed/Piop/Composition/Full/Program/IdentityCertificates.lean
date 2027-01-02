@@ -81,7 +81,7 @@ variable (f : PlacedHeader) (P : PublicRows (logKRam f.widths) (logKBytecode f.w
 /-- **The chunk columns are one-hot.** In the trace sheet, each chunk of every cycle selects
 exactly one value. It is the first conjunct of `CommittedIdentities`.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def CommittedChunksHold : Prop :=
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
   Protocol.ChunksOneHot f.widths fun j c => (ofBool (B j c) : F128)

@@ -147,7 +147,7 @@ four or eight bytes lowers to its own access kind, as in Rust
 (`crates/binary-jolt-arith/src/bytecode/row.rs:212-216`).
 
 The layout has one trace sheet: Rust skips every layout with more
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:748-750`), and its widths come
+(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:745-747`), and its widths come
 from `Layout::with_read_address_counts` (line 745) when a family is declared. The census and the
 rank count of a family are public: the statement declares each class's capacity
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_table`, lines
@@ -155,7 +155,7 @@ rank count of a family are public: the statement declares each class's capacity
 
 Rust declares no family of zero capacity: `RecordTable::new` rejects zero ranks
 (`crates/binary-jolt-arith/src/family/capacity/table.rs:64-69`), so `straddle_table` returns
-`None` (`crates/binary-jolt-verifier/src/statement/straddle.rs:50`). It also rejects a placement
+`None` (`crates/binary-jolt-verifier/src/statement/straddle.rs:48`). It also rejects a placement
 with too few rectangles for a declared family
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 380-383).
 Neither condition is a field here. -/
@@ -172,7 +172,7 @@ structure ZicclsmAdmitted where
   /-- The RAM widths give the header's `log_K_ram`. -/
   logKRam_eq : layout.logKRam = header.logKRam.toNat
   /-- `log K_ram ≥ 5`: `check_layout` rejects a smaller RAM exponent with `RamExponentTooSmall`
-  (`crates/binary-jolt-verifier/src/statement.rs:610-612`). The bound is `min_log_ram`, the
+  (`crates/binary-jolt-verifier/src/statement.rs:608-610`). The bound is `min_log_ram`, the
   larger of the register exponent 5 and the straddle exponent 1
   (`crates/binary-jolt-arith/src/configuration.rs:182-190`). -/
   ramFive : 5 ≤ layout.logKRam
@@ -185,7 +185,7 @@ structure ZicclsmAdmitted where
   (`crates/binary-jolt-arith/src/layout.rs:471-473`). -/
   ramAligned : statement.program.lowestAddress.toNat % 8 = 0
   /-- The read-address chunks fit one sheet: Rust skips every candidate layout with
-  `log_sheets() ≠ 0` (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:748-750`),
+  `log_sheets() ≠ 0` (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:745-747`),
   and `log_sheets` is zero exactly when the used columns fit one sheet
   (`crates/binary-jolt-arith/src/layout.rs:570-574`). -/
   admissible : Layout.Admissible layout.widths
@@ -208,7 +208,7 @@ structure ZicclsmAdmitted where
   of $R - 1$ (`crates/binary-jolt-arith/src/family/capacity/table.rs:76-78`). -/
   records_clog : ∀ family m, occupancy.records family = some m → m = Nat.clog 2 (ranks family)
   /-- The rank count of a declared table fits 32 bits: the descriptor builds a family's table from
-  its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:50`). -/
+  its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:48`). -/
   ranks_lt : ∀ family m, occupancy.records family = some m → ranks family < 2 ^ 32
   /-- The placement of the families' rectangles. -/
   placement : ZicclsmPlacement
@@ -217,7 +217,7 @@ structure ZicclsmAdmitted where
   /-- The I/O mask and segment word indices. -/
   io : PublicIo
   /-- `io` is the record `PublicIoMemory::new` builds from the statement
-  (`crates/binary-jolt-verifier/src/statement.rs:791`). -/
+  (`crates/binary-jolt-verifier/src/statement.rs:789`). -/
   ioOf : PublicIo.of statement.memoryLayout statement.inputs statement.outputs = .ok io
   /-- The public rows are those of the statement, with the header's final PC. -/
   pub_eq : pub = statementPublicRows statement io header.finalPc layout.logKRam
@@ -228,7 +228,7 @@ structure ZicclsmAdmitted where
     2 ^ header.logKRam.toNat
   /-- `check_final_pc` passed on the header's final PC: it is 4-aligned, at or above `pc_base`,
   and its row lies below $2^{\mathrm{log\_K\_bytecode}}$. Admission runs it for every
-  configuration (`crates/binary-jolt-verifier/src/statement.rs:749-762`, in `check_finish`;
+  configuration (`crates/binary-jolt-verifier/src/statement.rs:747-760`, in `check_finish`;
   `crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 570-602). -/
   finalChecked : Verifier.FinalPcChecked statement.program.pcBase statement.program.logKBytecode
     header.finalPc

@@ -134,7 +134,7 @@ each from the statement before the proof is read. `Shape.derivedFacts` computes 
 `crates/binary-jolt-verifier/src/chains.rs::Chains::has_shared_ticks`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs::AuxDraw::new`,
 `crates/binary-jolt-verifier/src/statement.rs::CheckedInputs::ports_present`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:145` (the branch on the deferred result of
+`crates/binary-jolt-verifier/src/verifier/openings.rs:129` (the branch on the deferred result of
 `reduce::verify_stream`) -/
 structure DerivedFacts where
   /-- Xbigint has an arithmetic front. -/
@@ -209,7 +209,7 @@ def anyProduct : Condition :=
   .or (.occupied .gfMultiply) (.occupied .carrylessMultiply)
 
 /-- **Some crossing family is occupied**: the load or the store family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:228-233`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:236-240`
 (`port_families`) -/
 def anyCrossing : Condition :=
   .or (.occupied .straddleLoad) (.occupied .straddleStore)
@@ -291,25 +291,25 @@ inductive Stage
   | commit
   /-- The integer front of M: the exponent forest and the arithmetic plan. Runs when M is on and
   Xbigint is off. Without M records it only checks that no pointer is placed.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:142-148`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:139-145`
   (`verify_prepared_stream`) -/
   | mFront
   /-- Xbigint's version of the integer front, over the M and Xbigint classes. Runs when Xbigint
   is on and has an arithmetic front.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:130-136`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:127-133`
   (`verify_arithmetic_stream`) -/
   | bigintFront
   /-- Xbigint's registration: one record point per class, then the gather coefficients. Runs
   when the header reserves an Xbigint class.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-167`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:163-174`
   (`RegisteredBigint::with_masses`) -/
   | bigintRegistration
   /-- The Keccak GKR chain, alone. Runs with Keccak records, unless the chain shares ticks with
-  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:173-180`
+  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:179-186`
   (`verify_native_stream`) -/
   | keccakNative
   /-- The coefficients of Keccak's two RAM gathers. Runs with Keccak records.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:181`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187`
   (`register_ram`) -/
   | keccakRam
   /-- Spartan's outer Sum-check. It batches the lane constraint with the front's sparse prologue,
@@ -321,11 +321,11 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
   | mRegistration
   /-- The registration of each occupied binary product, GF first.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:210-217`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:217-224`
   (`RegisteredProduct::register`) -/
   | productRegistration
   /-- For each occupied crossing family: the value point, the values, the identity and the gather.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:228-247`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:235-255`
   (`ValuePoint::draw`) -/
   | crossingValues
   /-- `router.slots`: the batch that checks every registered gather. Runs always.
@@ -391,22 +391,22 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`finish_records`) -/
   | keccakFinish
   /-- `reduce.cycles`: the reduction of every family claim to one point. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:119` (`reduce::verify_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:103` (`reduce::verify_stream`) -/
   | reduceCycles
   /-- The column opening, when the records outgrow the trace sheets.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:146` (`columns::verify_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:130` (`columns::verify_stream`) -/
   | columnOpening
   /-- The sheet fold and its column point, when the cycle reduction closes on its own.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:156` (`SheetFold::fold`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:140` (`SheetFold::fold`) -/
   | sheetFold
   /-- The trace opening. A committed program also opens its static columns here. Runs always.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:263` (`verify_trace_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:247` (`verify_trace_stream`) -/
   | traceOpening
   /-- The opening of the front's auxiliary commitment, when it has one.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:286` (`auxiliary::open_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:270` (`auxiliary::open_stream`) -/
   | auxiliaryOpening
   /-- The opening of the advice commitment. Runs with advice.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:309` (`verify_opening_stream`) -/
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:293` (`verify_opening_stream`) -/
   | adviceOpening
   /-- The end of the proof stream and the public output checks. No challenge. Runs always.
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish` -/

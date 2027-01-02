@@ -99,7 +99,7 @@ def registerThenSlotsTranscript (τ : Fin bridge.logRecords → F128)
 stage, registration checks nothing, and the verifier makes exactly the checks of the prefix
 stage on `registerOuterOutput`: the outer claims and the gathers of the endpoint values at the
 view's weights. `eval_rv64imPrefixRouterSlots` writes those checks out.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-385` (`register_integer`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:296-351` (`register_integer`),
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 theorem eval_registerThenSlots
     (x : RegisterInput bridge.registration.endpointCount (SlotsPrefixInput logT Unit))

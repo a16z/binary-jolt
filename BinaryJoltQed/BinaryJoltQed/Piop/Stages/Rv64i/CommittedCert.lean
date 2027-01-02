@@ -134,14 +134,14 @@ These caveats bound what the certificate `rv64iCommitted_cert` says.
   static rows through `commit_described` in `commit_static_rows`,
   `crates/binary-jolt-prover/src/key.rs:438-461`), and the verifier retains a key derived
   locally or supplied by that pipeline
-  (`crates/binary-jolt-verifier/src/preprocessing.rs:62-69`,
+  (`crates/binary-jolt-verifier/src/preprocessing.rs:85-92`,
   `VerifierPreprocessing::committed`). A key that decodes is not trusted by that alone
   (`crates/binary-jolt-prover/src/key.rs:333-334`).
 * **The commitment openings stay outside the model.** As in `Rv64i/Cert.lean`, `TableAgrees`
   (the trace view and the bit table read the same committed data) is a hypothesis, and
   `open.columns` and the static openings check their claims against ideal oracles (`TraceOracle`,
   `StaticFaceOracle`). Rust opens the trace claim and the two face claims in one WHIR call
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:263-270`), whose soundness error
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:247-254`), whose soundness error
   is not in `rv64iCommittedStage_errBound`.
 * **The segment is single.** `memory.image` runs only for a committed program whose role has no
   input (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:55`), and the committed halt

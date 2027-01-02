@@ -22,7 +22,7 @@ use crate::{
     commitment::BitsCommitmentScheme,
     hosting::Hosting,
     proof::Header,
-    statement::records::{Entries, NativeRecords},
+    statement::records::NativeRecords,
     statement::CheckedInputs,
 };
 use binary_jolt_arith::{family::capacity::Declared, Configuration};
@@ -379,7 +379,7 @@ impl PinnedIntegerRecipe {
                 .map_err(|_| ProofDecodeError::ProofShape)?,
             native: NativeRecords {
                 exponents,
-                entries: Some(Entries::Clear(checked.records()?)),
+                entries: Some(checked.records()?),
             },
             final_pc: checked.final_pc,
             counts: placement.counts(),

@@ -13,9 +13,7 @@ use crate::{
     transcript::BinaryJoltVerifierTranscript,
     verifier::ByteAdmission,
 };
-#[cfg(any(test, feature = "shape-replay"))]
 use crate::{advice::ShapeAdvice, program::Program, public::bytecode::HaltSuccessor};
-#[cfg(any(test, feature = "shape-replay"))]
 use binary_jolt_arith::family::capacity::{Reservation, Reservations};
 
 type ResultOf<T> = Result<T, BinaryJoltVerifierError>;
@@ -28,7 +26,6 @@ struct Advice {
 
 impl Advice {
     /// The advice of a shape header, over the region of the capacity `A`.
-    #[cfg(any(test, feature = "shape-replay"))]
     fn reserved(advice: ShapeAdvice, layout: &MemoryLayout) -> ResultOf<Self> {
         if !chunk_index_in_horizon(0, advice.n_max) {
             return Err(AdviceError::Encoding.into());
@@ -110,14 +107,15 @@ impl<Budget, E> Header<'_, Budget, E> {
     }
 }
 
-pub(crate) struct ExecutionStream<'a, 'wire> {
+/// The body of an admitted execution proof: its stream, its trace set and its advice binding.
+pub struct ExecutionStream<'a, 'wire> {
     pub(crate) stream: Stream<'wire>,
     pub(crate) parameter_set: u8,
     pub(crate) advice: Option<AdvisedExecutionBinding<'a>>,
 }
 
 impl<'a, E> Header<'a, u64, E> {
-    pub(crate) fn execution_stream(&self) -> ExecutionStream<'_, 'a> {
+    pub fn execution_stream(&self) -> ExecutionStream<'_, 'a> {
         ExecutionStream {
             stream: self.stream(),
             parameter_set: self.parameter_set,
@@ -147,8 +145,7 @@ impl<'a, E> Header<'a, u64, E> {
     }
 
     /// This header over `body`, which must fit its bound.
-    #[cfg(any(test, feature = "shape-replay"))]
-    pub(crate) fn with_body(self, body: &[u8]) -> ResultOf<Header<'_, u64, E>> {
+    pub fn with_body(self, body: &[u8]) -> ResultOf<Header<'_, u64, E>> {
         check_length(self.offset + body.len(), self.bound)?;
         let Self {
             native,
@@ -436,7 +433,6 @@ pub(crate) fn admit_request<'a, 's, S: BitsCommitmentScheme>(
 /// is the first halt of a public program, which every value that passes the public halt check
 /// would replace, or a committed program's entry. Its advice checks follow the order of
 /// `read_header`. It refuses a scoped node, because reservations do not establish live counts.
-#[cfg(any(test, feature = "shape-replay"))]
 pub fn shape_header<'s, S: BitsCommitmentScheme>(
     preprocessing: &'s VerifierPreprocessing<S>,
     statement: &'s Statement,
@@ -485,7 +481,6 @@ pub fn shape_header<'s, S: BitsCommitmentScheme>(
 }
 
 /// The first PC of a public program that holds the halt `panic` claims.
-#[cfg(any(test, feature = "shape-replay"))]
 fn halt_pc<S: BitsCommitmentScheme>(program: &Program<S>, panic: bool) -> Option<u64> {
     let metadata = program.metadata();
     let configuration = metadata.profile.configuration();
@@ -698,9 +693,10 @@ impl<E: HeaderEntry> NativeExecutionHeader<E> {
         advised: bool,
         recipe: Option<PinnedIntegerRecipe>,
     ) -> ResultOf<CheckedInputs<'s, S>> {
+        let entries = E::entries(&self.records);
         let native = NativeRecords {
             exponents: self.exponents.as_ref(),
-            entries: Some(E::entries(&self.records)),
+            entries: Some(&entries),
         };
         if !matches!(kind, ProofKind::Integer | ProofKind::Bigint) {
             if recipe.is_some() {

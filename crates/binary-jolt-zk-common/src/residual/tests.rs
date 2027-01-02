@@ -1,5 +1,5 @@
-use super::{eq_table, mask_term, Tables, DEGREE, ONE};
-use crate::rows::{Counter, RowError};
+use super::{affine_batch, eq_table, mask_term, Tables, DEGREE, ONE};
+use binary_jolt_verifier::domain::rows::{Counter, RowError};
 use jolt_field::F128;
 use jolt_zk::masking::{AffineRow, ProductOperand, ProductPair, ProductRow};
 
@@ -119,4 +119,13 @@ fn mask_terms_match_direct_evaluation() {
         }
         assert_eq!(mask_term(i, e, k, &point)[0], u(&point));
     }
+}
+
+// keep: (c) the affine batch weighs row i by ρ^i, so a violation of the
+// second row alone evaluates to ρ.
+#[test]
+fn affine_batch_weighs_rows_by_powers_of_rho() {
+    let rows = [AffineRow::constant(f(0)), AffineRow::constant(f(1))];
+    let batch = affine_batch(&rows, f(9));
+    assert_eq!(batch.evaluate(&[], &[]).unwrap(), f(9));
 }

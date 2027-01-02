@@ -150,6 +150,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
             .with_key_port_families()
     }
 
+    // Inlined, its check shares its callers' trap in the recursion guest.
+    #[inline]
     pub(in crate::statement) fn pack_unported_header(
         preprocessing: &'a VerifierPreprocessing<S>,
         statement: &'a Statement,

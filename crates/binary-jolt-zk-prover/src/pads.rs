@@ -9,14 +9,14 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_verifier::bitz::auxiliary::AuxHiding;
 use binary_jolt_verifier::bitz::piop::{IntegerLayout, IntegerPads};
 use binary_jolt_verifier::bitz::prepared::ArithmeticShape;
+use binary_jolt_verifier::domain::masked::{Plan, Steps};
+use binary_jolt_verifier::domain::rows::{Event, RowError};
 use binary_jolt_verifier::domain::BatchedTarget;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::whir::wire::WhirCommitment;
-use binary_jolt_zk_common::rows::{Event, RowError};
 use binary_jolt_zk_common::{Action, EventId, Sends, F128};
 use binary_jolt_zk_verifier::prime;
-use binary_jolt_zk_verifier::rows::{Plan, Steps};
 use std::borrow::Cow;
 use std::sync::Arc;
 

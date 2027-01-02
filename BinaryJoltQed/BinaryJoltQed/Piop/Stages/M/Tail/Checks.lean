@@ -28,7 +28,7 @@ run on the input built from the tail input and the earlier outputs.
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-54` runs `memory.read`, lines
   81-104 `memory.value` and lines 187-232 `memory.bytecode` with its hosted senders.
-* `crates/binary-jolt-verifier/src/verifier/openings.rs:100-109` runs `reduce.cycles`, lines
+* `crates/binary-jolt-verifier/src/verifier/openings.rs:94-108` runs `reduce.cycles`, lines
   127-151 `open.columns`, and lines 212-234 the auxiliary opening.
 -/
 
@@ -94,7 +94,7 @@ at its last round.
 
 The output is the address claim `z_bc` at `a_bc` with `γ`, beside the record input, `ρ` and `v`;
 the committed data is kept.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:189-234`;
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:182-227`;
 `crates/binary-jolt-verifier/src/stages/engine.rs:748-753` sums the merged terminal. -/
 theorem eval_configuredBytecodeWithM
     (x : ConfiguredBytecodeInput bview.admitted Unit ×

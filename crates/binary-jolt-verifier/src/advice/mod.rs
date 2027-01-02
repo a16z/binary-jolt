@@ -265,7 +265,6 @@ pub(crate) struct CensusAdvice<'a> {
 
 /// The advice of a shape replay: the horizon, the clear execution digest, the capacity `A` in
 /// place of a length and the WHIR commitment, without the nonce of the zero-knowledge identity.
-#[cfg(any(test, feature = "shape-replay"))]
 #[derive(Clone, Debug)]
 pub struct ShapeAdvice {
     pub n_max: u32,

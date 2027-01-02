@@ -118,9 +118,11 @@ The table lists normal edges. The dependency check keeps today's dev edges (such
 - [ ] `StageSink` is the prover's internal recorder trait. The clear and padded recorders implement it, no public entry takes it as a type parameter, and only the `test-utils` capture exposes sends to tests.
 - [ ] The ZK crates have the modules in the table under [Goal](#goal), and the dependency check enforces the edges in [Crates and dependencies](#crates-and-dependencies).
 - [ ] Clear and kind-8 bytes and every generated table are identical at every step.
-- [ ] Each step deletes more production lines than it adds. The two catalogue fields of step 7 are the one exception, at about 20 lines, because they turn two predicates that fail open into fields that every family must fill.
+- [ ] Each step deletes more production lines than it adds, with two exceptions. The two catalogue fields of step 7 add about 20 lines, because they turn two predicates that fail open into fields that every family must fill.
+  Steps 1 and 2 (PRs 324 and 323) add 179 and 186 net production lines against their bases, which the maintainer accepted once: step 1 adds the session and instance functions over checked inputs and the pad-layout cache,
+  and step 2 adds the `Shape` type and its policy mapping.
 - [ ] Base and head benchmarks of each mode show no clear regression and no slower ZK proving or verification at any step.
-- [ ] The recursion corpus and the trap baseline do not change, and the guest ELF size and corpus cycle counts are no larger than on the base.
+- [ ] The recursion corpus verdicts and the trap counts do not change; the guest ELF grows at most 0.05% over the base and the accepted corpus case takes at most 0.1% more cycles, with the cause of any growth measured and named in the pull request, and no stage function is compiled for both entry types.
 - [ ] A build with the `cuda` feature passes on a CUDA host, and a focused test checks that a hidden `Shape` returns `CudaError::ZeroKnowledge`.
 
 ### Testing Strategy

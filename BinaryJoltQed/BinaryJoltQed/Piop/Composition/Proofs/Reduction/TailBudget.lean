@@ -67,7 +67,7 @@ theorem memory_projection (off : s.placement.integer = none) :
 /-- The terminal return is part of the wire. Direct closure consumes no
 row. On growth, the trace vector, scale and committed-height rounds are
 exactly the opening rows.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem opening (off : s.placement.integer = none)
     (w : Choreo.UniformChallenges (OpeningRows.discard i)) :
     let ns := (rows (replay i u).openingEvents).map Prod.snd

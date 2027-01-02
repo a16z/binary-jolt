@@ -165,7 +165,7 @@ def liveCount (family : Family) : ℕ := (adm.census family).live
 with its used native columns and on the Keccak and binary segments `pre` followed by the
 declared families' straddle segments, returns the committed sheet bits and rectangles whose
 per-family split is the placement. The verifier recomputes the placement this way
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:812`, segments appended at
+(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:809`, segments appended at
 line 605) and reads the straddle rectangles after the Keccak and binary ones
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_rectangles`,
 lines 157-179). This link from the verifier's descriptor to `placement` is unproved here: it is not

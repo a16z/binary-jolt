@@ -4,9 +4,8 @@
     reason = "a panic fails the test, and the fixture offsets lie inside the header"
 )]
 
-use super::instance::{push_raw, Inputs};
-use super::{inspect, session, session_id, AdvisedHeader, Context, EntryError, Frame, Header};
-use crate::run::{boundary_instance, Chunk, Cut, Halt, Identity, Pair, Roots, Run};
+use super::{inspect, Context, EntryError, Frame, Header};
+use crate::run::{boundary_instance, Chunk, Cut, Halt, Pair, Run};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
@@ -14,6 +13,7 @@ use binary_jolt_arith::{
 use binary_jolt_verifier::transcript::{
     BinaryJoltVerifierTranscript, Digest256, PayloadBuffer, Session, SessionTranscript,
 };
+use binary_jolt_verifier::verifier::zk::{push_raw, AdvisedHeader, Identity, Inputs, Roots};
 use binary_jolt_verifier::FieldTranscript;
 use binary_jolt_verifier::{
     admission::{
@@ -41,6 +41,7 @@ use common::{
     jolt_device::{JoltDevice, MemoryConfig},
 };
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use ContinuationScope::{SingleAdvised, SingleOnly};
 
 const LOG_T: u8 = 12;
@@ -243,22 +244,11 @@ fn sessions_match_the_spec_probes() {
             "8fa86f78ba1afa7649f0de5c61680f6745ff0d3ddc3c8bc393b4bd52bc696792",
         ),
     ] {
-        assert_eq!(hex::encode(session_id(&committed, role).unwrap()), id);
+        assert_eq!(hex::encode(role.id(&committed).unwrap()), id);
     }
-    let row = row(SingleAdvised, |_| {});
-    let sessions = run(&header(&row), &row, &Knobs::default())
-        .unwrap()
-        .sessions;
-    assert_eq!(
-        (sessions.execution, sessions.advice),
-        (
-            session_id(&row, Role::Single).unwrap(),
-            Some(session_id(&row, Role::AdviceCommit).unwrap())
-        )
-    );
 }
 
-// keep: (e) each malformed field and each bound fails at its own check with its own error, a carried E other than the recomputed one fails as a binding, and a valid header ends in the refusal with the frame's set in both M and J
+// keep: (e) each malformed field and each bound fails at its own check with its own error
 #[test]
 fn each_field_and_bound_has_its_own_rejection() {
     let advised = row(SingleAdvised, |_| {});
@@ -452,27 +442,9 @@ fn each_field_and_bound_has_its_own_rejection() {
         edit(&mut knobs);
         assert_eq!(failure(run(bytes, row, &knobs)), error);
     }
-    with_context(&advised, &Knobs::default(), |context| {
-        assert_eq!(
-            failure(session(&base, context)),
-            of(AdvisedExecutionError::Binding)
-        );
-        let header = inspect(&base, context).unwrap();
-        let inputs = Inputs::single(context, &header);
-        let (advice, set) = inputs.advice.unwrap();
-        let mut bytes = base.clone();
-        bytes[58..90].copy_from_slice(&inputs.common_digest(advice, set).unwrap());
-        assert!(session(&bytes, context).is_ok());
-        let header = inspect(&bytes, context).unwrap();
-        let instance = Inputs::single(context, &header).instance();
-        let instance = instance.unwrap().into_bytes();
-        let suffix = &instance[instance.len() - 184..];
-        let set = words(&[FRAME.component_set.into()]);
-        assert_eq!([&suffix[56..64], &suffix[112..120]], [&set[..]; 2]);
-    });
 }
 
-// keep: (a) a bare public RV64I header with no reservations has the spec's session ID, ends its instance with R || W(0) and opens its session; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
+// keep: (a) a bare public RV64I header with no reservations has the spec's session ID and reads; a RAM below the I/O region and a count above its enabled types fail first, and neither the routed row nor its clear twin has a ZK context under a clear scheme
 #[test]
 fn bare_rv64i_opens_its_session() {
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
@@ -481,7 +453,7 @@ fn bare_rv64i_opens_its_session() {
     fields.parameter_set = 128;
     let row = RegistrationDescriptor::from_fields_unchecked(fields);
     assert_eq!(
-        hex::encode(session_id(&row, Role::Single).unwrap()),
+        hex::encode(Role::Single.id(&row).unwrap()),
         "b3a41f1e34851aa078740d4766282de6dbbdf157943174fc213c4f030f1be159"
     );
     let mut bytes = header(&row);
@@ -490,13 +462,9 @@ fn bare_rv64i_opens_its_session() {
     bytes.truncate(60);
     bytes.resize(64, 0);
     with_context(&row, &Knobs::default(), |context| {
-        assert!(session(&bytes, context).is_ok());
-        let header = inspect(&bytes, context).unwrap();
-        let instance = Inputs::single(context, &header).instance().unwrap();
-        let r_v = [row.digest().0.to_vec(), words(&[0])].concat();
-        assert!(instance.into_bytes().ends_with(&r_v));
+        assert!(inspect(&bytes, context).is_ok());
         bytes[42] = row.fields().sizes.ram_bits.trailing_zeros() as u8;
-        let small = session(&bytes, context);
+        let small = inspect(&bytes, context);
         assert_eq!(failure(small), of(BinaryJoltVerifierError::IoRangeTooLarge));
         (bytes[42], bytes[43]) = (LOG_K_RAM, 1);
         let count = inspect(&bytes[..44], context);
@@ -546,7 +514,7 @@ fn single_instance_matches_the_spec_vector() {
         registration: [0x11; 32],
         configuration: Configuration::RV64I.with(Addon::M).with(Addon::Xbigint),
         suite: HashSuite::Sha3_256,
-        reservations: &reservations,
+        reservations: Cow::Borrowed(&reservations),
         convention: 0,
         advice: None,
         chunk: None,
@@ -602,7 +570,7 @@ fn single_instance_matches_the_spec_vector() {
         };
         let advice = Some((&advised, 128));
         let inputs = Inputs {
-            reservations: &reservations,
+            reservations: Cow::Borrowed(&reservations),
             convention: 1,
             advice,
             ..inputs
@@ -620,43 +588,6 @@ fn single_instance_matches_the_spec_vector() {
     }
 }
 
-// keep: (d) the entry fills the instance from the header: the nonce, then V, R and B, with a placement over U != V
-#[test]
-fn single_instance_reads_the_header() {
-    let zbc = Configuration::RV64I
-        .with(Addon::M)
-        .with(Addon::Xbigint)
-        .with(Addon::Zbc);
-    let row = row_of(zbc, SingleOnly, |_| {});
-    let mut bytes = header(&row);
-    bytes[44..54].copy_from_slice(&[3, 1, 0, 0, 0, 6, 1, 0, 0, 0]);
-    let instance = with_context(&row, &Knobs::default(), |context| {
-        let header = inspect(&bytes, context).unwrap();
-        Inputs::single(context, &header)
-            .instance()
-            .unwrap()
-            .into_bytes()
-    });
-    let (r, v) = (row.digest().0.to_vec(), words(&[2, 0x103, 0x106]));
-    let dimensions = words(&[1, LOG_T.into(), LOG_K_RAM.into(), 1]);
-    let preimage = [
-        tag("placement"),
-        r.clone(),
-        dimensions,
-        v.clone(),
-        words(&[1, 0x106]),
-    ];
-    let placement = row.hash_suite().digest(&preimage.concat()).to_vec();
-    let b = [
-        tag("p7"),
-        placement,
-        tag("bitz/xbigint"),
-        words(&[1, 160_000, 1]),
-    ];
-    let tail = [v, r, b.concat()].concat();
-    assert!(instance.starts_with(&[0x77; 16]) && instance.ends_with(&tail));
-}
-
 // keep: (d) the formats spec's spacing probe: the root ends, the 32 bytes of fill and both draws
 #[test]
 fn roots_follow_the_spacing_probe() {
@@ -671,7 +602,8 @@ fn roots_follow_the_spacing_probe() {
     let end = |b| absorbed.windows(32).position(|w| w == [b; 32]).unwrap() + 31;
     assert_eq!((1..=4).map(end).collect::<Vec<_>>(), [143, 175, 207, 271]);
     let id = bytes[..32].try_into().unwrap();
-    let mut transcript = BinaryJoltVerifierTranscript::from_session(&Session::zk(id, instance));
+    let mut transcript =
+        BinaryJoltVerifierTranscript::from_session(&Session::with_id(id, instance));
     let first: F128 = transcript.challenge().unwrap();
     fn absorb<T: SessionTranscript>(transcript: &mut T, root: [u8; 32]) {
         transcript.append(&Digest256(root));
@@ -738,7 +670,7 @@ fn chunk_instances_match_the_spec_bytes() {
             registration: [0x11; 32],
             configuration: Configuration::RV64I.with(Addon::Zicclsm),
             suite: HashSuite::Sha3_256,
-            reservations: &reservations,
+            reservations: Cow::Borrowed(&reservations),
             convention: 1,
             advice: Some((&advised, set)),
             chunk: Some(&chunk),

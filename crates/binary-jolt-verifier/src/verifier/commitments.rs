@@ -1,10 +1,16 @@
 pub(super) mod stream;
-use crate::advice::{AdviceError, AdvisedExecutionBinding, CheckedAdvisedExecution};
+use crate::advice::{AdviceError, AdviceRegion, AdvisedExecutionBinding, CheckedAdvisedExecution};
 use crate::commitment::{BitsCommitmentScheme, BitsGeometry};
 use crate::error::BinaryJoltVerifierError;
+use crate::proof::{stream::Stream, ExecutionStream};
+use crate::stages::link::keccak_port::link::LinkGeometry;
 use crate::statement::{check_row_exponent, CheckedInputs};
-use crate::transcript::SessionTranscript;
+use crate::transcript::{
+    BinaryJoltVerifierTranscript, Object, SessionRole, SessionTranscript, ShapeReplayTranscript,
+};
+use crate::verifier::zk::{self, ZkSession, NONCE_BYTES};
 use crate::whir::WhirVerifierState;
+use crate::whir::{params::Schedule, verify::PrivateTrace};
 #[cfg(not(target_os = "zkvm"))]
 use crate::{
     bitz::{
@@ -14,12 +20,12 @@ use crate::{
     preprocessing::VerifierPreprocessing,
     proof::Header,
     statement::Statement,
-    transcript::BinaryJoltVerifierTranscript,
 };
 #[cfg(all(test, feature = "test-utils"))]
 use crate::{commitment::BitsWire, whir::WhirBits};
+use jolt_field::F128;
 
-pub(super) fn commitment_geometry<S: BitsCommitmentScheme>(
+fn commitment_geometry<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
 ) -> Result<usize, BinaryJoltVerifierError> {
     let family = checked.families().has_bigint_classes()
@@ -43,7 +49,7 @@ pub(crate) fn fixture_trace_commitment<T: SessionTranscript>(
         params::{ParameterSet, TraceContext},
         wire::WhirCommitment,
     };
-    use jolt_field::{Zero, F128};
+    use jolt_field::Zero;
 
     let log_rows = commitment_geometry(checked).unwrap();
     let parameters = ParameterSet::default();
@@ -63,29 +69,124 @@ pub(crate) fn fixture_trace_commitment<T: SessionTranscript>(
         commitment.transcript_parameter_set(),
         common.map(CheckedAdvisedExecution::binding),
         common,
-        log_rows,
+        Geometry {
+            log_rows,
+            links: Vec::new(),
+        },
         || Ok(commitment),
     )
     .unwrap();
     (trace.transcript, trace.state)
 }
 
-/// A bound trace commitment: the transcript after it and the scheme's state.
+/// A bound trace commitment: the transcript after it, the scheme's state and the
+/// commitment and Keccak link geometry that the stages read it under.
 pub struct TraceCommitment<T, V> {
     transcript: T,
     state: V,
     advice_state: Option<WhirVerifierState>,
+    geometry: Geometry,
 }
 
-#[cfg(any(test, feature = "shape-replay"))]
-impl<T, V> TraceCommitment<T, V> {
-    /// A commitment of a bare execution that `transcript` bound into `state`.
-    pub fn new(transcript: T, state: V) -> Self {
-        Self {
+/// The committed trace rows `2^log_rows` and the Keccak port link geometry of a checked input.
+struct Geometry {
+    log_rows: usize,
+    links: Vec<LinkGeometry>,
+}
+
+impl Geometry {
+    /// Both geometries of `checked`, the link geometry first, as the stages check them.
+    fn of<S: BitsCommitmentScheme>(
+        checked: &CheckedInputs<'_, S>,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let links = checked.keccak_link_geometry()?;
+        let log_rows = commitment_geometry(checked)?;
+        Ok(Self { log_rows, links })
+    }
+}
+
+impl<T: SessionTranscript, V> TraceCommitment<T, V> {
+    /// The trace commitment that a clear execution `body` opens with, bound in its session,
+    /// the stream after it and the region of an advised genesis whose advice commitment it binds.
+    pub fn read<'w, S: BitsCommitmentScheme<VerifierState = V>>(
+        checked: &CheckedInputs<'_, S>,
+        body: ExecutionStream<'_, 'w>,
+        common: Option<&CheckedAdvisedExecution>,
+    ) -> Result<(Self, Stream<'w>, Option<AdviceRegion>), BinaryJoltVerifierError> {
+        Self::read_with_links(checked, body, common, checked.keccak_link_geometry()?)
+    }
+
+    /// As [`Self::read`], under the Keccak link geometry `links` that the caller holds,
+    /// so only the commitment geometry precedes the root.
+    pub(super) fn read_with_links<'w, S: BitsCommitmentScheme<VerifierState = V>>(
+        checked: &CheckedInputs<'_, S>,
+        body: ExecutionStream<'_, 'w>,
+        common: Option<&CheckedAdvisedExecution>,
+        links: Vec<LinkGeometry>,
+    ) -> Result<(Self, Stream<'w>, Option<AdviceRegion>), BinaryJoltVerifierError> {
+        let log_rows = commitment_geometry(checked)?;
+        let geometry = Geometry { log_rows, links };
+        let (set, advice, mut stream) = (body.parameter_set, body.advice, body.stream);
+        let trace = bind_trace(checked, set, advice, common, geometry, || {
+            #[cfg(any(test, feature = "test-utils"))]
+            crate::proof::header_probe::record_scheme_read();
+            S::read_stream_commitment(
+                &mut stream,
+                BitsGeometry { log_rows },
+                checked.trace_opening(),
+                set,
+            )
+        })?;
+        let genesis = advice.filter(|_| trace.advice_state.is_some());
+        let genesis = genesis.map(|advice| advice.identity.region());
+        Ok((trace, stream, genesis))
+    }
+
+    /// The Keccak link geometry, which the stages borrow while they consume the commitment.
+    pub(super) fn take_links(&mut self) -> Vec<LinkGeometry> {
+        core::mem::take(&mut self.geometry.links)
+    }
+}
+
+impl TraceCommitment<BinaryJoltVerifierTranscript<'static>, PrivateTrace> {
+    /// The private trace commitment `root || answers` of the Single that the execution
+    /// `session` was opened on, bound in that session on the row's private trace schedule.
+    pub fn bind<S: BitsCommitmentScheme>(
+        session: &ZkSession<'_, '_, S>,
+        frame: ([u8; 32], Vec<F128>),
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let geometry = Geometry::of(session.checked)?;
+        let source = (SessionRole::Single, Object::Trace);
+        let (transcript, state) = session.bind(source, frame)?;
+        Ok(Self {
             transcript,
             state,
             advice_state: None,
-        }
+            geometry,
+        })
+    }
+}
+
+impl TraceCommitment<ShapeReplayTranscript, PrivateTrace> {
+    /// The commitment that counting binds on `checked`'s private `schedule`: zero root,
+    /// answers and nonce in no session, so only its lengths and schedule are checked.
+    pub(crate) fn counting<S: BitsCommitmentScheme>(
+        checked: &CheckedInputs<'_, S>,
+        schedule: Schedule,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let geometry = Geometry::of(checked)?;
+        let answers = vec![F128::default(); schedule.commit_samples()];
+        let source = (&[0; NONCE_BYTES], SessionRole::Single, Object::Trace);
+        let mut transcript = ShapeReplayTranscript::new();
+        let row = zk::row(checked)?;
+        let frame = ([0; 32], answers);
+        let state = zk::bind_frame(row, schedule, source, frame, &mut transcript)?;
+        Ok(Self {
+            transcript,
+            state,
+            advice_state: None,
+            geometry,
+        })
     }
 }
 
@@ -94,7 +195,7 @@ fn bind_trace<S: BitsCommitmentScheme, T: SessionTranscript>(
     set: u8,
     advice: Option<AdvisedExecutionBinding<'_>>,
     common: Option<&CheckedAdvisedExecution>,
-    log_rows: usize,
+    geometry: Geometry,
     read: impl FnOnce() -> Result<S::Commitment, BinaryJoltVerifierError>,
 ) -> Result<TraceCommitment<T, S::VerifierState>, BinaryJoltVerifierError> {
     let preprocessing = checked.preprocessing();
@@ -130,7 +231,9 @@ fn bind_trace<S: BitsCommitmentScheme, T: SessionTranscript>(
     let state = S::verify_commit(
         preprocessing.scheme(),
         preprocessing.hash_suite(),
-        BitsGeometry { log_rows },
+        BitsGeometry {
+            log_rows: geometry.log_rows,
+        },
         checked.trace_opening(),
         &commitment,
         &mut transcript,
@@ -140,6 +243,7 @@ fn bind_trace<S: BitsCommitmentScheme, T: SessionTranscript>(
         transcript,
         state,
         advice_state,
+        geometry,
     })
 }
 
@@ -181,24 +285,10 @@ pub(super) fn record_admitted_prime<S: BitsCommitmentScheme>(
     if matches!(plan.schedule.prime, PrimeSource::Fixed { .. }) {
         return Ok(());
     }
-    let log_rows = commitment_geometry(checked)?;
-    let set = header.parameter_set();
-    let mut stream = header.stream();
-    let mut trace = bind_trace::<S, BinaryJoltVerifierTranscript<'static>>(
-        checked,
-        set,
-        header.advice(),
-        common,
-        log_rows,
-        || {
-            S::read_stream_commitment(
-                &mut stream,
-                BitsGeometry { log_rows },
-                checked.trace_opening(),
-                set,
-            )
-        },
-    )?;
+    let body = header.execution_stream();
+    let read =
+        TraceCommitment::<BinaryJoltVerifierTranscript<'static>, S::VerifierState>::read_with_links;
+    let (mut trace, mut stream, _) = read(checked, body, common, Vec::new())?;
     let _prime = prime::verify_stream(&mut trace.transcript, &plan.schedule, version, &mut stream)?;
     Ok(())
 }

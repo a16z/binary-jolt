@@ -19,7 +19,9 @@ from resolved_workspace import JOLT_SOURCE, metadata
 
 # The direct project dependencies each ZK crate may have, on any edge kind.
 ALLOWED = {
-    "binary-jolt-zk-common": {"binary-jolt-arith", "binary-jolt-transcript", "jolt-field", "jolt-zk"},
+    "binary-jolt-zk-common": {
+        "binary-jolt-arith", "binary-jolt-transcript", "binary-jolt-verifier", "jolt-field", "jolt-zk",
+    },
     "binary-jolt-zk-verifier": {
         "binary-jolt-zk-common", "binary-jolt-verifier", "binary-jolt-arith", "binary-jolt-integer", "common",
     },

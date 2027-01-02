@@ -32,7 +32,7 @@ variable {admitted : Verifier.Admitted} {bundle : OracleBundle}
   {placement : PortPlacement geometry view} {native : NativeConfiguration admitted}
 
 /-- The original query and the auxiliary claim fixed by the outer batch, if present.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 inductive LastOpening (view : TableView admitted bundle) where
   /-- The last check reads only the original sheets. -/
   | original (access : ColumnAccess view)

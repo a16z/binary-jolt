@@ -598,7 +598,7 @@ Checks through the final opening are compared in order, including rejection.
 The optional column can disappear while the reserved record stays in the host.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::PortClaims::take_straddles`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem transported_pointer_finish (front : IntegerLayout p) (access : FrontAccess front)
     (fit : BridgeShape p)
     (pointer : ℕ → ℕ) (cov : Coverage b) (xs : Selections p.frame)

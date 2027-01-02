@@ -76,7 +76,7 @@ def openColumnsRoundError (view : TableView admitted O) :
     (columnCodec.sumcheckRbrError (columnRounds view)) fun _ _ => 0
 
 /-- The opening has messages only when the family member defers its terminal check.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 abbrev openingProtocolSpec (view : TableView admitted O) : Bool → OracleProtocolSpec
   | false => OracleProtocolSpec.done
   | true => openColumnsProtocolSpec view
@@ -95,7 +95,7 @@ def openingRoundError (view : TableView admitted O) :
   | true => openColumnsRoundError view
 
 /-- The auxiliary check follows the main opening without further messages or challenges.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 abbrev withAuxiliaryProtocolSpec (view : TableView admitted O) (deferred : Bool) :
     OracleProtocolSpec :=
   FreeM.append (openingProtocolSpec view deferred) fun _ => OracleProtocolSpec.done

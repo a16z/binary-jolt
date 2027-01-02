@@ -469,9 +469,7 @@ impl FamilyDescriptor {
         )?;
         Ok(Self {
             declarations: None,
-            partial_flags: entries
-                .map(|entries| entries.flags())
-                .filter(Flags::is_partial),
+            partial_flags: entries.map(Flags::from_records).filter(Flags::is_partial),
             families: FamilyEntry::exponent_entries(families)
                 .zip(exponents.iter().copied())
                 .collect(),

@@ -21,7 +21,7 @@ Keccak family is live
 (`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`), and the M
 placement runs only under M without Xbigint
 (`crates/binary-jolt-verifier/src/statement/integer.rs:59`). Otherwise the retained search
-(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:741`) or the M placement
+(`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:738`) or the M placement
 (`crates/binary-jolt-verifier/src/statement/integer.rs:67`) may select other chunk counts. The
 placement's widths still pass the layout facts for every admitted header whose M and Xbigint
 placement keeps its base layout or takes a chunk-count candidate
@@ -130,7 +130,7 @@ reduction (`runs`) at the placed context of a full statement. The context has th
 exponent and placement widths (`Instance.placedContext_logT`), so this is
 `HostBatches.reduceCycles_spanCheckedAt_of_widths` at the shape's ledger with no width or trace
 premise.
-`crates/binary-jolt-verifier/src/verifier/openings.rs:119` (`reduce::verify_stream`) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:103` (`reduce::verify_stream`) -/
 theorem HostBatches.reduceCycles_spanCheckedAt_placed (placed : PlacementLayoutFacts s)
     (view : TableView (x.placedContext program at_ placed commitment) B)
     (shape : BatchShape (x.placedContext program at_ placed commitment)) (inputs : LedgerInputs)

@@ -1,5 +1,6 @@
-//! The counting and recording domains of the generic stage verifier
-//! (S2, One verifier and three domains, and Intermediate products).
+//! The counting and recording domains of the stage verifier
+//! (`specs/zk-pads-and-residual.md`, "One verifier and three domains" and
+//! "Intermediate products").
 //!
 //! The counting pass walks the checks of a public shape and fixes a [`Plan`].
 //! The recording pass walks them again on padded sends, checks every index
@@ -14,14 +15,14 @@
 //! operation tape that keeps each sum and scale unexpanded; a row expands it
 //! once, when it stores it.
 
-use crate::residual::Shape;
-use binary_jolt_verifier::domain::{PrimeWork, StageDomain, TraceRead};
-use binary_jolt_verifier::{error::BinaryJoltVerifierError, ClaimDomain};
-use binary_jolt_zk_common::residual::{variables, Cells};
-use binary_jolt_zk_common::rows::{operand, Counter, Event, ObligationId, RowError};
-use binary_jolt_zk_common::{
-    Action, AffineRow, EventId, PadIndex, PadLayout, ProductPair, ProductRow, ResidualRelation,
-    ResidualVar, F128,
+use super::rows::{operand, Counter, Event, ObligationId, RowError};
+use super::{PrimeWork, StageDomain, TraceRead};
+use crate::error::BinaryJoltVerifierError;
+use binary_jolt_transcript::event::{Action, EventId};
+use jolt_field::F128;
+use jolt_transcript::ClaimDomain;
+use jolt_zk::masking::{
+    AffineRow, PadIndex, PadLayout, ProductPair, ProductRow, ResidualRelation, ResidualVar,
 };
 use std::cell::RefCell;
 use std::collections::BinaryHeap;
@@ -59,13 +60,17 @@ pub struct Plan {
     obligations: Vec<ObligationId>,
 }
 
-impl Plan {
-    /// The rounds `k` of the residual sum-check, which fix the residual cells
-    /// before the first challenge.
-    pub fn rounds(&self) -> usize {
-        variables(self.pairs)
-    }
+/// The counts that size a plan's residual: the intermediate slots, the affine
+/// and product rows, and the pairs of the product rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counts {
+    pub slots: usize,
+    pub affine: usize,
+    pub products: usize,
+    pub pairs: usize,
+}
 
+impl Plan {
     /// The tape's steps, which alone number the send pads `[0, G)`.
     pub fn steps(&self) -> Steps<'_> {
         Steps {
@@ -80,16 +85,6 @@ impl Plan {
         PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
     }
 
-    /// The `G + I` pads and the residual cells, which level 0 carries after
-    /// the shape cells.
-    pub fn private(&self) -> Result<usize, RowError> {
-        let cells = Cells {
-            base: 0,
-            k: self.rounds(),
-        };
-        Ok(self.layout()?.num_pads + cells.count())
-    }
-
     /// The stage obligations, in list order.
     pub fn obligations(&self) -> &[ObligationId] {
         &self.obligations
@@ -97,12 +92,12 @@ impl Plan {
 
     /// The counts that size the residual segment before any proof value is
     /// decoded.
-    pub fn shape(&self) -> Shape {
-        Shape {
+    pub fn counts(&self) -> Counts {
+        Counts {
             slots: self.definitions.len(),
             affine: self.affine,
             products: self.products.len(),
-            k: self.rounds(),
+            pairs: self.pairs,
         }
     }
 }
@@ -294,7 +289,7 @@ impl StageDomain for Counting {
     }
 
     fn prime<'q, W: PrimeWork<'q>>(&mut self, work: W) -> Read<W::Output> {
-        crate::prime::record(work)
+        super::prime::record(work)
     }
 }
 
@@ -532,22 +527,16 @@ impl<'p> Recording<'p> {
                 return Err(count(counter, planned, recorded));
             }
         }
-        let layout = plan.layout()?;
-        let cells = Cells {
-            base: layout.num_pads,
-            k: plan.rounds(),
-        };
         Ok(Recorded {
             relation: ResidualRelation {
                 affine: self.affine,
                 products: self.products,
-                layout,
+                layout: plan.layout()?,
                 num_witness: plan.definitions.len(),
             },
             definitions: self.definitions,
             obligations: self.obligations,
-            cells,
-            shape: plan.shape(),
+            counts: plan.counts(),
         })
     }
 
@@ -726,7 +715,7 @@ impl StageDomain for Recording<'_> {
     }
 
     fn prime<'q, W: PrimeWork<'q>>(&mut self, work: W) -> Read<W::Output> {
-        crate::prime::record(work)
+        super::prime::record(work)
     }
 }
 
@@ -738,15 +727,13 @@ pub struct Recorded {
     relation: ResidualRelation<F128>,
     definitions: Vec<usize>,
     obligations: Vec<Obligation>,
-    cells: Cells,
-    shape: Shape,
+    counts: Counts,
 }
 
 impl Recorded {
-    /// The plan's [`Plan::shape`], whose counts [`Recording::finish`] checks
-    /// exactly.
-    pub fn shape(&self) -> Shape {
-        self.shape
+    /// The plan's [`Plan::counts`], which [`Recording::finish`] checks exactly.
+    pub fn counts(&self) -> Counts {
+        self.counts
     }
 
     pub fn relation(&self) -> &ResidualRelation<F128> {
@@ -755,11 +742,6 @@ impl Recorded {
 
     pub fn definitions(&self) -> &[usize] {
         &self.definitions
-    }
-
-    /// The residual cells after the `G + I` stage pads and slots.
-    pub fn cells(&self) -> Cells {
-        self.cells
     }
 
     /// Rejects a block that does not hold one field per slot.

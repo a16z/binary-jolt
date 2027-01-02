@@ -108,7 +108,7 @@ private theorem reduce_follows (access : ColumnAccess view) (i : ConfiguredInput
 output language is the opening's root at the returned datum, including the
 conditional residual. No endpoint or coefficient is assumed correct.
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_reduce_original {access : ColumnAccess view} (agree : access.Agrees)
     (i : ConfiguredInput view sh) (d : O.Data) :
     let moves := originalFinishMoves view sh
@@ -212,7 +212,7 @@ private theorem family_index (a : Admitted) (columns tensors : ℕ) :
 port reports. The original query reads the placed sheets. Only the lengths
 are transported to public counts, leaving all claims at their reported points.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_finish_original {f : Spec.Epoch1.PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
     {host : JoinHost a (Original.oracles f a ht)}

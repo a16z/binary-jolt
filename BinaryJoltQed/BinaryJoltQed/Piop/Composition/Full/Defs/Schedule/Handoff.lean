@@ -9,8 +9,8 @@ payload (`crates/binary-jolt-verifier/src/bitz/front.rs:463`, `auxiliary::commit
 every stage after it reads the host's oracles joined with that payload. This file names such a
 stage, a `Handoff`: it reads `B`, and its rest reads a second bundle `B'`.
 
-The front runs before every other stage of the body (`verify_body`,
-`crates/binary-jolt-verifier/src/verifier.rs:98`). So the schedule needs one handoff, at its head,
+The front runs before every other stage of the body (`stages`, the call of `read_body`,
+`crates/binary-jolt-verifier/src/verifier.rs:155`). So the schedule needs one handoff, at its head,
 followed by the existing body over `B'` (`fullRemainingWith`). With the empty handoff and
 `B' = B` this is today's full verifier (`fullRemainingWith_pass`).
 

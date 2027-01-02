@@ -31,7 +31,7 @@ with one (`readProtectionValue`). The overlap `E(p)` enters with the product `γ
 joint draw lets a false RAM claim pass with probability at most `2 / |F|` without a store family
 and `(a + 1) / |F|` with one, where the writer address `q` adds the degree `a`. Since `a ≥ 5`
 (`MemoryView.ramFive`, from `check_layout`'s `RamExponentTooSmall` at
-`crates/binary-jolt-verifier/src/statement.rs:610-612`), the draw's error is `a / |F|` without a
+`crates/binary-jolt-verifier/src/statement.rs:608-610`), the draw's error is `a / |F|` without a
 store family and `(a + 1) / |F|` with one (`Ports/ReadCert.lean`).
 
 The batch keeps the three members, the `a + t` rounds of degree three and the mirror side

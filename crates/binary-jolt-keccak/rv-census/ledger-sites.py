@@ -57,7 +57,10 @@ BASE_BOUNDARIES = {
 STREAM_BOUNDARIES = {
     "verifier.rs": (
         ("pub(crate) fn verify_stream<", "verification setup"),
-        ("let router = commitments::stream::read_execution(checked, body, common", None),
+        ("let (trace, stream, genesis) = TraceCommitment::read(", None),
+        ("pub fn stages<", "verification setup"),
+        # The stages inlined here classify by their own frames.
+        ("let router = commitments::stream::read_body(checked, trace, stream, &links, domain)", None),
     ),
     "proof/execution_header/stream.rs": (
         ("let mut checked = native.admit_stream(", "integer proof binding"),
@@ -66,6 +69,7 @@ STREAM_BOUNDARIES = {
         ("fn budget<", None),
     ),
     "verifier/commitments.rs": (
+        ("pub fn read<", "verification setup"),
         ("fn bind_trace<", "verification setup"),
     ),
     "verifier/commitments/stream.rs": (
@@ -74,9 +78,6 @@ STREAM_BOUNDARIES = {
         ("let (outer, auxiliary, product, sparse) = outer_stream(", "spartan.outer"),
         ("let (coverage, arithmetic_claims) =", "family setup"),
         ("let (slots, prefix) =", "router.slots"),
-        ("pub(in crate::verifier) fn read_execution<", "verification setup"),
-        # The stages inlined here classify by their own frames.
-        ("read_body(checked, trace, stream, log_rows, geometry, domain)", None),
         ("fn register_integer<", "family setup"),
         ("fn outer_stream<", "spartan.outer"),
     ),
@@ -101,7 +102,7 @@ STREAM_BOUNDARIES = {
         ("pub(super) fn verify_stream<", "reduce.cycles"),
     ),
     "verifier/openings.rs": (
-        ("pub(super) fn verify_stream<", "reduce.cycles"),
+        ("pub(super) fn finish_stages<", "reduce.cycles"),
         ("let trace = if let Some(deferred)", "open.columns"),
         ("let request = request(", "WHIR opening"),
         ("if let Some(pending) = auxiliary", "auxiliary opening and finish"),

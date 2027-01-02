@@ -10,11 +10,11 @@ the registration it selected (`ProgramKey::from_bytes_descriptor`,
 Rust runs these checks
 in `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
 the execution header's admission calls
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:709-717`,
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:705-713`,
 `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`) before
 `check_header_geometry`. Before them, the header reader checks the registration digest that the
 proof header carries, the trace exponent and the RAM exponent
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:539-564`); after
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:534-559`); after
 `check_header_geometry`, it binds the registration by checking the compiled family geometry
 against the row (`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`).
 This file models all of them and adds them to `committedAdmit`.
@@ -43,19 +43,19 @@ omits these checks:
 
 * the framing of the proof, its kind and its selection by the advice policy (`inspect`,
   `crates/binary-jolt-verifier/src/format.rs:62-81`; `read_execution_kind`,
-  `crates/binary-jolt-verifier/src/proof/execution_header.rs:238-251`; run from
-  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:514`);
+  `crates/binary-jolt-verifier/src/proof/execution_header.rs:236-249`; run from
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:509`);
 * the decoding of each field and the truncation errors, and the record block, which the model
   takes to be empty (`RegistrationRow.checkProofHeader`);
 * the zero fill that ends the header at a multiple of eight bytes (`padded`,
-  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:172-186`, run at
-  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:584`);
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:169-183`, run at
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:579`);
 * the recheck at preprocessing of the descriptor, the program metadata and the key's hash suite
-  against the row (`crates/binary-jolt-verifier/src/preprocessing.rs:83-98`).
+  against the row (`crates/binary-jolt-verifier/src/preprocessing.rs:107-122`).
 
 The model covers a single execution with no continuation block, on the stream path, which
 supplies the record entries
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:701-704`) so that Rust skips
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:697-700`) so that Rust skips
 the family exponent and record checks
 (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`). On that path the following
 checks pass by construction, and the model does not repeat them: `check_header_continuation`
@@ -70,9 +70,9 @@ budget does not apply to native records. The record block of an RV64I header is 
 `RegistrationRow.checkProofHeader` pass.
 
 After the binding, the header reader checks the parameter set that the binding recorded against
-the row's (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:622-624`), which
+the row's (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:617-619`), which
 holds since both are the row's, and compares the proof's byte count with a budget derived from
-the checked geometry (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:629-630`),
+the checked geometry (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:624-625`),
 which the model omits since it does not hold the proof bytes.
 
 ## The static key
@@ -286,7 +286,7 @@ inductive RegistrationError where
 /-- **The rejections of the proof header's checks on its decoded fields**: the `ProofDecodeError`
 values that `Prefix::check` and `read_ram_exponent` raise on decoded values
 (`crates/binary-jolt-verifier/src/admission/descriptor/admission/identity.rs:37-50`,
-`crates/binary-jolt-verifier/src/proof.rs:328-360`). The framing, truncation and padding errors
+`crates/binary-jolt-verifier/src/proof.rs:327-359`). The framing, truncation and padding errors
 are outside the model (module docstring). -/
 inductive HeaderError where
   /-- `Context("header registration")`: the header names another registration than the selected
@@ -398,19 +398,19 @@ digest that the header carries (`check_row_digest`,
 `crates/binary-jolt-verifier/src/admission/descriptor/admission/identity.rs:37-50`), the decoding
 of the trace byte as a `TraceExponent`, at most `LOG_T_MAX = 31`
 (`crates/binary-jolt-arith/src/trace_exponent.rs:45-54`), `check_trace_exponent` against the
-selected row (`crates/binary-jolt-verifier/src/proof.rs:328-351`), and the RAM byte, which the
+selected row (`crates/binary-jolt-verifier/src/proof.rs:327-350`), and the RAM byte, which the
 registered header reader reads first when it reads the header body
-(`crates/binary-jolt-verifier/src/proof/execution_header.rs:109-114`) with the range check of
-`read_ram_exponent` (`crates/binary-jolt-verifier/src/proof.rs:353-364`). `digest` is the
+(`crates/binary-jolt-verifier/src/proof/execution_header.rs:107-112`) with the range check of
+`read_ram_exponent` (`crates/binary-jolt-verifier/src/proof.rs:352-363`). `digest` is the
 header's registration digest and `expected` the selected row's.
 
 Rust then reads the record block, whose entries must name families of the configuration
-(`crates/binary-jolt-verifier/src/proof/execution_header.rs:109-127`). RV64I enables no family
+(`crates/binary-jolt-verifier/src/proof/execution_header.rs:107-125`). RV64I enables no family
 (`RecordType::enabled_in`, `crates/binary-jolt-arith/src/family/capacity/entries.rs:102-107`), so
 the block of a decoded RV64I header is empty, which `Header` records by having no record field.
 On an empty block `RegisteredHeaderLayout::declared`
-(`crates/binary-jolt-verifier/src/proof/execution_header.rs:129-150`) cannot fail, and
-`admit_declarations` (`crates/binary-jolt-verifier/src/proof/execution_header.rs:322-338`)
+(`crates/binary-jolt-verifier/src/proof/execution_header.rs:127-148`) cannot fail, and
+`admit_declarations` (`crates/binary-jolt-verifier/src/proof/execution_header.rs:320-336`)
 repeats the trace checks above and then checks no record. -/
 def RegistrationRow.checkProofHeader (row : RegistrationRow) (expected digest : Vector UInt8 32)
     (h : Header) : Except HeaderError Unit :=

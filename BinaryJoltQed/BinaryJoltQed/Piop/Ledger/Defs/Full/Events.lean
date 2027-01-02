@@ -127,7 +127,7 @@ inductive Site
   `crates/binary-jolt-verifier/src/advice/reduction.rs::finish` -/
   | adviceColumns
   /-- A draw of the advice WHIR opening, after the auxiliary opening. The WHIR analysis prices it.
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+  `crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
   | adviceOpening (site : Epoch1.WhirSite)
   deriving DecidableEq, Repr
 

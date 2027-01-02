@@ -48,7 +48,9 @@ use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::bitz::piop::RESIDUAL_WIRE_BYTES;
 use binary_jolt_verifier::commitment::StaticGeometry;
-use binary_jolt_verifier::domain::{StageDomain, TraceRead};
+use binary_jolt_verifier::domain::masked::{Plan, Recorded};
+use binary_jolt_verifier::domain::rows::Event;
+use binary_jolt_verifier::domain::{Counting, Recording, StageDomain, TraceRead};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -59,31 +61,31 @@ use binary_jolt_verifier::proof::{inspect, shape_header};
 use binary_jolt_verifier::stages::memory::records;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
-    BinaryJoltTranscript, BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript,
-    SessionTranscript,
+    BinaryJoltTranscript, BinaryJoltVerifierTranscript, Digest256, PayloadBuffer,
+    PreparedTranscript, RecordedTranscript, SessionTranscript, ShapeReplayTranscript,
 };
+use binary_jolt_verifier::verifier::zk::{push_words, Inputs, ZkRole, ZkSession};
 use binary_jolt_verifier::verifier::{
-    replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
+    stages, ByteAdmission, Bytes, Single, TraceCommitment, VerifyRequest,
 };
 use binary_jolt_verifier::whir::lanes::{
     classes_allowance, crossing_pads, front_pads, keccak_pads, PACKING_FIELDS,
 };
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::DEGREE;
-use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
 use binary_jolt_zk_prover::{pads, BodyError, Hiding, RecordError, Seed, Streams, ZkDriver};
 use binary_jolt_zk_verifier::opening::{self, OpeningError};
 use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
-use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
-    session, verify, Context, Counting, EntryError, Equation, Front, Opening, Recording,
-    ResidualError, ResidualProof, StaticSlot, ZkBits,
+    verify, Context, EntryError, Equation, Front, Opening, ResidualError, ResidualProof,
+    StaticSlot, ZkBits,
 };
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use std::borrow::Cow;
+use std::sync::Arc;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 type Fixture<'a, S = TransparentBits> = (&'a ProverPreprocessing<S>, &'a Statement);
@@ -104,8 +106,20 @@ fn replay<D: StageDomain>(
     proof: &[u8],
     domain: &mut D,
 ) -> (RecordedTranscript, usize) {
-    let (transcript, stream) = replay_stages_in(request(fixture, proof), domain).unwrap();
-    (transcript, stream.position())
+    read_stages(request(fixture, proof), domain).unwrap()
+}
+
+/// The transcript through the stages of `request` over `domain` and the
+/// offset of the first byte after them.
+fn read_stages<T: SessionTranscript, D: StageDomain>(
+    request: VerifyRequest<TransparentBits, Bytes<'_, TransparentBits>, Single>,
+    domain: &mut D,
+) -> Result<(T, usize), BinaryJoltVerifierError> {
+    let (header, checked) = request.admit()?;
+    let (trace, stream, genesis) =
+        TraceCommitment::read(&checked, header.execution_stream(), None)?;
+    let stages = stages(&checked, (trace, genesis), stream, domain)?.into_parts();
+    Ok((stages.transcript, stages.stream.position()))
 }
 
 /// The plan of the shape that the header of `proof` declares.
@@ -117,15 +131,14 @@ fn shape_plan<S: BitsCommitmentProver>(
     let header = inspect(proof, verifier, statement).unwrap();
     let dimensions = (header.log_T(), header.log_K_ram());
     let reserved = header.records().reservations();
+    let (header, checked) = shape_header(verifier, statement, dimensions, reserved, None)?;
+    let zeros = vec![0; usize::try_from(header.byte_bound()).unwrap()];
+    let header = header.with_body(&zeros)?;
+    let body = header.execution_stream();
+    let (trace, stream, genesis) =
+        TraceCommitment::<ShapeReplayTranscript, _>::read(&checked, body, None)?;
     let mut counting = Counting::default();
-    replay_shape_in(
-        verifier,
-        statement,
-        dimensions,
-        reserved,
-        None,
-        &mut counting,
-    )?;
+    let _ = stages(&checked, (trace, genesis), stream, &mut counting)?;
     Ok(counting.finish()?)
 }
 
@@ -159,8 +172,8 @@ fn record_stages<T: SessionTranscript>(
     plan: &Plan,
 ) -> Result<(Recorded, T, usize), ResidualError> {
     let mut recording = Recording::new(plan)?;
-    let (transcript, stream) = replay_stages_in(request, &mut recording)?;
-    Ok((recording.finish()?, transcript, stream.position()))
+    let (transcript, at) = read_stages(request, &mut recording)?;
+    Ok((recording.finish()?, transcript, at))
 }
 
 /// The rows that fail at `pads`, with the intermediates those pads give.
@@ -289,7 +302,7 @@ fn hiding_proof_matches_clear(
     changed[0] += F128::from_raw(1);
     assert!(false_rows(&rows, &changed) > 0);
 
-    let shape = plan.shape();
+    let shape = plan.counts();
     let grinds = Grinds::of(shape).unwrap();
     let end = at + ResidualProof::len(shape, &grinds);
     let verify = |bytes: &[u8], mut transcript: RecordedTranscript| {
@@ -587,8 +600,8 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         };
         let mut swapped = Equation::SUFFIX;
         swapped.swap(0, 1);
-        let (_, session) = session(&hidden, &context).unwrap();
-        let mut transcript = BinaryJoltTranscript::from_session(&session);
+        let (_, session) = front.session(&hidden, &context).unwrap();
+        let mut transcript = BinaryJoltTranscript::from_session(session.session());
         let mut submit = |opening, at| {
             let grind = |t: &BinaryJoltTranscript, bits: GrindBits| {
                 Ok::<_, OpeningError>(t.prepare_pow().unwrap().search(bits.get().into()).unwrap())
@@ -1111,6 +1124,99 @@ fn crossing(loads: &[u32], stores: &[u32], keccak: [u32; 2]) -> Reservations {
             .map(|(ty, c)| Reservation::new(ty, c).unwrap()),
     )
     .unwrap()
+}
+
+// keep: (c) the preprocessing's pad layout of each of two shapes is the cold plan in either
+// order of first use, and a repeated shape reuses the cached plan, whose hit still runs the
+// caller's check; (e) another preprocessing refuses those checked inputs, so a program of
+// another bytecode exponent at the same shape counts its own plan
+#[test]
+fn pad_layouts_match_cold_plans() {
+    let zicclsm = Configuration::RV64I.with(Addon::Zicclsm);
+    let ram = zicclsm.min_log_ram();
+    let plan = |(verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement), i: usize| {
+        let shape = (TraceExponent::try_from(i as u64 + 1).unwrap(), ram as u8);
+        let front = Front::new(verifier, statement, shape, Reservations::default());
+        front.unwrap().plan().unwrap()
+    };
+    let cold = [0, 1].map(|i| plan(&public_front(zicclsm, 2, ram), i));
+    for order in [[0, 1], [1, 0]] {
+        let fixture = public_front(zicclsm, 2, ram);
+        let plans = order.map(|i| plan(&fixture, i));
+        for (i, cached) in order.into_iter().zip(&plans) {
+            assert_eq!(**cached, *cold[i]);
+        }
+        assert!(Arc::ptr_eq(&plans[0], &plan(&fixture, order[0])));
+    }
+    let (verifier, statement) = public_front(zicclsm, 2, ram);
+    let shape = (TraceExponent::try_from(1_u64).unwrap(), ram as u8);
+    let front = Front::new(&verifier, &statement, shape, Reservations::default()).unwrap();
+    let cached = front.plan().unwrap();
+    let none = Reservations::default();
+    let (_, checked) = shape_header(&verifier, &statement, shape, none, None).unwrap();
+    let layout = |check: fn(&Plan) -> Result<(), EntryError>| {
+        verifier.pad_layout(&checked, Role::Single, (front.schedule(), 1 << 20), check)
+    };
+    assert!(Arc::ptr_eq(&layout(|_| Ok(())).unwrap(), &cached));
+    assert!(layout(|_| Err(DomainError::Context("hit").into())).is_err());
+    let (other, other_statement) = public_front(zicclsm, 3, ram);
+    let count = (front.schedule(), 1 << 20);
+    let foreign = other.pad_layout(&checked, Role::Single, count, |_| Ok::<_, EntryError>(()));
+    assert!(foreign.is_err());
+    let other = Front::new(&other, &other_statement, shape, Reservations::default()).unwrap();
+    assert_ne!(*other.plan().unwrap(), *cached);
+}
+
+// keep: (d) the checked inputs fill the instance: a bare public RV64I front's starts with the
+// nonce, ends with R || W(0) and opens its session, and a Zbc and an M class under Xbigint end
+// it with V, R and B, with a placement over U != V
+#[test]
+fn checked_inputs_fill_the_instance() {
+    let nonce = [0x77; 16];
+    let words = |values: &[u64]| {
+        let mut out = PayloadBuffer::new();
+        push_words(&mut out, values).unwrap();
+        out.into_bytes()
+    };
+    let instance = |configuration, reservations| {
+        let (verifier, statement) = public_front(configuration, 2, 31);
+        let shape = (TraceExponent::try_from(8_u64).unwrap(), 31);
+        let (_, checked) = shape_header(&verifier, &statement, shape, reservations, None).unwrap();
+        assert!(ZkSession::open(&checked, ZkRole::Single(&nonce, None)).is_ok());
+        let inputs = Inputs::checked(&checked, &nonce, None).unwrap();
+        let bytes = inputs.instance().unwrap().into_bytes();
+        assert!(bytes.starts_with(&nonce));
+        let row = verifier.admission().selected_row();
+        (row.digest().0.to_vec(), row.hash_suite(), bytes)
+    };
+    let (r, _, bare) = instance(Configuration::RV64I, Reservations::default());
+    assert!(bare.ends_with(&[r, words(&[0])].concat()));
+    let class = |id| Reservation::new(RecordType::from_id(id).unwrap(), 1).unwrap();
+    let records = |ids: &[u8]| {
+        let mut out = PayloadBuffer::new();
+        let reservations = Reservations::new(ids.iter().map(|&id| class(id))).unwrap();
+        out.push_records(&reservations).unwrap();
+        out.into_bytes()
+    };
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let mixed = Reservations::new([class(3), class(6)]).unwrap();
+    let (r, suite, bytes) = instance(configuration.with(Addon::Zbc), mixed);
+    let (v, u) = (records(&[3, 6]), records(&[6]));
+    let mut placement = PayloadBuffer::new();
+    placement.push_tag("placement");
+    let preimage = [
+        placement.into_bytes(),
+        r.clone(),
+        words(&[1, 8, 31, 1]),
+        v.clone(),
+        u,
+    ];
+    let mut b = PayloadBuffer::new();
+    b.push_tag("p7");
+    b.push(&Digest256(suite.digest(&preimage.concat())));
+    b.push_tag("bitz/xbigint");
+    let tail = [v, r, b.into_bytes(), words(&[1, 160_000, 1])].concat();
+    assert!(bytes.ends_with(&tail));
 }
 
 // keep: (c) at both ends of the admitted trace range, the plan of a Zicclsm

@@ -4,9 +4,9 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Empty
 # The checks after `router.cycles` with no M coverage
 
 A statement registers M coverage only when its configuration has M
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:330-345`, `register_integer`),
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:296-311`, `register_integer`),
 and it keeps the registered coverage only when the M placement has a pointer, that is reserved M
-ranks (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-383`,
+ranks (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:344-349`,
 `has_integer_records`). The verifier prepares the M read plan only from kept coverage
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:702-705`). So M enabled does not mean M
 coverage kept: without kept coverage, because the configuration has no M or because M has no

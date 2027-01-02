@@ -1,6 +1,6 @@
 //! Definitions that the Binary Jolt zero-knowledge prover and verifier share:
-//! the pad layout derived from the public shape, the rows of checks on hidden
-//! values, and the identifiers of zero-knowledge proofs and transcripts.
+//! the sizing of the residual over the recorded rows, and the identifiers of
+//! zero-knowledge proofs and transcripts.
 //! Everything here is a verifier input, so the crate carries the verifier's
 //! lint set.
 
@@ -27,14 +27,14 @@
 mod catalogue;
 mod codes;
 pub mod residual;
-pub mod rows;
 
 pub use binary_jolt_transcript::event::{
     domain, Action, ClearSends, Encoding, EventId, Message, Sends,
 };
 pub use binary_jolt_transcript::LANE_RATE_BYTES;
+pub use binary_jolt_verifier::transcript::{CutObject, Object, SessionRole as Role, Side};
 pub use catalogue::{projection, CatalogueError, Profile, ZkSet, CATALOGUE, ZK_BACKEND};
-pub use codes::{CutObject, Object, Role, Side, Stream, SEED_LABEL};
+pub use codes::{Stream, SEED_LABEL};
 pub use jolt_field::F128;
 pub use jolt_zk::masking::{
     AffineRow, PadIndex, PadLayout, ProductOperand, ProductPair, ProductRow, ResidualRelation,

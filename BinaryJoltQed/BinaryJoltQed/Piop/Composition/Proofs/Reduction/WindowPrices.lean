@@ -51,7 +51,7 @@ def columnRows (width rounds : ℕ) : List Row :=
 
 /-- Absorbing the partials and checking the endpoint add no rows. On the
 direct branch the commitment opening owns both unpriced sites.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream` -/
 theorem opening_rows (r : ReplayShape) :
     rows r.openingEvents =
@@ -280,7 +280,7 @@ theorem direct_empty (off : s.placement.integer = none) (h : (replay i x).grows 
 
 /-- Every output and datum returned by the reduction uses this same budget.
 The checked opening still requires its actual output-language root.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem checked_window (off : s.placement.integer = none) (ht : i.frame.logT = a.logT)
     (columns : ℕ)
     (out : CyclesOutput (Original.table i.frame a)

@@ -3,18 +3,20 @@
 //! prove. Each equation is an affine row `b + ⟨a, p⟩ = 0`, and the residual
 //! cells follow the stage sends and intermediate slots (`Cells`).
 
+use binary_jolt_verifier::domain::masked::{Counts, Obligation, Recorded, Resolved};
+use binary_jolt_verifier::domain::rows::RowError;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{phase_bits, GrindBits};
 use binary_jolt_verifier::sumcheck::round;
 use binary_jolt_verifier::transcript::{absorb_send, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::{ClearDomain, WireFormat};
-use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Cells, Tables, DEGREE};
-use binary_jolt_zk_common::rows::{affine_batch, combine, RowError};
+use binary_jolt_zk_common::residual::{
+    affine_batch, combine, eq_table, mask_term, row_variables, variables, Cells, Tables, DEGREE,
+};
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
 
 use crate::entry::with_stream;
-use crate::rows::{Obligation, Recorded, Resolved};
 
 /// Draws of each covered coordinate before the sampler gives up.
 pub const COVER_ATTEMPTS: usize = 4;
@@ -38,7 +40,7 @@ pub struct ResidualProof {
 impl ResidualProof {
     /// The segment's bytes for `shape` under `grinds`, including the nonce of
     /// each positive grinding site.
-    pub fn len(shape: Shape, grinds: &Grinds) -> usize {
+    pub fn len(shape: Counts, grinds: &Grinds) -> usize {
         let bytes = |piece| match piece {
             Piece::Intermediates => 16 * shape.slots,
             Piece::MaskSum => 16,
@@ -72,7 +74,7 @@ impl ResidualProof {
                 endpoint: [F128::default(); 3],
                 nonces: Vec::new(),
             };
-            let shape = recorded.shape();
+            let shape = recorded.counts();
             for piece in pieces(shape, grinds) {
                 match piece {
                     Piece::Intermediates => proof.intermediates = stream.vector(shape.slots)?,
@@ -90,11 +92,11 @@ impl ResidualProof {
     /// The slot, round and nonce counts of `recorded`'s shape under `grinds`.
     fn check(&self, recorded: &Recorded, grinds: &Grinds) -> Result<(), ResidualError> {
         recorded.check_slots(&self.intermediates)?;
-        let (expected, got) = (recorded.shape().k, self.rounds.len());
+        let (expected, got) = (variables(recorded.counts().pairs), self.rounds.len());
         if got != expected {
             return Err(ResidualError::Rounds { expected, got });
         }
-        let (expected, got) = (grinds.nonces(recorded.shape()), self.nonces.len());
+        let (expected, got) = (grinds.nonces(recorded.counts()), self.nonces.len());
         if got != expected {
             return Err(ResidualError::Nonces { expected, got });
         }
@@ -106,7 +108,7 @@ impl ResidualProof {
         self.check(recorded, grinds)?;
         let mut bytes = Vec::new();
         let (mut rounds, mut nonces) = (self.rounds.iter(), self.nonces.iter());
-        for piece in pieces(recorded.shape(), grinds) {
+        for piece in pieces(recorded.counts(), grinds) {
             let fields = match piece {
                 Piece::Intermediates => &self.intermediates[..],
                 Piece::MaskSum => &[self.mask_sum][..],
@@ -139,22 +141,10 @@ enum Piece {
     Nonce,
 }
 
-/// The sizes that fix the residual segment: the intermediate slots, the
-/// affine and product row counts, and the rounds `k`, which count the
-/// variables over the product rows' pairs rather than the rows. Only
-/// [`Plan::shape`](crate::rows::Plan::shape) builds one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shape {
-    pub(crate) slots: usize,
-    pub(crate) affine: usize,
-    pub(crate) products: usize,
-    pub(crate) k: usize,
-}
-
-fn pieces(shape: Shape, grinds: &Grinds) -> impl Iterator<Item = Piece> + '_ {
+fn pieces(shape: Counts, grinds: &Grinds) -> impl Iterator<Item = Piece> + '_ {
     let nonce = move |site| grinds.at(site, shape).map(|_| Piece::Nonce);
-    let rounds =
-        (0..shape.k).flat_map(move |round| [Some(Piece::Round), nonce(Site::Round(round))]);
+    let rounds = (0..variables(shape.pairs))
+        .flat_map(move |round| [Some(Piece::Round), nonce(Site::Round(round))]);
     let head = [
         Some(Piece::Intermediates),
         nonce(Site::Rho),
@@ -282,7 +272,7 @@ impl Grinds {
     /// The law of `shape`'s sizes, which both sides compute before the
     /// residual segment. It refuses a shape whose law needs more than the
     /// maximum difficulty.
-    pub fn of(shape: Shape) -> Result<Self, ResidualError> {
+    pub fn of(shape: Counts) -> Result<Self, ResidualError> {
         Self::sizes(shape.affine, shape.products)
     }
 
@@ -304,17 +294,17 @@ impl Grinds {
 
     /// The difficulty at `site`: `None` where the site is free or `shape`
     /// has no such draw (`τ` over at most one row, a round past `k`).
-    pub fn at(&self, site: Site, shape: Shape) -> Option<GrindBits> {
+    pub fn at(&self, site: Site, shape: Counts) -> Option<GrindBits> {
         match site {
             Site::Rho => self.rho,
             Site::Tau => self.tau.filter(|_| row_variables(shape.products) > 0),
             Site::Epsilon => self.epsilon,
-            Site::Round(round) => self.round.filter(|_| round < shape.k),
+            Site::Round(round) => self.round.filter(|_| round < variables(shape.pairs)),
         }
     }
 
     /// The number of nonces a residual proof of `shape` carries.
-    pub fn nonces(&self, shape: Shape) -> usize {
+    pub fn nonces(&self, shape: Counts) -> usize {
         let pieces = pieces(shape, self);
         pieces.filter(|piece| matches!(piece, Piece::Nonce)).count()
     }
@@ -359,7 +349,7 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
     side: &mut S,
     transcript: &mut T,
 ) -> Result<Bound, ResidualError> {
-    let (shape, mut nonces) = (recorded.shape(), Vec::new());
+    let (shape, mut nonces) = (recorded.counts(), Vec::new());
     let mut grind = |site, side: &mut S, transcript: &mut T| {
         let Some(bits) = grinds.at(site, shape) else {
             return Ok(());
@@ -386,7 +376,8 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
     absorb_send(transcript, &[mask_sum]);
     grind(Site::Epsilon, side, transcript)?;
     let epsilon = draw(transcript)?;
-    let k = shape.k;
+    let cells = Cells::after(recorded.relation().layout.num_pads, shape);
+    let k = cells.k;
     let (mut alpha, mut rounds) = (Vec::with_capacity(k), Vec::with_capacity(k));
     for round in 0..k {
         let message = side.round(round, epsilon, &alpha)?;
@@ -407,7 +398,7 @@ pub fn bind<T: SessionTranscript, S: Side<T>>(
             endpoint,
             nonces,
         },
-        cells: recorded.cells(),
+        cells,
         resolved,
         rho,
         tau,

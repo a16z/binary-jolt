@@ -62,7 +62,7 @@ witness table attached as an oracle.
 3. The verifier checks that every answer equals the claimed value $C_y$.
 
 RV64I has no auxiliary opening, so the verifier discards the bundle after these checks.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def idealOpening (admitted : Admitted) :
     Choreo.OracleScript (CyclesOutput (baseView admitted) (BatchShape.base admitted))
       (bitsSlot admitted).bundle Unit .empty OracleProtocolSpec.done Unit Unit :=

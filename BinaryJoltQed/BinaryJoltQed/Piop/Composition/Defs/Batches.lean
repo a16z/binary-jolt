@@ -33,7 +33,7 @@ def partialMap {logBits : ℕ} (levels : ExponentSchedule logBits) :
 /-- A single level ends at the original opening. Otherwise the outer report fixes
 the pending auxiliary claim before the verifier draws the routing challenges.
 `crates/binary-jolt-verifier/src/verifier/outer.rs::verify_outer_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def LivePlan.batches (live : LivePlan inst) : Batches (original shape) :=
   let stage := live.front.stage
   live.arithmetic

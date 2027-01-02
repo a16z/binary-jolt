@@ -30,7 +30,7 @@ opening of the static faces, which is outside the model. No verifier check gives
 trusted key generation does. Rust derives the key from the program in the trusted preprocessing
 (`crates/binary-jolt-prover/src/key.rs:330-341`, `derive_program_key`), and the verifier retains a
 key derived locally or supplied by that pipeline
-(`crates/binary-jolt-verifier/src/preprocessing.rs:62-69`, `VerifierPreprocessing::committed`).
+(`crates/binary-jolt-verifier/src/preprocessing.rs:85-92`, `VerifierPreprocessing::committed`).
 `TableAgrees` is a premise of both modes.
 
 ## What is left out

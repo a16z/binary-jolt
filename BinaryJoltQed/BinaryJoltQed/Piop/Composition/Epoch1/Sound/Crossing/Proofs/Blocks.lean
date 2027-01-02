@@ -129,7 +129,7 @@ not one-hot are rejected.
 
 The statement is `Obligations.ReductionBlock` at every instance with crossing capacity.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem reductionBlock_of_capacity : ∀ (i : Instance s) (d : (Bundle s).Data),
     HasCrossingCapacity i → ReductionBlock off aux i d :=
   fun i d cap _ => LocalChecked.mono off aux i d And.left (checked_batches off aux i d cap)

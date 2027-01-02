@@ -1,21 +1,20 @@
 use super::{cells, prove};
 use crate::seed::{Seed, Streams};
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
+use binary_jolt_verifier::domain::masked::Recorded;
+use binary_jolt_verifier::domain::rows::{Counter, Event, RowError};
 use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::domain::{Counting, Recording};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::transcript::{
     absorb, recorded_fixture, PaddedBytes, RecordedTranscript, SessionTranscript,
 };
-use binary_jolt_zk_common::rows::{Counter, Event, RowError};
 use binary_jolt_zk_common::{domain, Encoding, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_verifier::residual::{
     draw, outside_boolean, round_challenge, verify, Grinds, Site,
 };
-use binary_jolt_zk_verifier::rows::Recorded;
-use binary_jolt_zk_verifier::{
-    Counting, Equation, Opening, Recording, ResidualError, ResidualProof,
-};
+use binary_jolt_zk_verifier::{Equation, Opening, ResidualError, ResidualProof};
 use std::borrow::Cow;
 
 fn f(value: u128) -> F128 {

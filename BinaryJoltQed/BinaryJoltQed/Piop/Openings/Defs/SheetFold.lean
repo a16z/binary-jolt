@@ -42,7 +42,7 @@ structure Cursor where
   planned : ℕ
 
 /-- The two failures before the first opening draw.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 inductive Error where
   /-- Rust's `BinaryJoltVerifierError::Grinding(GrindingError::PlanNotExhausted)`.
   `crates/binary-jolt-verifier/src/grinding/vector.rs::GrindingError` -/
@@ -69,7 +69,7 @@ def separate (s : ℕ) (next : FS Error BitsOpening) : FS Error BitsOpening :=
 
 /-- Rust's no-growth branch. The phase check precedes the length check. There is
 no Open tag before the scalar draws or the final vector draw.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`,
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body`,
 `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::new` -/
 def run (cursor : Cursor) (s : ℕ) (cycle : Fin t → F128) (columns : Array F128) :
     FS Error BitsOpening :=

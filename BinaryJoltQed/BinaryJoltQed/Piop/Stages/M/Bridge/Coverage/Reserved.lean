@@ -25,7 +25,7 @@ $r$ the number of column reads: $(m + 2 + [r > 0])/|F|$ for a reserved table, wh
 count (`M.bridgeRecordView_errBound`), and zero without kept M coverage
 (`M.absentPostCyclesStage_errBound`). A configuration with M and no reserved rank takes the
 zero-error path: Rust drops its coverage
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:378-383`) and runs the absent
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:344-349`) and runs the absent
 check (`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-783`). The error
 $[r > 0]/|F|$ of `M.EmptyView.emptyPostCyclesMStage_errBound` belongs to a model in which such a
 configuration keeps its coverage, a path Rust never takes.

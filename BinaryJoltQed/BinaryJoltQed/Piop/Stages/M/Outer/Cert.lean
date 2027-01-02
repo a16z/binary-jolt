@@ -11,18 +11,18 @@ import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 # The certificate of the hosted `spartan.outer` of RV64IM
 
 On RV64IM with a reserved M table `spartan.outer` is, in Rust's order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-479`):
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:375-445`):
 
 1. the sparse prologue: for each reserved M block in opcode order, the comparison draws
    `τ, ξ, α, β`, the decoder coefficients and the sign-extension draws `τ, ξ`
    (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825`);
 2. the auxiliary coefficients `γ`, when the front committed the auxiliary payload
-   (`stream.rs:437-449`);
+   (`stream.rs:392-404`);
 3. the draw of the native point `τ ∈ F^{6+t}` (`Outer::draw`,
    `crates/binary-jolt-verifier/src/verifier/outer.rs:133`);
 4. the batch with the native member and the hosted members (`hostedOuterBatch`);
 5. the sparse endpoints and the pending auxiliary claim, which the verifier registers from the
-   batch's output (`stream.rs:456-479`): here they are the output claims of the hosted groups.
+   batch's output (`stream.rs:411-434`): here they are the output claims of the hosted groups.
 
 Steps 1 and 2 are the `DrawStep`s of `comparisonStep`, `decoderStep`, `signExtStep` and
 `auxStep`, run by `prologueFrom`; the claims that a step does not read pass beside it, and the
@@ -277,7 +277,7 @@ the sparse and auxiliary claims of the integer front, to claims at one batch poi
    comparison challenges `τ, ξ, α, β`, the decoder coefficients `c_Q, c_G` and the sign-extension
    challenges `τ, ξ`, then the auxiliary coefficients `γ`. The prover sends nothing here except
    the grinding nonce, which the stage does not model
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:410-443`).
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:376-409`).
 2. *The draw of `τ ∈ F^{6+t}`* (`outerTauStage`): the verifier draws `τ` and checks nothing.
 3. *The batch* (`hostedBatchBesideUnhosted`): the verifier draws one coefficient `β_m` per member.
    The members are the native claim `∑_{i,j} eq(τ, (i, j)) (A B′ + C″)[i, j] = 0` and the hosted
@@ -294,7 +294,7 @@ members' points and the auxiliary partials at the auxiliary member's point
 (`hostedOuterStage_post`). The claims of the prologue that no member reads (`prologueUnhosted`: the
 zero claims of the sign extensions and `Rest`) pass beside the batch. The native member reads the
 lane witness that `route` routes from the bit table and the public rows `rows`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-487` -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:375-453` -/
 def hostedOuterStage :
     Stage O (PrologueState steps)
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=

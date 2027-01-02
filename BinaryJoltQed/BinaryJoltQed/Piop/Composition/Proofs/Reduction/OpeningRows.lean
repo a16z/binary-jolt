@@ -54,7 +54,7 @@ def columnRows (n k : ℕ) : List Row := delta n :: alpha :: roundRows .columns 
 
 /-- The direct branch still contains the opening events. Their guard excludes
 both from the PIOP projection. The partials and check on growth are also free.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem event_split (r : ReplayShape) :
     rows r.openingEvents =
       if r.grows then columnRows r.traceColumns (8 + r.logCommittedSheets) else [] := by

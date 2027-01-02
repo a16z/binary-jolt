@@ -364,7 +364,7 @@ $\mathrm{Pos}_0$, $\mathrm{Pos}_1$, `SB` and `Inc`. This needs $T=2^{\mathit{log
 table is indexed by `Fin (2 ^ logT)`. The claimed row enters at `reduce.cycles`
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_stream`).
 The final opening authenticates folded partial evaluations
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` and
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body` and
 `crates/binary-jolt-verifier/src/whir/bridge.rs::slice_claims`). This ideal entry asserts the
 equality for each individual column. -/
 def ColumnClaimsCorrect {logT : ℕ} (bits : Fin (2 ^ logT) → Fin 256 → R) (r₆ : Fin logT → R)

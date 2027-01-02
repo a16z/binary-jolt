@@ -1,10 +1,11 @@
 use super::{next_id, Counting, Node, Recorded, Recording};
-use binary_jolt_verifier::domain::{StageDomain, TraceRead};
-use binary_jolt_verifier::{transcript::recorded_fixture, ClaimDomain};
-use binary_jolt_zk_common::rows::{affine_batch, Counter, Event, RowError};
-use binary_jolt_zk_common::{
-    Action, AffineRow, Encoding, EventId, Message, PadIndex, ResidualVar, F128,
-};
+use crate::domain::rows::{Counter, Event, RowError};
+use crate::domain::{StageDomain, TraceRead};
+use crate::transcript::recorded_fixture;
+use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
+use jolt_field::F128;
+use jolt_transcript::ClaimDomain;
+use jolt_zk::masking::{AffineRow, PadIndex, ResidualVar};
 use std::sync::atomic::AtomicUsize;
 
 const fn event(occurrence: usize) -> EventId<'static> {
@@ -49,8 +50,8 @@ fn variables(row: &AffineRow<F128>) -> Vec<ResidualVar> {
 }
 
 // keep: (c) the counting pass fixes the indices that the recording pass
-// fills for any values, and the resolved rows and the affine batch hold
-// exactly when the clear checks do.
+// fills for any values, and the resolved rows hold exactly when the clear
+// checks do.
 #[test]
 fn counting_fixes_the_recorded_structure() {
     let mut counting = Counting::default();
@@ -77,12 +78,15 @@ fn counting_fixes_the_recorded_structure() {
         assert_eq!(recorded.resolve(&[]).map(|_| ()), wrong);
         let resolved = recorded.resolve(&[x * y + pads[6]]).unwrap();
         let violation = resolved.relation.first_violation(&pads, &[]).unwrap();
-        let batch = affine_batch(&resolved.relation.affine, f(9));
-        (recorded, violation, batch.evaluate(&pads, &[]).unwrap())
+        let affine = resolved.relation.affine.iter();
+        let values: Vec<_> = affine
+            .map(|row| row.evaluate(&pads, &[]).unwrap())
+            .collect();
+        (recorded, violation, values)
     };
     let honest = record([3, 5, 7, 11, 13], [17, 19, 23, 29, 31, 37, 41], [0, 0]);
     let (second, ..) = record([0, 2, 0, 4, 6], [8, 10, 12, 14, 16, 18, 20], [0, 0]);
-    assert_eq!((honest.1, honest.2), (None, f(0)));
+    assert_eq!((honest.1, honest.2), (None, vec![f(0); 2]));
     let shape = |recorded: &Recorded| {
         let relation = &recorded.relation;
         let affine: Vec<_> = relation.affine.iter().map(variables).collect();
@@ -98,8 +102,8 @@ fn counting_fixes_the_recorded_structure() {
         (affine, products, recorded.definitions.clone())
     };
     assert_eq!(shape(&honest.0), shape(&second));
-    let (_, violation, batch) = record([3, 5, 7, 11, 13], [17, 19, 23, 29, 31, 37, 41], [0, 1]);
-    assert_eq!((violation, batch), (Some(1), f(9)));
+    let (_, violation, values) = record([3, 5, 7, 11, 13], [17, 19, 23, 29, 31, 37, 41], [0, 1]);
+    assert_eq!((violation, values), (Some(1), vec![f(0), f(1)]));
 }
 
 // keep: (e) stale pads, repeated or reordered events, forward and cyclic
@@ -341,7 +345,7 @@ fn steps_number_the_sends_in_tape_order() {
 /// The advice reduction's terminal check over `domain` with zero columns, whose
 /// honest terminal is zero.
 fn finish_advice<D: StageDomain>(domain: &mut D, terminal: F128) {
-    use binary_jolt_verifier::advice::{reduction::finish, AdviceRegion};
+    use crate::advice::{reduction::finish, AdviceRegion};
     let region = AdviceRegion::opening_domain().next().unwrap();
     let n = usize::from(region.log_words());
     let columns = std::array::from_fn(|_| domain.constant(f(0)));

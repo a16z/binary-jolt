@@ -27,6 +27,9 @@ use binary_jolt_verifier::bitz::plan::{
     zk_schedule, AuxRoot, BitzVersion, IntegerClass, IntegerShape, ZkInputs,
 };
 use binary_jolt_verifier::bitz::tensor::CoefficientTensor;
+use binary_jolt_verifier::domain::masked::Plan;
+use binary_jolt_verifier::domain::rows::RowError;
+use binary_jolt_verifier::domain::{Counting, PrimeRecording};
 use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::stages::engine::{HostedOnly, Member};
@@ -34,10 +37,7 @@ use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::reduce::cycles::columns::{ColumnsClaim, PARTIALS};
 use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, SessionTranscript};
 use binary_jolt_verifier::{ClearDomain, FieldTranscript};
-use binary_jolt_zk_common::rows::RowError;
 use binary_jolt_zk_common::{Action, AffineRow, Encoding, EventId, Message, Role, Sends, F128};
-use binary_jolt_zk_verifier::rows::Plan;
-use binary_jolt_zk_verifier::{Counting, PrimeRecording};
 
 fn event(occurrence: usize, width: usize) -> EventId<'static> {
     EventId {

@@ -158,7 +158,7 @@ def AdviceShape.reductionEvents (advice : AdviceShape) : List Event :=
     draw .adviceColumns .plain (group (.columnPoint 8) 0)
 
 /-- The advice WHIR opening: each draw of the WHIR schedule after its grind bits.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def AdviceShape.openingEvents (advice : AdviceShape) : List Event :=
   advice.opening.flatMap fun whir =>
     draw (.adviceOpening whir.site) (.whir whir.bits) (group (.linear whir.coordinates.val) 0)
@@ -473,7 +473,7 @@ def reductionEvents : List Event :=
 /-- **The openings.** The trace opening of the epoch-1 schedule runs under the full growth, with
 the phase separator after the coefficients $\delta$ or after a nonempty sheet-fold point. The
 auxiliary opening of the front and the advice opening follow.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def openingEvents : List Event :=
   lift ((if full.grows then
       Epoch1.plainLinear (.challenges .columns) full.base.traceColumns ++
@@ -489,7 +489,7 @@ def openingEvents : List Event :=
 /-- **The full schedule of a shape**, in verifier order.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 def schedule : List Event :=
   full.frontEvents ++ full.registrationEvents ++ full.keccakEvents ++ full.outerEvents ++
     full.slotEvents ++ full.cycleEvents ++ full.readEvents ++ lift full.base.imageEvents ++

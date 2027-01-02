@@ -136,7 +136,7 @@ fix the member outputs, by `OuterReports.member_outputs`.
 theorem outerBlock : ∀ i d, OuterBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d :=
   fun i d chunks => OuterBlock.outer_checked on _ _ _ i d chunks
 
--- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
+-- CHECK: crates/binary-jolt-verifier/src/verifier.rs::verify_body
 -- opens the trace sheet, the record columns and any auxiliary column at the last point.
 /-- **The reserved reduction and opening batches test the one-hot chunks.** Take a shape with an
 M reservation. At the public defaults, the reserved reader rejects sheets whose chunk columns
@@ -147,7 +147,7 @@ If the chunks are not one-hot, a fixed polynomial of the trace sheet is nonzero.
 the first half of `ReservedExtraction.BatchPoly.batch_facts_checked`, which carries that
 polynomial along the reserved wire.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem reductionBlock :
     ∀ i d, ReductionBlock on cursor (fun _ => 0) UnreservedVerifier.zeroRoute i d := fun i d =>
   (ReservedExtraction.BatchPoly.batch_facts_checked on _ _ _ i d).weaken And.left

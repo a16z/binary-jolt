@@ -307,7 +307,7 @@ theorem growth_columns (hgrows : shape.grows) :
 
 /-- Without growth, the direct opening draws the eight late coordinates $\rho$, which the
 ledger does not charge.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream` -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` -/
 theorem direct_rho (hgrows : shape.grows = false) :
     ∃ squeeze, shape.squeezeAt .rho = some squeeze ∧ squeeze.coordinates = 8 ∧
       squeeze.nodes = [] := by

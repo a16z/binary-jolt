@@ -1302,7 +1302,7 @@ family member there is no closure
 (`crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::verify_drawn`,
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/family/hosted.rs::FamilyMember::defer`).
 The closure then selects the case
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`).
+(`crates/binary-jolt-verifier/src/verifier.rs::verify_body`).
 
 - Under growth the closure defers the columns. `ColumnMix::draw` draws one δ per trace
   column, then α
@@ -1360,7 +1360,7 @@ ledger rows (`Event.nodes` in
 [`Prices.lean`](../../BinaryJoltQed/Piop/Ledger/Defs/Epoch1/Prices.lean)).
 
 **Without growth.** Rust draws the sheet fold point and ρ to form the trace opening
-request (`crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream`).
+request (`crates/binary-jolt-verifier/src/verifier.rs::verify_body`).
 The Lean protocol draws neither. Its verifier checks each trace column through the
 oracle (`directOpening`). On an admitted shape the ledger has one trace sheet. So its
 fold point is empty, and it lists only ρ, under the opening guard, with no priced node

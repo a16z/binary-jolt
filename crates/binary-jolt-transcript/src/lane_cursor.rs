@@ -3,7 +3,6 @@
 use spongefish::{DuplexSpongeInit, ProverState, VerifierState};
 
 use crate::{LaneKeccak, LANE_RATE_BYTES};
-#[cfg(feature = "shape-replay")]
 use jolt_transcript::ShapeTranscript;
 use jolt_transcript::Transcript;
 
@@ -62,7 +61,6 @@ impl LaneTranscript for VerifierState<'_, LaneKeccak> {
 }
 
 /// A shape replay hides its duplex, so it reports the cursors of an unused one.
-#[cfg(feature = "shape-replay")]
 impl LaneTranscript for ShapeTranscript<LaneKeccak> {
     fn lane_cursor(&self) -> LaneCursor {
         LaneCursor::from_sponge(&LaneKeccak::default())
